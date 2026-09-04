@@ -1006,6 +1006,16 @@ export const useRingBusinessHistoryPageSync = () => {
     const backendBinding = await assertBackendUploadBinding(deviceMac, getHistoryPageSilentRequestConfig() as any);
     if (!backendBinding.ok) {
       releaseHistoryPageUploadSignature(uploadSignature);
+      const shouldRetainPendingUpload =
+        backendBinding.reasonCode === 'CURRENT_BINDING_REQUEST_FAILED' ||
+        backendBinding.reasonCode === 'CURRENT_BINDING_REQUEST_TIMEOUT';
+      const savedPending = shouldRetainPendingUpload && submitPreviewRecords.length > 0
+        ? writeHistoryPagePendingUpload(
+            deviceMac,
+            submitPreviewRecords,
+            (pendingUpload?.attemptCount || 0) + 1
+          )
+        : null;
       appendRingDiagnosticLog('RW PAGE', 'history-page-upload-skip', {
         ...details,
         reason: 'backend-current-binding-invalid',
@@ -1019,6 +1029,11 @@ export const useRingBusinessHistoryPageSync = () => {
         rawFrameCount: rawFrames.length,
         rawRecordCount: records.length,
         submitRecordCount: submitPreviewRecords.length,
+        backendUploaded: false,
+        backendSubmitted: false,
+        pendingUploadSaved: Boolean(savedPending),
+        pendingUploadCount: savedPending?.dataList.length || submitPreviewRecords.length,
+        pendingAttemptCount: savedPending?.attemptCount || (pendingUpload?.attemptCount || 0) + 1,
         rawRecordSample: records.slice(0, 2).map(summarizeHistoryPageRecord)
       });
       if (backendBinding.reasonCode === 'NO_ACTIVE_BINDING') {
@@ -1608,9 +1623,15 @@ export const useRingBusinessHistoryPageSync = () => {
         combinedRawRecordCount: combinedUploadRecords.length,
         combinedSubmitRecordCount: combinedSubmitRecords.length
       };
+      let backendUploadResult: Awaited<ReturnType<typeof uploadHistoryPageRecords>> = null;
       if (allowBackendUpload) {
         try {
-          await uploadHistoryPageRecords(combinedUploadRecords, uploadDetails, sinceTimestamp, uploadRawResults);
+          backendUploadResult = await uploadHistoryPageRecords(
+            combinedUploadRecords,
+            uploadDetails,
+            sinceTimestamp,
+            uploadRawResults
+          );
         } catch (uploadError) {
           appendRingDiagnosticLog('RW PAGE', 'history-page-upload-failed', {
             ...uploadDetails,
@@ -1630,7 +1651,29 @@ export const useRingBusinessHistoryPageSync = () => {
         });
       }
 
-      return latestFallbackResult || result;
+      const deviceResult = (latestFallbackResult || result) as Record<string, any> | null;
+      const backendUploaded = backendUploadResult?.submitted === true;
+      const pendingUploadAfterAttempt = readHistoryPagePendingUpload();
+      const pendingUploadSaved = Boolean(
+        !backendUploaded &&
+          pendingUploadAfterAttempt &&
+          pendingUploadAfterAttempt.deviceMac === getRingSubmitDeviceMac(
+            userStore,
+            getIsIOS(),
+            ringBle.deviceInfo.value,
+            ringStore.deviceInfo,
+            ringStore.boundDevice,
+            getProtocolCandidate()
+          ) &&
+          pendingUploadAfterAttempt.dataList.length > 0
+      );
+      return {
+        ...(deviceResult && typeof deviceResult === 'object' ? deviceResult : {}),
+        uploaded: backendUploaded,
+        backendUploaded,
+        backendSubmitted: backendUploaded,
+        pendingUploadSaved
+      };
     } catch (error) {
       appendRingDiagnosticLog('RW PAGE', 'history-page-sync-failed', {
         ...logDetails,

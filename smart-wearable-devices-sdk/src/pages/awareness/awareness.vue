@@ -8635,6 +8635,9 @@ const syncRwHomeHistoryAndRefreshOverview = async (
         status: (result as any)?.status || (result ? 'success' : 'empty'),
         recordCount: records.length,
         uploaded: (result as any)?.uploaded,
+        backendUploaded: (result as any)?.backendUploaded,
+        backendSubmitted: (result as any)?.backendSubmitted,
+        pendingUploadSaved: (result as any)?.pendingUploadSaved,
         packetShape: (result as any)?.packetShape,
         sourceType: (result as any)?.sourceType,
         snapshot: getAwarenessConnectionSnapshot()

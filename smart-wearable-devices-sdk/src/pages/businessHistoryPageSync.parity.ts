@@ -76,6 +76,18 @@ expectSource('business history bridge', bridge, 'readHistoryPagePendingUpload');
 expectSource('business history bridge', bridge, 'writeHistoryPagePendingUpload');
 expectSource('business history bridge', bridge, 'mergeHistoryPageSubmitRecords');
 expectSource('business history bridge', bridge, 'pendingUploadSaved');
+expectSource('business history bridge', bridge, 'backendUploadResult?.submitted === true');
+expectSourceCompact(
+  'business history bridge',
+  bridge,
+  "backendBinding.reasonCode === 'CURRENT_BINDING_REQUEST_FAILED' || backendBinding.reasonCode === 'CURRENT_BINDING_REQUEST_TIMEOUT'"
+);
+expectSourceCompact('business history bridge', bridge, 'shouldRetainPendingUpload && submitPreviewRecords.length > 0 ? writeHistoryPagePendingUpload(');
+expectSourceCompact(
+  'business history bridge',
+  bridge,
+  'uploaded: backendUploaded, backendUploaded, backendSubmitted: backendUploaded'
+);
 expectSource('business history bridge', bridge, 'currentSubmitRecordCount');
 expectSource('business history bridge', bridge, 'submitData({');
 expectSource('business history bridge', bridge, 'dataList: submitPreviewRecords');
@@ -179,6 +191,7 @@ expectSourceCompact('awareness page RW home sync', awarenessPage, 'allowRwDevice
 expectSourceCompact('awareness page RW home sync', awarenessPage, 'allowBackendUpload: true');
 expectSource('awareness page RW home sync', awarenessPage, 'business-sync-background-start');
 expectSource('awareness page RW home sync', awarenessPage, 'business-sync-background-result');
+expectSource('awareness page RW home sync', awarenessPage, 'pendingUploadSaved: (result as any)?.pendingUploadSaved');
 expectSource('awareness page RW home sync', awarenessPage, 'business-sync-background-failed');
 expectSource('awareness page RW home sync', awarenessPage, 'pull-down-refresh-error');
 expectSource('awareness page RW home sync', awarenessPage, 'isAwarenessNetworkTimeoutError');
