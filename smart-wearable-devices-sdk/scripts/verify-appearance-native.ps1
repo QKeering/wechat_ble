@@ -47,6 +47,7 @@ function Wait-Component([string]$Selector) {
 }
 
 try {
+  Invoke-Native 'automation_wx_api' @('--action','mock','--method','openBluetoothAdapter','--function-declaration','function(options){var error={errCode:10001};if(options.fail)options.fail(error);if(options.complete)options.complete(error);}') | Out-Null
   Invoke-Native 'automation_wx_api' @('--action','mock','--method','showModal','--function-declaration','function(options){if(options.success)options.success({confirm:false,cancel:true});if(options.complete)options.complete({confirm:false,cancel:true});}') | Out-Null
   Navigate 'reLaunch' '/pages/mine/mine'
   Navigate 'navigateTo' '/pagesA/mines/appearance'
@@ -106,4 +107,5 @@ try {
   Write-Output ('Native V13 checks passed: ' + ($checks -join ', '))
 } finally {
   Invoke-Native 'automation_wx_api' @('--action','restore','--method','showModal') | Out-Null
+  Invoke-Native 'automation_wx_api' @('--action','restore','--method','openBluetoothAdapter') | Out-Null
 }

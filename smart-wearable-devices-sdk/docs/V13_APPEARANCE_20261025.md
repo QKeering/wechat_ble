@@ -38,7 +38,7 @@
 - `node scripts/preview-appearance.mjs`：仅用于离线组件预览，端口 4178，不调用生产接口。
 - `node scripts/verify-appearance-browser.mjs`：需要已安装的 Playwright 与 Chrome；可通过 `NODE_PATH` 指定运行库。测试 390/320 宽度、切换保存与返回、入口、空态、控制台错误及禁止外网请求。
 - 组件截图见 `docs/qa/v13-appearance/`。截图数据是隔离的开发夹具，不属于产品数据，也不进入小程序构建。
-- `scripts/verify-appearance-native.ps1`：通过用户授权的微信开发者工具验证实际产物；以组件公开事件补充浏览器指针测试，检查外观保存／回退、历史日期、睡眠到趋势的日期交接、报告返回与活动详情。仅临时取消未登录提示，finally恢复，不写入凭据。
+- `scripts/verify-appearance-native.ps1`：通过用户授权的微信开发者工具验证实际产物；以组件公开事件补充浏览器指针测试，检查外观保存／回退、历史日期、睡眠到趋势的日期交接、报告返回与活动详情。测试隔离蓝牙初始化、取消未登录提示，finally恢复两项mock，不写入凭据；日历截图须另作视觉检查。
 
 ## 原生验收发现与修复
 
