@@ -25,10 +25,15 @@ const updateNativeNavigation = () => {
     borderStyle: 'white', fail: () => {}
   });
   const pages = getCurrentPages();
-  const today = pages[pages.length - 1]?.route === 'pages/awareness/awareness';
+  const route = pages[pages.length - 1]?.route;
+  const today = route === 'pages/awareness/awareness';
+  // These native headers intentionally differ from the classic global paper.
+  // Returning to classic must restore their configured page colors as well.
+  const classicBackground = route === 'pagesA/mines/profile' || route === 'pagesA/mines/connectDevice'
+    ? '#ffffff' : route === 'pagesA/mines/ppgCollection' ? '#eef6ff' : '#F1F3F6';
   uni.setNavigationBarColor({
     frontColor: isV13.value && today ? '#ffffff' : '#000000',
-    backgroundColor: isV13.value ? (today ? '#24486D' : '#FBF9F5') : '#F1F3F6',
+    backgroundColor: isV13.value ? (today ? '#24486D' : '#FBF9F5') : classicBackground,
     fail: () => {}
   });
 };
