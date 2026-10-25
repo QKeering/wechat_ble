@@ -41,7 +41,7 @@ app.component('uv-icon',{props:['name','size','color'],setup(props){return()=>h(
 app.component('uni-calendar',{setup(){return()=>null;}});
 app.mount('#app');
 `;
-const shim = `import {onMounted,onUnmounted} from 'vue'; export const onShow=onMounted; export const onLoad=onMounted; export const onUnload=onUnmounted; export const onHide=()=>{};`;
+const shim = `import {onMounted,onUnmounted} from 'vue'; export const onShow=onMounted; export const onLoad=onMounted; export const onUnload=onUnmounted; export const onHide=()=>{}; export const onResize=fn=>{onMounted(()=>window.addEventListener('resize',fn));onUnmounted(()=>window.removeEventListener('resize',fn));};`;
 const records = `
 import {ref} from 'vue';
 export const localDate=()=> '2026-10-25';
