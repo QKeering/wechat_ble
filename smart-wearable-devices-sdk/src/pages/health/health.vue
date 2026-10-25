@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import V13Body from '@/appearance/V13Body.vue';
+import { useAppearancePage } from '@/appearance/useAppearance';
+const { isV13 } = useAppearancePage();
+const showHabitReport = ref(false);
+const v13Body = ref<any>(null);
+onShow(() => { showHabitReport.value = false; });
 import { ref, onMounted, computed } from 'vue';
 import { onLoad, onPageScroll, onShow, onPullDownRefresh } from '@dcloudio/uni-app';
 import { getHealthSummary } from '@/common/api/heatlthSummary';
@@ -285,6 +291,11 @@ onPageScroll((e) => {
   scrollTop.value = e.scrollTop;
 });
 onPullDownRefresh(async () => {
+  if (isV13.value && !showHabitReport.value) {
+    try { await v13Body.value?.refresh(); }
+    finally { uni.stopPullDownRefresh(); }
+    return;
+  }
   try {
     pullDownRefresh.value = true;
     pullDownProgress.value = 0; // 重置进度为0
@@ -309,12 +320,14 @@ onPullDownRefresh(async () => {
 </script>
 
 <template>
-  <view style="position: relative">
+  <V13Body v-if="isV13 && !showHabitReport" ref="v13Body" @report="showHabitReport = true" @measure="jumpMeasureDetail" />
+  <view v-else style="position: relative">
     <uv-navbar placeholder leftIcon="" title="健康" :bgColor="scrollTop > 0 ? '#f1f3f6' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
     <view style="position: absolute; top: 0; left: 0; width: 100%">
       <uv-image src="/static/images/bg01.png" width="100%" mode="widthFix"></uv-image>
     </view>
     <view class="pt-30 pr-30 pb-100 pl-30 relative" style="z-index: 1; box-sizing: border-box">
+      <button v-if="isV13" class="v13-return-records" @tap="showHabitReport = false">返回身体记录</button>
       <view class="flex fd-c ai-center">
         <view class="report-period flex fd-c ai-center jc-center">
           <view class="period-date">{{ healthSummary?.dateRange || '00月00号-00月00号' }}</view>
@@ -438,6 +451,7 @@ onPullDownRefresh(async () => {
 </template>
 
 <style>
+.v13-return-records { background: #e6eef8; color: #2459b8; border-radius: 24rpx; font-size: 28rpx; }
 .report-period {
   border: 2rpx solid #ffffff;
   background: #3475ff05;

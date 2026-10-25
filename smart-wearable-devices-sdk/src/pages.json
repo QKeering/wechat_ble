@@ -175,6 +175,13 @@
       "root": "pagesA/mines",
       "pages": [
         {
+          "path": "appearance",
+          "style": {
+            "navigationBarTitleText": "外观设置",
+            "navigationStyle": "custom"
+          }
+        },
+        {
           "path": "connectDevice",
           "style": {
             "navigationBarTitleText": "连接设备",

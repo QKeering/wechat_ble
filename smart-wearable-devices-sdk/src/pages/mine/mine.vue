@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import V13Mine from '@/appearance/V13Mine.vue';
+import { useAppearancePage } from '@/appearance/useAppearance';
+const { isV13 } = useAppearancePage();
 import { ref, computed, watch } from 'vue';
 import { onShow, onHide, onLoad, onPageScroll, onPullDownRefresh } from '@dcloudio/uni-app';
 import { useRingBLE } from '@/composables/useRingBLE';
@@ -203,6 +206,11 @@ type MineMenuItem = {
 };
 
 const menuList: MineMenuItem[] = [
+  {
+    icon: '/static/images/mine/menu02.png',
+    title: '外观设置',
+    path: '/pagesA/mines/appearance'
+  },
   {
     iconText: '友',
     iconClass: 'menu-icon-family',
@@ -4306,7 +4314,8 @@ const handleMineRwL19Acceptance = async () => {
 };</script>
 
 <template>
-  <view style="position: relative">
+  <V13Mine v-if="isV13" :nickname="userStore.userInfo.nickName" :connected-text="mineBluetoothStatus.text" :battery="String(displayBatteryValue || '')" :logged-in="Boolean(userStore.token)" :version="miniProgramVersionText" @navigate="navigateMinePage" @reconnect="connectAgain" />
+  <view v-else style="position: relative">
     <uv-navbar placeholder leftIcon="" :title="'\u6211\u7684'" :bgColor="scrollTop > 0 ? '#f1f3f6' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
     <view style="position: absolute; top: 0; left: 0; width: 100%">
       <image class="mine-bg-image" src="/static/images/bg05.png" mode="widthFix" lazy-load></image>

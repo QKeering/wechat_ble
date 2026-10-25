@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import V13Today from '@/appearance/V13Today.vue';
+import { useAppearancePage } from '@/appearance/useAppearance';
+import { getSleepGoalMinutes } from '@/utils/goalSettings';
+const { isV13 } = useAppearancePage();
+const openV13Body = () => uni.switchTab({ url: '/pages/health/health' });
+const openV13Mine = () => uni.switchTab({ url: '/pages/mine/mine' });
 import { ref, nextTick, onMounted, computed, watch } from 'vue';
 import { weightedSyncProgress } from './syncProgress';
 import { onLoad, onShow, onReady, onHide, onPageScroll, onUnload, onPullDownRefresh } from '@dcloudio/uni-app';
@@ -12191,7 +12197,8 @@ onPullDownRefresh(async () => {
 
 <template>
   <page-meta :page-style="fixedPageStyle"></page-meta>
-  <view style="position: relative">
+  <V13Today v-if="isV13" :sleep-minutes="sleepDurationMinutes" :goal-minutes="getSleepGoalMinutes(homeGoalInfo)" :date="getAwarenessSelectedDateString()" :status="bluetoothStatus.syncingText || bluetoothStatus.statusText || (bluetoothStatus.isConnected ? '已连接' : '未连接')" :suspicious="hasSuspiciousRwSleepData" @sleep="openHomeDetail('sleep')" @body="openV13Body" @connect="openV13Mine" />
+  <view v-else style="position: relative">
     <uv-navbar placeholder leftIcon="" title="首页" :bgColor="scrollTop > 0 ? '#f1f3f6' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
     <view style="position: absolute; top: 0; left: 0; width: 100%">
       <uv-image src="/static/images/bg01.png" width="100%" mode="widthFix"></uv-image>

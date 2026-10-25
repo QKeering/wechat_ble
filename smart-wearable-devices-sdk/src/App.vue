@@ -69,6 +69,7 @@ onHide(() => {
 @import '@/uni_modules/uv-ui-tools/index.scss';
 @import '@/styles/utils.scss';
 @import '@/styles/agent.scss';
+@import '@/styles/appearance-v13.scss';
 
 page {
   color: #010101;

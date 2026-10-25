@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useAppearance } from '@/appearance/useAppearance';
+const { isV13 } = useAppearance();
 import { ref, computed, watch } from 'vue';
 import { onLoad, onPageScroll, onShow, onReachBottom, onPullDownRefresh } from '@dcloudio/uni-app';
 import homeHeartChart from '@/components/homeHeartChart.vue';
@@ -867,7 +869,7 @@ const openTimePicker = () => {
 <template>
   <page-meta :page-style="fixedPageStyle"></page-meta>
 
-  <view class="relative p-30">
+  <view :class="{ 'v13-detail': isV13 }" class="relative p-30">
     <uv-navbar @leftClick="leftClick" placeholder leftIcon="arrow-left" title="生命体征" :bgColor="scrollTop > 0 ? '#ffffff' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
     <view class="bgcWrapper"></view>
     <view class="pt-30 pr-30 pl-30 relative mb-30" style="z-index: 1; box-sizing: border-box">

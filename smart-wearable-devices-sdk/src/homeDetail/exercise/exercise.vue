@@ -1,5 +1,7 @@
 <script setup lang="ts">
 // @ts-nocheck
+import { useAppearance } from '@/appearance/useAppearance';
+const { isV13 } = useAppearance();
 import { onUnmounted, ref } from 'vue';
 import { onLoad, onPageScroll, onShow, onPullDownRefresh } from '@dcloudio/uni-app';
 import { pressureOption, calorieOption, categoryOption, actIntensityOption, activePieOption, todayOption, lastDayOption } from '@/homeDetail/exercise/echartOptions';
@@ -259,7 +261,7 @@ defineExpose({
 <template>
   <page-meta :page-style="fixedPageStyle"></page-meta>
 
-  <view class="relative p-30" style="box-sizing: border-box">
+  <view :class="{ 'v13-detail': isV13 }" class="relative p-30" style="box-sizing: border-box">
     <uv-navbar @leftClick="leftClick" placeholder leftIcon="arrow-left" title="活动" :bgColor="scrollTop > 0 ? '#ffffff' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
     <view class="bgcWrapper"></view>
     <view class="pt-30 pr-30 pl-30 relative mb-30" style="z-index: 1; box-sizing: border-box">

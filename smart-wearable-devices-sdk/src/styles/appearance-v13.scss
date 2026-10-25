@@ -1,0 +1,28 @@
+// PM V13 visual tokens; scoped to explicitly selected template surfaces.
+.v13-page {
+  background: #fbf9f5;
+  color: #102640;
+  min-height: 100vh;
+  box-sizing: border-box;
+  font-family: 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Microsoft YaHei', sans-serif;
+  .v13-heading { display: block; font-size: 46rpx; line-height: 1.5; font-weight: 600; }
+  .v13-copy { display: block; font-size: 26rpx; line-height: 1.8; color: #586a7d; margin-top: 12rpx; }
+  .v13-content { padding: 48rpx 46rpx 70rpx; }
+  .v13-row { display: flex; align-items: center; justify-content: space-between; gap: 24rpx; min-height: 116rpx; padding: 18rpx 0; border-bottom: 1rpx solid #dce3ea; box-sizing: border-box; font-size: 30rpx; }
+  .v13-row:active { opacity: .72; }
+  .v13-row__caption { display: block; font-size: 25rpx; line-height: 1.7; color: #586a7d; margin-top: 8rpx; }
+  button:active { opacity: .8; }
+}
+
+// Keep the existing charts, date controls and score factors, changing only material.
+.v13-detail {
+  min-height: 100vh;
+  background: #fbf9f5;
+  color: #102640;
+  .bgcWrapper { display: none; }
+  .bg-white { background: #fff !important; border: 1rpx solid #e4e9ed; box-shadow: none; }
+  .r-50 { border-radius: 28rpx; }
+  .calendar-day { border-radius: 24rpx !important; background: #edf0ef; }
+  .calendar-day--selected { background: #2459b8 !important; }
+  .uv-navbar__content { background: #fbf9f5 !important; }
+}
