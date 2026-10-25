@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { transformSync } from 'esbuild';
 
 const distRoot = join(process.cwd(), 'dist', 'build', 'mp-weixin');
 const vitalSignsDetailDir = join(distRoot, 'homeDetail', 'vitalSignsHeartDetail');
@@ -69,7 +70,11 @@ if (!existsSync(vitalSignsDetailDir)) {
 }
 
 mkdirSync(dirname(metricFallbackPath), { recursive: true });
-writeFileSync(metricFallbackPath, metricFallbackSource, 'utf8');
+// This generated file bypasses Vite. Keep it on the same syntax target as
+// release bundles when DevTools' second ES6/Babel conversion is disabled.
+writeFileSync(metricFallbackPath, transformSync(metricFallbackSource, {
+  target: 'es2015', minify: true, legalComments: 'none'
+}).code, 'utf8');
 
 // Preserve source assets for development, but keep unreferenced files out of
 // the generated mini-program package.
