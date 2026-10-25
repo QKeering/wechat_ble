@@ -99,7 +99,6 @@ const hasMotionCalorie = computed(() => motionCalorie.value > 0);
 const hasBasalCalorie = computed(() => basalCalorie.value > 0);
 const getProcessedOption = () => {
   const newOption = cloneDeep(calorieOption);
-  const hasBasalChart = !!props.motionCalorieObj?.basalCalorieChart?.length;
 
   // 1. 根据数据生成完整的x轴数据
   const firstFullXData =
@@ -113,13 +112,14 @@ const getProcessedOption = () => {
     firstFullXData.map(() => 0);
   // 给第二条线生成完整的series数据（数值类型）
   // const secoundFullSeriesData = [0, 60, 58, 59, 61, 63, 70, 75, 80, 78, 76, 72, 78, 82, 85, 83, 80, 77, 75, 73, 70, 68, 65, 63];
-  const secoundFullSeriesData =
-    (hasBasalChart && props.motionCalorieObj?.basalCalorieChart?.map((item: Point) => normalizeCalorie(item.value) * basalActiveRatio.value)) ||
-    firstFullXData.map(() => Number((basalCalorie.value / Math.max(firstFullXData.length, 1)).toFixed(1)));
   // 3. 替换xAxis.data和series.data为完整数据
   newOption.xAxis.data = firstFullXData;
   newOption.series[0].data = firstFullSeriesData;
-  newOption.series[1].data = secoundFullSeriesData;
+  // Only plot the activity calorie history; a daily BMR estimate is not a time series.
+  newOption.series = [newOption.series[0]];
+  newOption.series[0].name = '活动消耗（千卡）';
+  newOption.yAxis.max = Math.max(10, Math.ceil(Math.max(0, ...firstFullSeriesData) / 10) * 10);
+  newOption.yAxis.interval = newOption.yAxis.max / 5;
 
   // 4. 控制x轴只显示指定刻度（00:00/06:00/12:00/18:00/24:00）
   newOption.xAxis.axisLabel = {
@@ -163,7 +163,7 @@ const initChart = async () => {
   if (!chartRef.value) return;
   try {
     const pie = await chartRef.value.init(echarts);
-    pie.setOption(getProcessedOption());
+    pie.setOption(getProcessedOption(), true);
   } catch (error) {
     console.error('图表初始化失败:', error);
   }

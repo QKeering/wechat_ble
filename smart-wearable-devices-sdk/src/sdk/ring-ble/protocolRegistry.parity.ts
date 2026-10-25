@@ -1,5 +1,12 @@
 import { parseQkeerV2AdvertisInfo, parseRwAdvertisInfo, registerRingProtocolDetector, resolveRingProtocol } from './protocolRegistry';
 
+for (const device of [{ name: 'S01' }, { localName: 's01-0846' }, { name: 'QKeer S01' }, { name: 'S01', protocol: 'legacy' as const }]) {
+  if (resolveRingProtocol(device) !== 'rw') throw new Error('S01 must use the RW protocol.');
+}
+for (const name of ['S02', 'XS01', 'QKeerL190846']) {
+  if (resolveRingProtocol({ name }) !== 'legacy') throw new Error(`${name} must not be classified as S01/RW.`);
+}
+
 if (resolveRingProtocol({ name: 'HR-1234' }) !== 'legacy') {
   throw new Error('Legacy HR prefix should resolve to legacy protocol.');
 }

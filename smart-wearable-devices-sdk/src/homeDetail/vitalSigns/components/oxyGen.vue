@@ -326,6 +326,7 @@ const captureSpo2FallbackReading = () => {
   };
 };
 const getCurrentBloodOxygenWearState = () => {
+  if (isRwDevice()) return wearConfirmedForRun ? 'worn' : 'unknown';
   const userMeasurementRecords = getRingMeasurementRecords(userStore.receivedData || [], measureStartedAt);
   const ringMeasurementRecords = getRingMeasurementRecords(ringStore.receivedData || [], measureStartedAt);
   const normalizedMeasurementRecords = getRingMeasurementRecords(ringStore.normalizedData || [], measureStartedAt);
@@ -363,6 +364,7 @@ const stopMeasureForWearGate = async (wearState: Exclude<RingWearState, 'unknown
   wearGatePending = false;
 };
 const startDirectBloodOxygenWearGate = (runToken: number) => {
+  if (isRwDevice()) return;
   const pendingStatus = waitForParsedData(
     (parsed: any) => {
       if (runToken !== measurementRunToken || measureStatus.value !== 'measuring') return false;
@@ -560,7 +562,17 @@ const startMeasure = async () => {
 
   let passedWearPreflight = false;
   try {
-    passedWearPreflight = await ensureRingWornBeforeMeasurement(() => queryCurrentWearState('blood_oxygen'));
+    const measurementProtocol = resolveRingProtocol(userStore.deviceInfo as any);
+    if (measurementProtocol === 'rw') {
+      logBloodOxygenAnomaly('blood-oxygen-wear-preflight-bypassed', {
+        reason: 'rw-no-readable-wear-state',
+        evidence: '0x70-timeout;0x0268-static-config'
+      });
+    }
+    passedWearPreflight = await ensureRingWornBeforeMeasurement(
+      () => queryCurrentWearState('blood_oxygen'),
+      { protocol: measurementProtocol }
+    );
   } catch (error) {
     logBloodOxygenAnomaly('blood-oxygen-preflight-error', {
       error: describeDiagnosticError(error)

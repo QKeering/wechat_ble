@@ -12,7 +12,7 @@ export const QKEER_V2_RING_DETECTOR: RingProtocolDetector = {
   serviceMarkers: ['F618']
 };
 
-const RW_NAME_PREFIXES = ['SY', 'BH3'];
+const RW_NAME_PREFIXES = ['SY', 'BH3', 'S01'];
 
 const getProtocolNameCandidates = (device?: RingDeviceInfo) =>
   [
@@ -38,9 +38,21 @@ export const isRwProtocolDeviceName = (device?: RingDeviceInfo) =>
     return (
       RW_NAME_PREFIXES.some((prefix) => name.startsWith(prefix)) ||
       /(^|[^A-Z0-9])SY[0-9A-Z_-]*/.test(name) ||
-      /(^|[^A-Z0-9])BH3([_-]?[0-9A-Z]+)?([^A-Z0-9]|$)/.test(name)
+      /(^|[^A-Z0-9])BH3([_-]?[0-9A-Z]+)?([^A-Z0-9]|$)/.test(name) ||
+      /(^|[^A-Z0-9])S01([_-]?[0-9A-Z]+)?([^A-Z0-9]|$)/.test(name)
     );
   });
+
+// Old backend bindings may contain only the business display name. Restore RW
+// only from an identity-verified SY/BH3/S01 name, never from shared GATT markers or
+// over an explicitly named L19/other product.
+export const canRestoreRwProtocolName = (device: RingDeviceInfo, verifiedName: unknown) => {
+  if (device.protocol && device.protocol !== 'legacy' && device.protocol !== 'rw') return false;
+  if (!isRwProtocolDeviceName({ name: String(verifiedName || '') })) return false;
+  return getProtocolNameCandidates(device).every((name) =>
+    ['轻刻智能戒指', '智能戒指'].includes(name) || isRwProtocolDeviceName({ name })
+  );
+};
 
 export const RW_RING_DETECTOR: RingProtocolDetector = {
   protocol: 'rw',
@@ -48,7 +60,7 @@ export const RW_RING_DETECTOR: RingProtocolDetector = {
   productIds: [],
   serviceMarkers: [],
   match: (device) => {
-    // Current product rule: only SY / BH3 devices use RW. L19 devices may share
+    // Current product rule: SY / BH3 / S01 devices use RW. L19 devices may share
     // manufacturer/service markers, so advertis/service fields must not select RW.
     if (isRwProtocolDeviceName(device)) return true;
 

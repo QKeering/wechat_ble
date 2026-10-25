@@ -18,7 +18,7 @@ import { cloneDeep } from 'lodash-es';
 import Action from '@/components/action.vue';
 import { formatBleErrorMessage } from '@/utils/bleError';
 import { formatMetricRecordTime, getLatestHrvReading, getSubmitDeviceMac, requestMetricRefresh } from '@/composables/useRingMetricReadings';
-import { useRwForegroundMeasurement } from '@/composables/useRwForegroundMeasurement';
+import { appendRingDiagnosticLog, useRwForegroundMeasurement } from '@/composables/useRwForegroundMeasurement';
 import { resolveRingProtocol } from '@/sdk/ring-ble';
 import {
   getRemainingVitalMeasurementMs,
@@ -280,8 +280,10 @@ const completeOwnVitalMeasurement = () => {
 };
 // 一次实时测量必须覆盖完整采集窗口，首个合法值不能提前结束本轮测量。
 const getMeasurementMinimumDurationMs = () => MIN_VITAL_MEASUREMENT_DURATION_MS;
-const getCurrentHrvWearState = () =>
-  resolveRingWearState(getRingMeasurementRecords(userStore.receivedData || [], measureStartedAt));
+const getCurrentHrvWearState = () => {
+  if (isRwDevice()) return 'worn' as const;
+  return resolveRingWearState(getRingMeasurementRecords(userStore.receivedData || [], measureStartedAt));
+};
 const clearMeasureCompleteTimer = () => {
   if (!measureCompleteTimer) return;
   clearTimeout(measureCompleteTimer);
@@ -423,7 +425,14 @@ const startMeasure = async () => {
   }
   vitalMeasurementLockToken = acquiredLockToken;
 
-  if (!(await ensureRingWornBeforeMeasurement(() => queryCurrentWearState('heart_rate')))) {
+  const measurementProtocol = resolveRingProtocol(userStore.deviceInfo as any);
+  if (measurementProtocol === 'rw') {
+    appendRingDiagnosticLog('VITAL HRV', 'hrv-wear-preflight-bypassed', {
+      reason: 'rw-no-readable-wear-state',
+      evidence: '0x70-timeout;0x0268-static-config'
+    });
+  }
+  if (!(await ensureRingWornBeforeMeasurement(() => queryCurrentWearState('heart_rate'), { protocol: measurementProtocol }))) {
     settleOwnVitalMeasurementLock('wear-preflight-blocked');
     return;
   }

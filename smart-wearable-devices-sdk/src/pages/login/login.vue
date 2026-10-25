@@ -1,9 +1,12 @@
 <script setup>
 import { ref } from 'vue';
 import { onPageScroll } from '@dcloudio/uni-app';
-import { wxLogin } from '@/common/api/login';
+import { wechatLogin } from '@/common/api/login';
 import { useUserStore } from '@/stores/user';
 import { formatBleErrorMessage } from '@/utils/bleError';
+import { confirmWechatAccountSwitch } from './switchConfirmation';
+import { appendRingDiagnosticLog } from '@/utils/ringDiagnosticLog';
+const logLogin = (event, details = {}) => appendRingDiagnosticLog('LOGIN', event, details);
 
 const userStore = useUserStore();
 
@@ -37,20 +40,33 @@ const withTimeout = (promise, timeout = 15000, message = '请求超时，请稍�
 };
 
 const finishLogin = async (response, loginOptions = {}) => {
+  logLogin('login-context-apply-start');
   await userStore.applyLoginResponse(response, loginOptions);
+  logLogin('login-context-apply-success', { hasToken: Boolean(userStore.token) });
   uni.showToast({
     title: '登录成功',
     icon: 'success'
   });
-  setTimeout(() => {
-    uni.switchTab({ url: '/pages/awareness/awareness' });
-  }, 300);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  await withTimeout(new Promise((resolve, reject) => {
+    uni.reLaunch({ url: '/pages/awareness/awareness', success: resolve, fail: reject });
+  }), 10000, '首页打开超时，请重新进入小程序');
+  logLogin('login-home-open-success');
 };
 
-const handleWechatLogin = async () => {
+const handleWechatLogin = async (event) => {
   if (isLoggingIn.value) return;
+  if (userStore.isUploading) {
+    showToast('请等待当前设备同步结束后再登录');
+    return;
+  }
   if (!agreementChecked.value) {
     showToast('请先同意用户协议');
+    return;
+  }
+  const phoneCode = event?.detail?.code;
+  if (!phoneCode) {
+    showToast('未获得手机号授权，可使用手机验证登录');
     return;
   }
 
@@ -61,18 +77,30 @@ const handleWechatLogin = async () => {
     if (!wxResult?.code) {
       throw new Error('登录凭证获取失败');
     }
-    const response = await withTimeout(
-      wxLogin(
+    let response = await withTimeout(
+      wechatLogin(
         {
-          openIdCode: wxResult.code
+          openIdCode: wxResult.code,
+          phoneCode
         },
         { custom: { auth: false } }
       ),
       15000,
       '微信登录超时，请稍后重试'
     );
-    await finishLogin(response);
+    const confirmation = response?.data?.requiresConfirmation ? response.data : response;
+    if (confirmation?.requiresConfirmation) {
+      uni.hideLoading();
+      const confirmed = await confirmWechatAccountSwitch(confirmation.oldPhone, confirmation.newPhone, logLogin);
+      if (!confirmed) return;
+      uni.showLoading({ title: '切换中' });
+      logLogin('switch-request-start');
+      response = await withTimeout(wechatLogin({ switchTicket: confirmation.switchTicket, confirmSwitch: true }, { custom: { auth: false } }));
+      logLogin('switch-request-success');
+    }
+    await finishLogin(response, { resetAccountContext: true });
   } catch (error) {
+    logLogin('login-flow-failed', { message: getErrorMessage(error, '微信登录失败') });
     showToast(getErrorMessage(error, '微信登录失败'));
   } finally {
     isLoggingIn.value = false;
@@ -115,7 +143,7 @@ const leftClick = () => {
       </view>
 
       <view class="login-actions">
-        <button class="login-btn login-btn-primary" :disabled="isLoggingIn" hover-class="none" @click="handleWechatLogin">
+        <button class="login-btn login-btn-primary" :disabled="isLoggingIn" hover-class="none" :open-type="agreementChecked ? 'getPhoneNumber' : ''" @getphonenumber="handleWechatLogin" @click="!agreementChecked && showToast('请先同意用户协议')">
           {{ isLoggingIn ? '登录中...' : '快捷登录' }}
         </button>
         <button class="login-mobile-entry" :disabled="isLoggingIn" hover-class="none" @click="handleMobileLoginEntry">手机验证登录</button>

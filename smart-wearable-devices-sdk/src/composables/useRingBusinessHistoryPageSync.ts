@@ -72,6 +72,7 @@ const getIsIOS = () => {
 const RW_BUSINESS_HISTORY_PAGE_TIMEOUT_MS = 5000;
 const SLEEP_HISTORY_LOOKBACK_DAYS = 1;
 const EMPTY_HISTORY_FALLBACK_TIMEOUT_MS = 5000;
+const RW_MISSING_STEP_SLEEP_FALLBACK_TIMEOUT_MS = 12000;
 const MISSING_VITAL_HISTORY_FALLBACK_TIMEOUT_MS = 5000;
 const HISTORY_PAGE_LOCAL_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const HISTORY_PAGE_UPLOAD_ENDPOINT = '/app/data/sync';
@@ -1490,7 +1491,12 @@ export const useRingBusinessHistoryPageSync = () => {
             missingMetrics: missingStepSleepMetrics
           });
         } else {
-          const fallbackTimeoutMs = clampHistoryPageForegroundTimeout(timeoutMs, EMPTY_HISTORY_FALLBACK_TIMEOUT_MS);
+          // RW sleep blocks can arrive after the immediate AB-key ACK. Give the
+          // focused all-history fallback enough time to receive the file list and
+          // payload; keep the existing legacy/L19 foreground budget unchanged.
+          const fallbackTimeoutMs = getCurrentProtocol() === 'rw'
+            ? Math.max(timeoutMs, RW_MISSING_STEP_SLEEP_FALLBACK_TIMEOUT_MS)
+            : clampHistoryPageForegroundTimeout(timeoutMs, EMPTY_HISTORY_FALLBACK_TIMEOUT_MS);
           const fallbackEvents = records.length === 0
             ? HISTORY_PAGE_EMPTY_FALLBACK_EVENTS
             : HISTORY_PAGE_MISSING_STEP_SLEEP_FALLBACK_EVENTS;

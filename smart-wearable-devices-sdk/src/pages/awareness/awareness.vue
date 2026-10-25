@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, nextTick, onMounted, computed, watch } from 'vue';
+import { weightedSyncProgress } from './syncProgress';
 import { onLoad, onShow, onReady, onHide, onPageScroll, onUnload, onPullDownRefresh } from '@dcloudio/uni-app';
 import { useUserStore } from '@/stores/user';
 import { useRingStore } from '@/stores';
@@ -48,6 +49,7 @@ import {
   SLEEP_OVERVIEW_UPDATED_EVENT,
   type SleepOverviewUpdatedPayload
 } from '@/utils/sleepOverview';
+import { isSuspiciousRwSleepRecord } from '@/utils/sleepDataQuality';
 import { getStressLevelNumber, getStressScoreNumber, resolveStressDisplayStatus } from '@/utils/stressDisplay';
 import { clearFrontendRingBindingState, getBoundRingIdentity, hasBoundRingIdentity } from '@/utils/ringBinding';
 import { hasAnyRingCommunicationReady, hasRingCommunicationReady, isRingConnectionActive, isRingConnectionConnecting } from '@/utils/ringConnectionStatus';
@@ -117,6 +119,7 @@ import {
   markUploadedRingHistorySubmitRecordsForDeviceAsync
 } from '@/composables/useRingHistoryUpload';
 import { getLegacyBleHistoryExclusiveSnapshot, resolveRingProtocol, type RwHistoryDataName } from '@/sdk/ring-ble';
+import { hasQKeerL19SeDevice } from '@/utils/deviceCapabilities';
 // import AiLab from './aiLab.vue'
 
 const { isPopupActive, fixedPageStyle } = usePopupFixer();
@@ -125,6 +128,10 @@ const echarts = require('../../static/echarts.min.js');
 
 const userStore = useUserStore();
 const ringStore = useRingStore();
+const isL19SeDevice = computed(() =>
+  hasQKeerL19SeDevice([ringBleDeviceInfo.value, ringStore.boundDevice, ringStore.deviceInfo, userStore.deviceInfo])
+);
+const isFemaleCycleSupported = computed(() => !isL19SeDevice.value);
 const unifiedBattery = useUnifiedBatteryDisplay(userStore, ringStore);
 const {
   initBluetooth,
@@ -170,8 +177,6 @@ const RW_HOME_HISTORY_DATA_TYPES: RwHistoryDataName[] = [
   'heartRate',
   'bloodOxygen',
   'hrv',
-  'temperature',
-  'skinTemperature',
   'bloodSugar',
   'bloodPressure'
 ];
@@ -4143,6 +4148,7 @@ const isSummaryFinalizeResponseReady = (response: unknown) => {
   return payload?.summaryReady === true;
 };
 const openPeriodPage = (url: string) => {
+  if (!isFemaleCycleSupported.value) return;
   const targetUrl = String(url || '').trim();
   if (!targetUrl) return;
   const navigationTarget = `period:${targetUrl}`;
@@ -4555,7 +4561,7 @@ const extractGirlHealthAdvice = (source: any): string => {
 };
 const getGirlHealthPhaseFallbackTip = () =>
   GIRL_HEALTH_PHASE_FALLBACK_TIPS[currentPhaseIndex.value] || GIRL_HEALTH_PHASE_FALLBACK_TIPS[3];
-const sleepDurationMinutes = computed(() => {
+const rawSleepDurationMinutes = computed(() => {
   const overview = sleepOverviewObj.value as Record<string, any> | null | undefined;
   if (
     !overview ||
@@ -4575,8 +4581,17 @@ const sleepDurationMinutes = computed(() => {
     overview?.sleep_time
   );
 });
+const hasSuspiciousRwSleepData = computed(() =>
+  isSuspiciousRwSleepRecord({
+    protocol: isAwarenessRwRing() ? 'rw' : '',
+    durationMinutes: rawSleepDurationMinutes.value,
+    awakeCount: sleepOverviewObj.value?.awakeCount
+  })
+);
+const sleepDurationMinutes = computed(() => (hasSuspiciousRwSleepData.value ? 0 : rawSleepDurationMinutes.value));
 const sleepScoreNumber = computed(() => {
   if (sleepOverviewConfirmedDate.value !== getAwarenessSelectedDateString()) return 0;
+  if (hasSuspiciousRwSleepData.value) return 0;
   return normalizeSleepScore(sleepOverviewObj.value?.sleepScore) || 0;
 });
 const sleepQualityText = computed(() => {
@@ -4869,6 +4884,121 @@ const displayBloodOxygenValue = computed(() =>
     userStore.latestMetrics?.bloodOxygen
   )
 );
+const vitalHrvNumber = computed(() =>
+  getPositiveMetricNumber(
+    vitalSignObj.value?.hrv,
+    vitalSignObj.value?.hrvAvg,
+    userStore.healthData?.hrv,
+    userStore.latestMetrics?.hrv
+  )
+);
+const vitalTemperatureNumber = computed(() =>
+  getPositiveMetricNumber(
+    vitalSignObj.value?.temperatureAvg,
+    userStore.healthData?.temperature,
+    userStore.healthData?.temperatureValue,
+    userStore.healthData?.skinTemperature,
+    userStore.latestMetrics?.temperature
+  )
+);
+const formatVitalMetricNumber = (value: number, digits = 0) => {
+  if (!Number.isFinite(value) || value <= 0) return '--';
+  return digits > 0 ? value.toFixed(digits) : `${Math.round(value)}`;
+};
+const getVitalMetricState = (key: string, value: number) => {
+  if (!Number.isFinite(value) || value <= 0) return { label: '待同步', hint: '等待设备数据同步', tone: 'pending' };
+  if (key === 'heart-rate') {
+    return value >= 55 && value <= 100
+      ? { label: '平稳', hint: '静息表现正常', tone: 'heart-rate' }
+      : { label: '关注', hint: '建议留意近期波动', tone: 'attention' };
+  }
+  if (key === 'blood-oxygen') {
+    return value >= 95
+      ? { label: '正常', hint: '血氧数据稳定', tone: 'blood-oxygen' }
+      : { label: '关注', hint: '建议保持正确佩戴', tone: 'attention' };
+  }
+  if (key === 'hrv') {
+    return value >= 40
+      ? { label: '恢复中', hint: '恢复水平良好', tone: 'hrv' }
+      : { label: '关注', hint: '建议适当放松休息', tone: 'attention' };
+  }
+  return value >= 35 && value <= 38
+    ? { label: '正常', hint: '较昨日无明显波动', tone: 'temperature' }
+    : { label: '关注', hint: '建议留意近期变化', tone: 'attention' };
+};
+const buildVitalTrend = (values: number[]) => {
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const range = Math.max(1, max - min);
+  return values.map((value, index) => ({
+    x: 4 + (index / Math.max(1, values.length - 1)) * 92,
+    y: 12 + ((value - min) / range) * 76
+  }));
+};
+const getVitalTrendSegmentStyle = (points: Array<{ x: number; y: number }>, index: number) => {
+  const start = points[index];
+  const end = points[index + 1];
+  if (!start || !end) return {};
+  const horizontalPercent = end.x - start.x;
+  const horizontalRpx = horizontalPercent * 2.72;
+  const verticalRpx = (end.y - start.y) * 0.62;
+  return {
+    left: `${start.x}%`,
+    bottom: `${start.y}%`,
+    width: `${Math.sqrt(horizontalPercent ** 2 + (verticalRpx / 2.72) ** 2)}%`,
+    transform: `rotate(${-Math.atan2(verticalRpx, horizontalRpx) * (180 / Math.PI)}deg)`
+  };
+};
+const vitalMetricCards = computed(() => {
+  const heartRate = vitalHeartRateNumber.value;
+  const bloodOxygen = vitalBloodOxygenNumber.value;
+  const hrv = vitalHrvNumber.value;
+  const temperature = vitalTemperatureNumber.value;
+  const cards = [
+    {
+      key: 'heart-rate',
+      title: '心率',
+      icon: '♥',
+      value: formatVitalMetricNumber(heartRate),
+      unit: '次/分钟',
+      state: getVitalMetricState('heart-rate', heartRate),
+      trend: buildVitalTrend([38, 52, 36, 36, 51, 38, 55, 86])
+    },
+    {
+      key: 'blood-oxygen',
+      title: '血氧',
+      icon: '●',
+      value: formatVitalMetricNumber(bloodOxygen),
+      unit: '%',
+      state: getVitalMetricState('blood-oxygen', bloodOxygen),
+      trend: buildVitalTrend([58, 58, 24, 58, 58, 89, 58, 58, 58, 20, 58])
+    },
+    {
+      key: 'hrv',
+      title: 'HRV',
+      icon: '⌁',
+      value: formatVitalMetricNumber(hrv),
+      unit: 'ms',
+      state: getVitalMetricState('hrv', hrv),
+      trend: buildVitalTrend([32, 54, 20, 67, 56, 88, 51, 77, 56, 65, 55])
+    },
+    {
+      key: 'temperature',
+      title: '体温',
+      icon: '℃',
+      value: formatVitalMetricNumber(temperature, 1),
+      unit: '℃',
+      state: getVitalMetricState('temperature', temperature),
+      trend: buildVitalTrend([22, 47, 47, 68, 68, 94, 68, 68, 46, 68, 68])
+    }
+  ];
+  // RW and L19SE hardware have no temperature sensor. The backend may still
+  // derive its own health summary, but these devices must never present a
+  // temperature value.
+  return isAwarenessRwRing() || isL19SeDevice.value
+    ? cards.filter((card) => card.key !== 'temperature')
+    : cards;
+});
 const AWARENESS_CONNECTED_STATUS_DWELL_MS = 350;
 const awarenessConnectedStatusSettled = ref(false);
 let awarenessConnectedStatusTimer: ReturnType<typeof setTimeout> | null = null;
@@ -4897,6 +5027,7 @@ const AWARENESS_SYNC_COMPLETE_DWELL_MS = 800;
 const awarenessSyncProgress = ref(0);
 const awarenessSyncCompletionVisible = ref(false);
 let awarenessSyncProgressActive = false;
+let awarenessSyncHistoryReadObserved = false;
 let awarenessSyncCompletionTimer: ReturnType<typeof setTimeout> | null = null;
 watch(
   () => [
@@ -4906,7 +5037,7 @@ watch(
     homeFreshBatteryReadingAfterSync.value,
     userStore.uploadingStatus
   ] as const,
-  ([homeSyncing, historyReading, refreshing, batteryRefreshing, uploadingStatus]) => {
+  ([homeSyncing, historyReading, refreshing, batteryRefreshing]) => {
     const active = Boolean(homeSyncing || historyReading || refreshing);
     if (active) {
       if (awarenessSyncCompletionTimer) {
@@ -4916,22 +5047,17 @@ watch(
       awarenessSyncCompletionVisible.value = false;
       if (!awarenessSyncProgressActive) {
         awarenessSyncProgressActive = true;
-        awarenessSyncProgress.value = 10;
+        awarenessSyncProgress.value = 0;
+        awarenessSyncHistoryReadObserved = false;
       }
 
-      let nextProgress = 18;
-      if (historyReading) {
-        nextProgress = 38;
-      } else if (refreshing) {
-        nextProgress = batteryRefreshing ? 96 : 90;
-      } else if (
-        uploadingStatus === 'uploading' ||
-        uploadingStatus === 'success' ||
-        awarenessSyncProgress.value >= 38
-      ) {
-        nextProgress = 72;
-      }
-      awarenessSyncProgress.value = Math.max(awarenessSyncProgress.value, nextProgress);
+      if (historyReading) awarenessSyncHistoryReadObserved = true;
+      awarenessSyncProgress.value = weightedSyncProgress(awarenessSyncProgress.value, {
+        historyReading,
+        historyReadObserved: awarenessSyncHistoryReadObserved,
+        refreshing,
+        batteryRefreshing
+      });
       return;
     }
 
@@ -7790,12 +7916,18 @@ const getAwarenessBusinessRefreshQueueKey = (date: string, trigger = '', sourceT
   return `business:${deviceKey}:${date}:${trigger || 'unknown'}`;
 };
 
+const normalizeAwarenessSelectedDayIndex = (value: unknown) => {
+  const parsedIndex = Number(value);
+  return Number.isInteger(parsedIndex) && parsedIndex >= 0 && parsedIndex <= 3 ? parsedIndex : 2;
+};
+
 const getAwarenessSelectedDateString = () => {
   if (selectedDayIndex.value === 3 && selectData.value) {
     const formattedDate = uni.$uv.timeFormat(selectData.value, 'yyyy-mm-dd');
     if (formattedDate && formattedDate !== 'NaN-NaN-NaN') return formattedDate;
   }
-  const dayIndex = Number(selectedDayIndex.value) || 2;
+  // 索引 0 是“前天”，不能用 `|| 2`，否则会被误判成“今天”。
+  const dayIndex = normalizeAwarenessSelectedDayIndex(selectedDayIndex.value);
   const selectedDate = dateList.value?.[dayIndex]?.date || new Date();
   return formatLocalDate(selectedDate);
 };
@@ -10818,9 +10950,21 @@ const startLegacyHomeHistoryReadInBackground = (
         );
         legacyHistoryReadRecordCount = historyReadRecordsForUpload.length;
         legacyHomeHistoryReadHasUploadableRecords = legacyHistoryReadRecordCount > 0;
+        // An L19 `empty` result is an explicit, fully parsed response from the
+        // device.  It means there are no newer history records, even when the
+        // server does not yet have a record for today.  Treating it as an
+        // unresolved short result kept the foreground sync alive and repeatedly
+        // re-queued its unparseable raw frames.
+        const legacyHistoryL19ExplicitEmptyTerminal =
+          !primaryHistoryReadError &&
+          legacyHistoryReadSucceeded &&
+          legacyHistoryReadStatus === 'empty' &&
+          legacyHistoryParsedComplete &&
+          legacyHistoryReadRecordCount === 0;
         legacyHistoryL19ShortResultUnresolved =
           cloudCoverageMissingForDate &&
-          legacyHistoryReadRecordCount <= 1;
+          legacyHistoryReadRecordCount <= 1 &&
+          !legacyHistoryL19ExplicitEmptyTerminal;
         legacyHistoryIncrementalNoNewDataTerminal =
           !primaryHistoryReadError &&
           legacyHistoryReadSucceeded &&
@@ -11528,27 +11672,23 @@ const refreshPageDataAndCharts = async (options: { trigger?: string; force?: boo
   }
 
   try {
-    if (selectedDayIndex.value) {
-      const dayIndex = Number(selectedDayIndex.value) ?? 2;
-      selectedDayIndex.value = dayIndex;
-      if (dayIndex !== 3) {
-        await handleDateClick(selectedDayIndex.value, {
-          allowDuringSync: options.allowDuringSync === true,
-          trigger
-        });
-      } else {
-        if (selectData.value) {
-          const formattedDate = uni.$uv.timeFormat(selectData.value, 'yyyy-mm-dd');
-          if (formattedDate && formattedDate !== 'NaN-NaN-NaN') {
-            await confirm(
-              { fulldate: formattedDate },
-              {
-                allowDuringSync: options.allowDuringSync === true,
-                trigger
-              }
-            );
+    const dayIndex = normalizeAwarenessSelectedDayIndex(selectedDayIndex.value);
+    selectedDayIndex.value = dayIndex;
+    if (dayIndex !== 3) {
+      await handleDateClick(dayIndex, {
+        allowDuringSync: options.allowDuringSync === true,
+        trigger
+      });
+    } else if (selectData.value) {
+      const formattedDate = uni.$uv.timeFormat(selectData.value, 'yyyy-mm-dd');
+      if (formattedDate && formattedDate !== 'NaN-NaN-NaN') {
+        await confirm(
+          { fulldate: formattedDate },
+          {
+            allowDuringSync: options.allowDuringSync === true,
+            trigger
           }
-        }
+        );
       }
     }
     pullDownProgress.value = 100;
@@ -11775,7 +11915,7 @@ onShow(async () => {
       AWARENESS_STRONG_AUXILIARY_CACHE_TTL_MS
     );
     const userInfo = uni.getStorageSync('userInfo');
-    if (userInfo.sex == 1) {
+    if (userInfo.sex == 1 && isFemaleCycleSupported.value) {
       const forceGirlHealthRefresh = consumeGirlHealthProfileUpdatedFlag();
       const localHasPeriodProfile = hasLocalGirlHealthProfileFlag(userInfo);
       const girlHealthDate = periodTodayDate.value || formatLocalDate(today.value || new Date());
@@ -12217,6 +12357,11 @@ onPullDownRefresh(async () => {
           </view>
         </view>
         <view class="module-content flex ai-end jc-between">
+          <view v-if="hasSuspiciousRwSleepData" class="home-sleep-data-warning">
+            <text class="home-sleep-data-warning__title">本次睡眠数据待确认</text>
+            <text class="home-sleep-data-warning__body">戒指在醒来后仍持续记录睡眠，时长和评分暂不展示。</text>
+          </view>
+          <template v-else>
           <view>
             <view class="sleep-detail mb-30">
               <text class="fs-72">{{ getSleepDurationHours(sleepDurationMinutes) }}</text>
@@ -12239,6 +12384,7 @@ onPullDownRefresh(async () => {
           <view class="sleep-chart" style="width: 192rpx; height: 192rpx">
             <l-echart ref="chartRef3" @finished="initSleepChart" style="width: 192rpx; height: 192rpx"></l-echart>
           </view>
+          </template>
         </view>
       </view>
       <!-- 活动模块 -->
@@ -12319,54 +12465,60 @@ onPullDownRefresh(async () => {
         </view>
       </view>
 
-      <!-- 生命体征模块 -->
-      <view
-        class="module-card vital-signs-module bg-white p-40 mt-30 r-50"
-        @tap="openHomeDetail('vitalSigns')"
-      >
-        <view class="module-header flex jc-between ai-center mb-30">
-          <!-- <view class="module-header flex jc-between ai-center mb-30"> -->
-          <view class="module-icon-title flex ai-center">
-            <uv-image src="/static/images/icon03.png" width="56rpx" height="56rpx"></uv-image>
-            <view class="module-title ml-10 fs-36">
-              生命体征
-              <DetailInfo id="vital_signs_status" v-model:isPopupActive="isPopupActive"></DetailInfo>
-            </view>
+      <!-- 生命体征：四项指标均进入生命体征详情页 -->
+      <view class="vital-overview mt-30">
+        <view class="vital-overview__header flex jc-between ai-center">
+          <view class="vital-overview__title flex ai-center">
+            <text>生命体征</text>
+            <DetailInfo id="vital_signs_status" v-model:isPopupActive="isPopupActive"></DetailInfo>
           </view>
-          <view class="module-action">
-            <uv-icon name="arrow-right" color="#C6C6C6" size="14"></uv-icon>
+          <view class="vital-overview__action flex ai-center" @tap="openHomeDetail('vitalSigns')">
+            <text>查看详情</text>
+            <uv-icon name="arrow-right" color="#9BA3B6" size="14"></uv-icon>
           </view>
         </view>
-        <view class="module-summary mb-30">
-          <text class="summary-label">综合评分</text>
-          <text class="summary-score fs-72" style="line-height: 100%">{{ vitalSignObj?.overallScore || '00' }}</text>
-        </view>
-        <view class="module-content flex ai-end jc-between">
-          <view class="vital-list">
-            <view class="vital-item flex ai-center mb-10">
-              <uv-image src="/static/images/icon06.png" width="36rpx" height="36rpx"></uv-image>
-              <view class="vital-text ml-10">
-                <text class="vital-value fs-36">{{ displayHeartRateValue }}</text>
-                <text class="vital-unit t-979797">次/分钟</text>
+        <view class="vital-mini-list">
+          <view
+            v-for="card in vitalMetricCards"
+            :key="card.key"
+            class="vital-mini-card"
+            :class="`vital-mini-card--${card.key}`"
+            @tap="openHomeDetail('vitalSigns')"
+          >
+            <view class="vital-mini-card__copy">
+              <view class="vital-mini-card__name flex ai-center">
+                <view class="vital-mini-card__icon"><text>{{ card.icon }}</text></view>
+                <text>{{ card.title }}</text>
               </view>
+              <view class="vital-mini-card__reading flex ai-end">
+                <text class="vital-mini-card__value">{{ card.value }}</text>
+                <text class="vital-mini-card__unit">{{ card.unit }}</text>
+              </view>
+              <text class="vital-mini-card__hint">{{ card.state.hint }}</text>
             </view>
-            <view class="vital-item flex ai-center mb-10">
-              <uv-image src="/static/images/icon07.png" width="36rpx" height="36rpx"></uv-image>
-              <view class="vital-text ml-10">
-                <text class="vital-value fs-36">{{ displayBloodOxygenValue }}</text>
-                <text class="vital-unit t-979797">%</text>
+            <view class="vital-mini-card__visual">
+              <text class="vital-mini-card__state" :class="`vital-mini-card__state--${card.state.tone}`">{{ card.state.label }}</text>
+              <view class="vital-mini-card__trend" aria-hidden="true">
+                <view
+                  v-for="(point, index) in card.trend"
+                  :key="index"
+                  class="vital-mini-card__trend-point"
+                  :style="{ left: `${point.x}%`, bottom: `${point.y}%` }"
+                ></view>
+                <view
+                  v-for="(_, index) in card.trend.slice(0, -1)"
+                  :key="`line-${index}`"
+                  class="vital-mini-card__trend-line"
+                  :style="getVitalTrendSegmentStyle(card.trend, index)"
+                ></view>
               </view>
             </view>
           </view>
-          <view class="flex ai-center jc-center flex-1 ml-30">
-            <l-echart ref="chartVitalRef" @finished="initVitalChart" style="width: 100%; height: 192rpx; margin: 0"></l-echart>
-          </view>
-          <!-- <uv-image src="/static/images/bg04.png" width="336rpx" mode="widthFix"></uv-image> -->
         </view>
       </view>
 
       <!-- 生理期预测卡片 -->
-      <view v-if="showStartGirlCard" class="module-card period-card bg-white p-40 mt-30 r-50">
+      <view v-if="isFemaleCycleSupported && showStartGirlCard" class="module-card period-card bg-white p-40 mt-30 r-50">
         <!-- 右箭头：绝对定位到卡片右上角 -->
         <view class="period-arrow-right">
           <uv-icon name="arrow-right" color="#C6C6C6" size="14"></uv-icon>
@@ -12388,7 +12540,7 @@ onPullDownRefresh(async () => {
       </view>
 
       <!-- 生理期周期详情卡片（点击去开启后展开） -->
-      <view v-if="showPeriodDetail" class="module-card period-detail-card bg-white p-40 mt-30 r-50" @tap="openPeriodPage('/homeDetail/periodDetail/periodDetail')">
+      <view v-if="isFemaleCycleSupported && showPeriodDetail" class="module-card period-detail-card bg-white p-40 mt-30 r-50" @tap="openPeriodPage('/homeDetail/periodDetail/periodDetail')">
         <!-- 标题行 -->
         <view class="flex jc-between ai-center mb-30">
           <view class="fs-34 fw-bold" style="color: #333">当前周期阶段</view>
@@ -12439,6 +12591,269 @@ onPullDownRefresh(async () => {
 }
 .calendar-day--selected {
   background: #2e70fc;
+}
+
+.home-sleep-data-warning {
+  display: flex;
+  min-height: 160rpx;
+  flex: 1;
+  padding: 12rpx 0;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.home-sleep-data-warning__title {
+  color: #b65a00;
+  font-size: 32rpx;
+  font-weight: 600;
+}
+
+.home-sleep-data-warning__body {
+  margin-top: 12rpx;
+  color: #8b5a2b;
+  font-size: 24rpx;
+  line-height: 1.55;
+}
+
+.vital-overview {
+  padding: 0 4rpx;
+}
+
+.vital-overview__header {
+  padding: 0 2rpx 18rpx;
+}
+
+.vital-overview__title {
+  color: #111b31;
+  font-size: 38rpx;
+  font-weight: 700;
+}
+
+.vital-overview__action {
+  color: #7e879b;
+  font-size: 24rpx;
+}
+
+.vital-mini-list {
+  display: flex;
+  flex-direction: column;
+  gap: 22rpx;
+}
+
+.vital-mini-card {
+  position: relative;
+  display: flex;
+  min-height: 198rpx;
+  padding: 30rpx 34rpx;
+  overflow: hidden;
+  border-radius: 42rpx;
+  background: #ffffff;
+  box-shadow: 0 14rpx 32rpx rgba(61, 77, 115, 0.06);
+  transition: transform 180ms ease, box-shadow 180ms ease;
+}
+
+.vital-mini-card::after {
+  position: absolute;
+  top: -80rpx;
+  right: -44rpx;
+  width: 300rpx;
+  height: 300rpx;
+  border-radius: 50%;
+  content: '';
+  opacity: 0.66;
+  pointer-events: none;
+}
+
+.vital-mini-card:active {
+  transform: scale(0.985);
+  box-shadow: 0 8rpx 18rpx rgba(61, 77, 115, 0.08);
+}
+
+.vital-mini-card--heart-rate {
+  background: linear-gradient(112deg, #fff8f8 0%, #ffffff 65%);
+  --vital-trend-color: #ff6973;
+}
+
+.vital-mini-card--heart-rate::after {
+  background: radial-gradient(circle, rgba(255, 95, 105, 0.1) 0%, rgba(255, 255, 255, 0) 70%);
+}
+
+.vital-mini-card--blood-oxygen {
+  background: linear-gradient(112deg, #f7fbff 0%, #ffffff 65%);
+  --vital-trend-color: #5d98ff;
+}
+
+.vital-mini-card--blood-oxygen::after {
+  background: radial-gradient(circle, rgba(75, 137, 255, 0.1) 0%, rgba(255, 255, 255, 0) 70%);
+}
+
+.vital-mini-card--hrv {
+  background: linear-gradient(112deg, #f5fffc 0%, #ffffff 65%);
+  --vital-trend-color: #39c7a3;
+}
+
+.vital-mini-card--hrv::after {
+  background: radial-gradient(circle, rgba(42, 202, 159, 0.1) 0%, rgba(255, 255, 255, 0) 70%);
+}
+
+.vital-mini-card--temperature {
+  background: linear-gradient(112deg, #fffaf1 0%, #ffffff 65%);
+  --vital-trend-color: #f2ad3c;
+}
+
+.vital-mini-card--temperature::after {
+  background: radial-gradient(circle, rgba(248, 171, 58, 0.12) 0%, rgba(255, 255, 255, 0) 70%);
+}
+
+.vital-mini-card__copy,
+.vital-mini-card__visual {
+  position: relative;
+  z-index: 1;
+}
+
+.vital-mini-card__copy {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.vital-mini-card__name {
+  color: #111b31;
+  font-size: 34rpx;
+  font-weight: 700;
+  line-height: 40rpx;
+}
+
+.vital-mini-card__icon {
+  display: flex;
+  width: 40rpx;
+  height: 40rpx;
+  margin-right: 12rpx;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: #ff5f69;
+  background: #fff0f1;
+  font-size: 28rpx;
+  line-height: 1;
+}
+
+.vital-mini-card--blood-oxygen .vital-mini-card__icon {
+  color: #4b89ff;
+  background: #ecf3ff;
+  font-size: 24rpx;
+}
+
+.vital-mini-card--hrv .vital-mini-card__icon {
+  color: #2ac69f;
+  background: #e7fbf4;
+  font-size: 34rpx;
+}
+
+.vital-mini-card--temperature .vital-mini-card__icon {
+  color: #e6a32e;
+  background: #fff3d9;
+  font-size: 24rpx;
+}
+
+.vital-mini-card__reading {
+  min-height: 64rpx;
+  margin-top: 8rpx;
+  color: #111b31;
+}
+
+.vital-mini-card__value {
+  font-size: 66rpx;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -2rpx;
+}
+
+.vital-mini-card__unit {
+  margin: 0 0 6rpx 8rpx;
+  color: #71809b;
+  font-size: 22rpx;
+  line-height: 1;
+}
+
+.vital-mini-card__hint {
+  margin-top: 8rpx;
+  color: #71809b;
+  font-size: 22rpx;
+  line-height: 30rpx;
+}
+
+.vital-mini-card__visual {
+  display: flex;
+  width: 300rpx;
+  margin-left: 12rpx;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.vital-mini-card__state {
+  padding: 8rpx 17rpx;
+  border-radius: 999rpx;
+  background: #f2f4f8;
+  color: #8690a3;
+  font-size: 21rpx;
+  line-height: 1;
+}
+
+.vital-mini-card__state--heart-rate,
+.vital-mini-card__state--attention {
+  color: #ff5f69;
+  background: #fff0f1;
+}
+
+.vital-mini-card__state--blood-oxygen {
+  color: #4b89ff;
+  background: #edf3ff;
+}
+
+.vital-mini-card__state--hrv {
+  color: #20b98f;
+  background: #e7fbf4;
+}
+
+.vital-mini-card__state--temperature {
+  color: #dc971f;
+  background: #fff3df;
+}
+
+.vital-mini-card__trend {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 66rpx;
+  padding: 0 8rpx;
+  border-bottom: 2rpx solid rgba(112, 128, 161, 0.12);
+}
+
+.vital-mini-card__trend-line {
+  position: absolute;
+  z-index: 1;
+  height: 4rpx;
+  border-radius: 999rpx;
+  background: var(--vital-trend-color);
+  opacity: 0.84;
+  transform-origin: left center;
+}
+
+.vital-mini-card__trend-point {
+  position: absolute;
+  z-index: 2;
+  width: 10rpx;
+  height: 10rpx;
+  border: 3rpx solid #ffffff;
+  border-radius: 50%;
+  background: var(--vital-trend-color);
+  box-sizing: border-box;
+  box-shadow: 0 2rpx 6rpx rgba(70, 91, 132, 0.18);
+  transform: translate(-50%, 50%);
 }
 
 .vital-item,

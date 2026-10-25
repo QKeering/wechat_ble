@@ -990,8 +990,20 @@ function createRwBatteryParsedData({
   raw: Uint8Array;
   packetShape?: string;
 }): RingParsedData {
-  const chargingStatusText = chargingStatus == null ? undefined : getChargingStatusText(chargingStatus);
-  const legacyBattery = normalizeRwBatteryForLegacyShape(battery, chargingStatus, chargingStatusText);
+  // RW firmware has two charge encodings:
+  // - 101 / 102: state-only “charging” / “charge complete” sentinels.
+  // - 103..200: the real percentage plus 100 while charging (149 = 49%).
+  // The latter was previously rejected as an out-of-range battery value, so
+  // the UI kept an old percentage and lost the charging indicator.
+  const batteryRawValue = battery;
+  const hasEmbeddedChargingState = battery >= 103 && battery <= 200;
+  const batteryLevel = hasEmbeddedChargingState ? battery - 100 : battery;
+  // A separate “charge complete” byte wins over the embedded form. A zero
+  // status byte is commonly left in these frames and must not cancel charging.
+  const effectiveChargingStatus =
+    battery === 101 ? 1 : battery === 102 ? 2 : chargingStatus === 2 ? 2 : hasEmbeddedChargingState ? 1 : chargingStatus;
+  const chargingStatusText = effectiveChargingStatus == null ? undefined : getChargingStatusText(effectiveChargingStatus);
+  const legacyBattery = normalizeRwBatteryForLegacyShape(batteryLevel, effectiveChargingStatus, chargingStatusText);
   return {
     type: 'battery',
     protocol: 'rw',
@@ -999,11 +1011,14 @@ function createRwBatteryParsedData({
     timestamp: Date.now(),
     value: legacyBattery.value,
     valueText: legacyBattery.value,
-    battery,
-    numericValue: battery,
+    battery: batteryLevel,
+    batteryLevel,
+    batteryRawValue,
+    batteryInfo: batteryRawValue,
+    numericValue: batteryLevel,
     status: legacyBattery.status,
-    batteryStatus: chargingStatusText,
-    chargingStatus,
+    batteryStatus: chargingStatusText || legacyBattery.value,
+    chargingStatus: effectiveChargingStatus,
     chargingStatusText,
     key,
     flag,
@@ -1036,7 +1051,9 @@ function createRwKeyPendingParsedData(
 }
 
 function isRwBatteryCode(value: number | undefined) {
-  return value != null && value >= 0 && value <= 102;
+  // 103..200 encodes “charging, N%” as 100 + N. Values above 200 are not
+  // battery data and remain rejected.
+  return value != null && value >= 0 && value <= 200;
 }
 
 function isLegacyCompatReadSubcommand(subcmd: number) {
@@ -1257,8 +1274,13 @@ function parseHealthDataRecords(key: number, data: Uint8Array): Array<Record<str
 
   const records: Record<string, any>[] = [];
   for (let offset = 0; offset + 6 <= data.length; offset += 6) {
-    const rawUnixTime = readUint32LE(data, offset);
-    const unixTime = normalizeRwHistoryRecordTimestamp(rawUnixTime) || Math.floor(Date.now() / 1000);
+    const jlTime = readUint32BE(data, offset);
+    const jlUnixTime = normalizeRwHistoryRecordTimestamp(jlTime + RW_JL_EPOCH_2000_SECONDS - getRwJlTimezoneOffsetSeconds());
+    const rawUnixTime = jlUnixTime != null ? jlTime : readUint32LE(data, offset);
+    const unixTime = jlUnixTime ?? normalizeRwHistoryRecordTimestamp(rawUnixTime);
+    // An invalid device timestamp must never become the time of this sync.
+    // Keep the original frame in diagnostics; do not fabricate a historical record.
+    if (unixTime == null) continue;
     const rawRecord = data.slice(offset, offset + 6);
     const metric = parseCompactHistoryMetricValue(key, data[offset + 4], rawRecord);
     if (!metric) continue;
@@ -1268,7 +1290,8 @@ function parseHealthDataRecords(key: number, data: Uint8Array): Array<Record<str
       unixTime,
       timestamp: unixTime,
       rawUnixTime,
-      timestampSource: unixTime === rawUnixTime ? 'device' : 'received_at',
+      deviceUnixTime: unixTime,
+      timestampSource: jlUnixTime != null ? 'jl_device_time' : 'device',
       key,
       ...metric,
       rawData: Array.from(data.slice(offset, offset + 6))
@@ -1358,6 +1381,10 @@ function parseCompactHistoryMetricValue(key: number, value: number | undefined, 
 }
 
 function parseCurrentDayStepValue(data: Uint8Array) {
+  if (data.length >= 16 && data.length % 16 === 0) {
+    // Continuations contain hourly increments, not a new daily total.
+    return hasRwJl2SummaryHeader(data) ? parseRwStepCountValue(readUint24BE(data, 5)) ?? undefined : undefined;
+  }
   const records = parseRwCurrentDayActivityRecords(data);
   const sequenceRecords = records.filter((record) => record.rawDataType === 'ab_activity_current_day_jl2_sequence');
   const totalStep = sequenceRecords.length > 0
@@ -1390,6 +1417,8 @@ function parseRwActivityHistoryRecords(key: number, data: Uint8Array): Array<Rec
 }
 
 function parseRwCurrentDayActivityRecords(data: Uint8Array): Array<Record<string, any>> {
+  // A malformed JL2 timestamp must not fall through to relative phone-time formats.
+  if (data.length >= 16 && data.length % 16 === 0) return parseRwCurrentDayJl2ActivityRecords(data);
   const jl2HourlyRecords = parseRwCurrentDayJl2ActivityRecords(data);
   if (jl2HourlyRecords.length > 0) return jl2HourlyRecords;
 
@@ -1510,24 +1539,23 @@ function parseRwJl2ActivityRecords(data: Uint8Array, currentDay: boolean): Array
 
   const records: Array<Record<string, any>> = [];
   const offsetSeconds = getRwJlTimezoneOffsetSeconds();
-  let validTimestampCount = 0;
+  const hasSummary = currentDay && hasRwJl2SummaryHeader(data);
   for (let offset = 0, index = 0; offset + recordSize <= data.length; offset += recordSize, index += 1) {
     const record = data.slice(offset, offset + recordSize);
     const rawTime = readUint32BE(record, 0);
     const deviceUnixTime = normalizeRwHistoryRecordTimestamp(rawTime + RW_JL_EPOCH_2000_SECONDS - offsetSeconds);
-    if (deviceUnixTime != null) validTimestampCount += 1;
-    const hour = deviceUnixTime == null ? clampRwHour(index) : new Date(deviceUnixTime * 1000).getHours();
+    if (deviceUnixTime == null || (hasSummary && index === 0)) continue;
+    // JL2 detail timestamps are hour boundaries. Non-hour snapshots are not increments.
+    if (currentDay && rawTime % 3600 !== 0) continue;
+    const hour = new Date(deviceUnixTime * 1000).getHours();
     const stepCount = parseRwStepCountValue(readUint24BE(record, 5));
     if (stepCount == null || stepCount <= 0) continue;
 
     const calorieRaw = readUint32BE(record, 8);
     const distanceRaw = readUint32BE(record, 12);
-    const hasDeviceTimestamp = deviceUnixTime != null;
     records.push(createRwStepHistoryRecord({
-      rawDataType: currentDay
-        ? (hasDeviceTimestamp ? 'ab_activity_current_day_jl2_hour' : 'ab_activity_current_day_jl2_sequence')
-        : 'ab_activity_history_jl2',
-      unixTime: currentDay ? getRwCurrentDayHourTimestamp(hour) : deviceUnixTime,
+      rawDataType: currentDay ? 'ab_activity_jl2_device_hour' : 'ab_activity_history_jl2',
+      unixTime: deviceUnixTime,
       hour,
       stepCount,
       calorie: Math.floor(calorieRaw / 10),
@@ -1536,16 +1564,25 @@ function parseRwJl2ActivityRecords(data: Uint8Array, currentDay: boolean): Array
       distanceRaw,
       rawJlTimeSeconds: rawTime,
       deviceUnixTime,
-      timestampSource: currentDay
-        ? (hasDeviceTimestamp ? 'current_day_key_hour' : 'current_day_key_sequence_hour')
-        : 'jl_device_time',
+      timestampSource: 'jl_device_time',
       sequenceIndex: index,
       rawData: Array.from(record)
     }));
   }
 
-  if (validTimestampCount === 0 && !isRwCurrentDayJl2SequencePayload(data, currentDay, records)) return [];
   return records;
+}
+
+function hasRwJl2SummaryHeader(data: Uint8Array): boolean {
+  if (data.length < 32 || data.length % 16 !== 0) return false;
+  const first = readUint32BE(data, 0);
+  const midnight = readUint32BE(data, 16);
+  if (normalizeRwHistoryRecordTimestamp(first + RW_JL_EPOCH_2000_SECONDS - getRwJlTimezoneOffsetSeconds()) == null) return false;
+  if (midnight % 86400 !== 0 || first < midnight || first >= midnight + 86400) return false;
+  for (let offset = 32; offset < data.length; offset += 16) {
+    if (readUint32BE(data, offset) !== readUint32BE(data, offset - 16) + 3600) return false;
+  }
+  return true;
 }
 
 function isRwCurrentDayJl2SequencePayload(data: Uint8Array, currentDay: boolean, records: Array<Record<string, any>>) {
@@ -2658,14 +2695,14 @@ function normalizeRwBatteryForLegacyShape(battery: number, chargingStatus?: numb
   if (battery === 101) {
     return {
       status: 'charging',
-      value: chargingStatusText || '\u5145\u7535\u4e2d'
+      value: '\u5145\u7535\u4e2d'
     };
   }
 
   if (battery === 102) {
     return {
       status: 'charged',
-      value: chargingStatusText || '\u5145\u7535\u5b8c\u6210'
+      value: '\u5145\u7535\u5b8c\u6210'
     };
   }
 

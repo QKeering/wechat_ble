@@ -1,3 +1,5 @@
+import { canRestoreRwProtocolName } from '@/sdk/ring-ble/protocolRegistry';
+
 export type DeviceIdentityCacheSource =
   | 'first-bind'
   | 'scan-match'
@@ -187,7 +189,9 @@ export const upsertDeviceIdentityCache = (input: DeviceIdentityCacheInput) => {
     mac,
     deviceId,
     platform,
-    name: String(input.name || previous?.name || '').trim(),
+    name: refreshesSameMapping && canRestoreRwProtocolName({ name: String(input.name || '') }, previous?.name)
+      ? previous.name
+      : String(input.name || previous?.name || '').trim(),
     verified: true,
     verifiedAt: now,
     lastConnectedAt: now,
@@ -260,6 +264,17 @@ export const getDeviceIdentityCacheMacFromDevice = (device?: Record<string, any>
   );
 };
 
+const restoreCachedRwProtocolName = <T extends Record<string, any>>(device: T, cached: DeviceIdentityCacheRecord | null) => {
+  if (!cached?.verified || !canRestoreRwProtocolName(device, cached.name)) return device;
+  return { ...device, bleName: cached.name, protocol: 'rw' } as T;
+};
+
+export const restoreDeviceProtocolFromIdentityCache = <T extends Record<string, any>>(device: T) => {
+  const mac = getDeviceIdentityCacheMacFromDevice(device);
+  if (!mac) return device;
+  return restoreCachedRwProtocolName(device, readDeviceIdentityCache({ mac }));
+};
+
 export const applyDeviceIdentityCacheToDevice = <T extends Record<string, any>>(device: T, input: DeviceIdentityCacheInput = {}) => {
   const mac = normalizeDeviceIdentityMac(input.mac) || getDeviceIdentityCacheMacFromDevice(device);
   if (!mac) return device;
@@ -267,7 +282,7 @@ export const applyDeviceIdentityCacheToDevice = <T extends Record<string, any>>(
   if (!cached?.verified || !cached.deviceId) return device;
 
   return {
-    ...device,
+    ...restoreCachedRwProtocolName(device, cached),
     deviceId: cached.deviceId,
     platformDeviceId: cached.deviceId,
     wxDeviceId: cached.deviceId,

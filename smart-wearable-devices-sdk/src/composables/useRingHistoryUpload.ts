@@ -1210,6 +1210,9 @@ export const buildRingHistorySubmitRecords = (records: RingHistoryRecord[] = [],
       const item: RingHistorySubmitRecord = {
         recordTime: formatRingHistoryRecordTime(record),
         stepCount,
+        ...(stepCount != null && isRwHistoryRecord(record) && getRecordValue(record, ['rawDataType']) === 'ab_activity_jl2_device_hour'
+          ? { stepCountSource: 'rw_device_hour_increment', rawDataType: 'ab_activity_jl2_device_hour' }
+          : {}),
         ...(rawStepCount != null
           ? {
               rawStepCount,

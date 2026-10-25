@@ -233,9 +233,31 @@ if (
   parsedChargingBattery?.type !== 'battery' ||
   parsedChargingBattery.battery !== 101 ||
   parsedChargingBattery.status !== 'charging' ||
-  parsedChargingBattery.value !== '\u5145\u7535\u4e2d'
+  parsedChargingBattery.value !== '\u5145\u7535\u4e2d' ||
+  parsedChargingBattery.chargingStatus !== 1 ||
+  parsedChargingBattery.chargingStatusText !== '\u5145\u7535\u4e2d' ||
+  parsedChargingBattery.batteryStatus !== '\u5145\u7535\u4e2d'
 ) {
   throw new Error(`Unexpected RW charging battery parse result: ${JSON.stringify(parsedChargingBattery)}`);
+}
+
+const parsedEmbeddedChargingBattery = parseRwRingData(hexToBytes('c6110004123402031095'));
+const normalizedEmbeddedChargingBattery = parsedEmbeddedChargingBattery ? normalizeRingData(parsedEmbeddedChargingBattery) : null;
+if (
+  parsedEmbeddedChargingBattery?.type !== 'battery' ||
+  parsedEmbeddedChargingBattery.battery !== 49 ||
+  parsedEmbeddedChargingBattery.batteryLevel !== 49 ||
+  parsedEmbeddedChargingBattery.batteryRawValue !== 149 ||
+  parsedEmbeddedChargingBattery.status !== 'charging' ||
+  parsedEmbeddedChargingBattery.value !== '充电中' ||
+  parsedEmbeddedChargingBattery.chargingStatus !== 1 ||
+  normalizedEmbeddedChargingBattery?.metrics.battery !== 49 ||
+  normalizedEmbeddedChargingBattery.metrics.chargingStatusText !== '充电中'
+) {
+  throw new Error(`RW encoded charging percentage must retain both level and charge state: ${JSON.stringify({
+    parsedEmbeddedChargingBattery,
+    normalizedEmbeddedChargingBattery
+  })}`);
 }
 
 const parsedMiniBattery = parseRwRingData(hexToBytes('0001031002034e00'));

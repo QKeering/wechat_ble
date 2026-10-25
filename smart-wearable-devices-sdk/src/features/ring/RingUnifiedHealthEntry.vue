@@ -53,7 +53,7 @@
           <text class="mini-label">电量状态</text>
           <text class="mini-value">{{ batteryStatusText }}</text>
         </view>
-        <view class="mini-card">
+        <view v-if="isTemperatureSupported" class="mini-card">
           <text class="mini-label">皮肤温度</text>
           <text class="mini-value">{{ temperatureText }}</text>
         </view>
@@ -161,10 +161,12 @@ import { formatBleErrorMessage } from '@/utils/bleError';
 import { showErrorToast } from '@/utils/errorToast';
 import { normalizeHealthText } from '@/utils/healthText';
 import { formatBatteryStatusForDisplay } from '@/utils/batteryDisplay';
+import { isQKeerL19SeDevice } from '@/utils/deviceCapabilities';
 import type { RingDeviceInfo } from '@/sdk/ring-ble';
 
 const ring = useRingBusinessController();
 const metrics = computed(() => ring.metrics.value);
+const isTemperatureSupported = computed(() => !isQKeerL19SeDevice(ring.deviceInfo.value));
 
 const currentDeviceName = computed(() => (ring.isReady.value ? getRingBusinessDeviceName(ring.deviceInfo.value) : '未连接戒指'));
 const currentDeviceTail = computed(() => `尾号 ${getRingBusinessDeviceTail(ring.deviceInfo.value)}`);
@@ -214,7 +216,9 @@ const refreshStatusText = computed(() => {
 });
 
 const refreshOkText = computed(() => {
-  const ok = ring.lastRefreshResult.value?.ok || [];
+  const ok = (ring.lastRefreshResult.value?.ok || []).filter(
+    (step) => isTemperatureSupported.value || !['temperature', 'temperature_pending'].includes(step)
+  );
   return ok.length > 0 ? ok.map(getRefreshStepText).join('、') : '-';
 });
 

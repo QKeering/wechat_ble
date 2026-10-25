@@ -39,6 +39,7 @@ import { useRingBLE } from '@/composables/useRingBLE';
 import { getOtaInfo, getBindInfo, reportOtaUpdate } from '@/common/api/device';
 import { appendRingDiagnosticLog } from '@/utils/ringDiagnosticLog';
 import { formatBleErrorMessage } from '@/utils/bleError';
+import { inspectPhyHex } from './phyOtaDebug';
 const userStore = useUserStore();
 
 // --- 配置常量 ---
@@ -46,6 +47,7 @@ const SERVICE_UUID = '5833FF01-9B8B-5191-6142-22A4536EF123';
 const UUID_CMD = '5833FF02-9B8B-5191-6142-22A4536EF123';
 // const FIRMWARE_URL = encodeURI('https://znzh.ydlweb.com/profile/ota/2026/01/15/2.8.8.3Z3G_20260115171902A002.hex16');
 const FIRMWARE_URL = encodeURI('https://znzh.ydlweb.com/profile/ota/2026/03/11/BCL603S1L_2.8.8.6Z3G_20260311140417A001.hex16');
+const OTA_TEST_FIRMWARE_DOWNLOAD_URL = 'https://sh.qkeering.com/api/uploads/ota/BCL603S1L_2.8.8.6.hex16';
 const firmwareUrl = ref('');
 // 扫描配置
 const SCAN_CONFIG = {
@@ -54,6 +56,7 @@ const SCAN_CONFIG = {
   retryDelay: 2000, // 重试间隔 (ms)
   appNamePrefixes: ['HR', 'R-03', 'QKeeRing', 'PP'] // APP 模式设备名前缀
 };
+const OTA_BOOT_DEVICE_NAME = 'PPLUSOTA';
 
 // --- 状态管理 ---
 const otaState = ref({
@@ -65,6 +68,7 @@ const otaState = ref({
 });
 const otaBaseInfo = ref({});
 const bindInfo = ref({});
+const isBootRecoveryMode = ref(false);
 const hasUpgradePackage = computed(() => Boolean(firmwareUrl.value && otaBaseInfo.value?.fileUrl));
 let otaScanDeviceFoundHandler = null;
 
@@ -231,12 +235,30 @@ const deviceModel = computed(() => {
   );
 });
 
+const decodeFirmwareUrl = (value) => {
+  let decodedUrl = pickText(value);
+
+  // 小程序路由会再次编码 query 参数。完整固件地址有时会以
+  // https%253A... 传入，需先恢复成绝对地址再进行下载路径转换。
+  for (let attempt = 0; attempt < 2 && /^https?%25?3a/i.test(decodedUrl); attempt += 1) {
+    try {
+      const nextUrl = decodeURIComponent(decodedUrl);
+      if (nextUrl === decodedUrl) break;
+      decodedUrl = nextUrl;
+    } catch {
+      break;
+    }
+  }
+
+  return decodedUrl;
+};
+
 const buildFirmwareDownloadUrl = (url) => {
-  const rawUrl = pickText(url);
+  const rawUrl = decodeFirmwareUrl(url);
   if (!rawUrl) return '';
   if (/^https?:\/\//i.test(rawUrl)) {
     const rewritten = rawUrl.replace(
-      /^(https?:\/\/sh\.qkeering\.com)(\/(?:admin\/files|profile\/ota)\/)/i,
+      /^(https?:\/\/sh\.qkeering\.com)(\/(?:admin\/files|profile\/ota|uploads\/ota)\/)/i,
       '$1/api$2'
     );
     return encodeURI(rewritten);
@@ -245,11 +267,21 @@ const buildFirmwareDownloadUrl = (url) => {
   const apiBase = String(import.meta.env.VITE_API_BASE || '').replace(/\/+$/, '');
   let path = rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`;
   const isProdGateway = /^https:\/\/sh\.qkeering\.com$/i.test(apiBase);
-  if (isProdGateway && (path.startsWith('/admin/files/') || path.startsWith('/profile/ota/'))) {
+  if (isProdGateway && (path.startsWith('/admin/files/') || path.startsWith('/profile/ota/') || path.startsWith('/uploads/ota/'))) {
     path = `/api${path}`;
   }
 
   return encodeURI(`${apiBase}${path}`);
+};
+
+const firmwareFileNameFromUrl = (url) => {
+  const pathname = String(url || '').split(/[?#]/, 1)[0];
+  const name = pathname.split('/').filter(Boolean).pop() || 'firmware.hex16';
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
 };
 
 // --- 工具方法 ---
@@ -402,6 +434,16 @@ const calculateBootMac = (appMac) => calculateMacOffset(appMac, 1);
 /** APP MAC = BOOT MAC - 1 */
 const calculateAppMac = (bootMac) => calculateMacOffset(bootMac, -1);
 
+const isOtaBootDeviceName = (value) => String(value || '').trim().toUpperCase() === OTA_BOOT_DEVICE_NAME;
+
+const isExpectedOtaMac = (device, targetMac) => {
+  if (!targetMac) return false;
+  const targetClean = targetMac.toUpperCase().replace(/:/g, '');
+  const advertisMac = extractMacFromAdv(device.advertisData);
+  if (advertisMac?.toUpperCase().replace(/:/g, '') === targetClean) return true;
+  return (device.deviceId || '').toUpperCase().replace(/:/g, '') === targetClean;
+};
+
 /**
  * 通用蓝牙设备扫描连接函数
  * @param {Object} options - 扫描选项
@@ -409,7 +451,14 @@ const calculateAppMac = (bootMac) => calculateMacOffset(bootMac, -1);
  * @param {string} options.mode - 'BOOT' | 'APP'
  * @param {boolean} options.rejectOnFail - 失败时是否 reject
  */
-const scanAndConnect = ({ targetMac = null, mode = 'BOOT', rejectOnFail = true }) => {
+const scanAndConnect = ({
+  targetMac = null,
+  mode = 'BOOT',
+  rejectOnFail = true,
+  timeoutMs = SCAN_CONFIG.timeout,
+  maxRetries = SCAN_CONFIG.maxRetries,
+  retryDelayMs = SCAN_CONFIG.retryDelay
+}) => {
   return new Promise((resolve, reject) => {
     const isBootMode = mode === 'BOOT';
     otaState.value.statusText = isBootMode ? '正在搜索升级设备...' : '正在搜索设备...';
@@ -421,39 +470,28 @@ const scanAndConnect = ({ targetMac = null, mode = 'BOOT', rejectOnFail = true }
     const isTargetDevice = (device) => {
       const name = (device.name || device.localName || '').trim();
       const nameUpper = name.toUpperCase();
+      const isBootDevice = isOtaBootDeviceName(nameUpper);
 
       if (!isBootMode) {
         // APP 模式：排除 PPLUSOTA，匹配名称前缀
-        if (nameUpper === 'PPLUSOTA') return false;
+        if (isBootDevice) return false;
         for (const prefix of SCAN_CONFIG.appNamePrefixes) {
           if (name.startsWith(prefix)) return true;
         }
       }
 
-      // iOS 兼容：从广播数据中提取真实 MAC 地址
       if (targetMac) {
-        const advMac = extractMacFromAdv(device.advertisData);
-        if (advMac) {
-          const targetClean = targetMac.toUpperCase().replace(/:/g, '');
-          const advClean = advMac.toUpperCase().replace(/:/g, '');
-          if (advClean === targetClean) {
-            console.log('[BLE] iOS MAC 匹配:', advMac);
-            return true;
-          }
-        }
+        // iOS 从广播数据、Android 从 deviceId 精确匹配真实 BOOT MAC。
+        if (isExpectedOtaMac(device, targetMac)) return true;
 
-        // Android 兼容：直接匹配 deviceId
-        const deviceId = (device.deviceId || '').toUpperCase().replace(/:/g, '');
-        if (deviceId === targetMac.toUpperCase().replace(/:/g, '')) {
-          return true;
-        }
-
-        // 指定了真实 BOOT MAC 时必须精确命中，不能被周围其他
-        // PPlusOTA 设备抢占。
+        // 升级中断后，设备会保留在 PPlusOTA BOOT 模式。部分手机会
+        // 随机化 BLE deviceId 或省略广播 MAC，不能因为 MAC 不可见而
+        // 把唯一可恢复的升级设备过滤掉。此兜底仅在 OTA 的 BOOT 扫描中生效。
+        if (isBootMode && isBootDevice) return true;
         return false;
       }
 
-      return isBootMode && nameUpper === 'PPLUSOTA';
+      return isBootMode && isBootDevice;
     };
 
     const startScan = () => {
@@ -471,22 +509,22 @@ const scanAndConnect = ({ targetMac = null, mode = 'BOOT', rejectOnFail = true }
               clearOtaScanDeviceFoundHandler();
               uni.stopBluetoothDevicesDiscovery();
 
-              if (++retryCount < SCAN_CONFIG.maxRetries) {
-                otaState.value.statusText = `搜索重试 (${retryCount}/${SCAN_CONFIG.maxRetries})...`;
-                setTimeout(startScan, SCAN_CONFIG.retryDelay);
+              if (++retryCount < maxRetries) {
+                otaState.value.statusText = `搜索重试 (${retryCount}/${maxRetries})...`;
+                setTimeout(startScan, retryDelayMs);
               } else if (rejectOnFail) {
                 appendRingDiagnosticLog('RING OTA', 'ota-scan-target-not-found', {
                   mode,
                   targetMac,
                   retries: retryCount,
-                  timeoutMs: SCAN_CONFIG.timeout
+                  timeoutMs
                 });
                 reject(new Error('未找到设备，请确保设备处于正确模式'));
               } else {
                 resolve(null);
               }
             }
-          }, SCAN_CONFIG.timeout);
+          }, timeoutMs);
 
           otaScanDeviceFoundHandler = (res) => {
             if (found) return;
@@ -496,6 +534,8 @@ const scanAndConnect = ({ targetMac = null, mode = 'BOOT', rejectOnFail = true }
               if (name) console.log('[BLE] 发现:', name, device.deviceId);
 
               if (isTargetDevice(device)) {
+                const matchedByBootNameFallback =
+                  isBootMode && isOtaBootDeviceName(name) && Boolean(targetMac) && !isExpectedOtaMac(device, targetMac);
                 found = true;
                 clearTimeout(scanTimeout);
                 clearOtaScanDeviceFoundHandler();
@@ -507,7 +547,8 @@ const scanAndConnect = ({ targetMac = null, mode = 'BOOT', rejectOnFail = true }
                   targetMac,
                   platformDeviceId: device.deviceId,
                   name,
-                  advertisMac: extractMacFromAdv(device.advertisData)
+                  advertisMac: extractMacFromAdv(device.advertisData),
+                  matchStrategy: matchedByBootNameFallback ? 'boot-name-fallback' : 'exact-mac'
                 });
                 const adv = device.advertisData;
                 console.log('[BOOT] adv byteLength =', adv ? adv.byteLength : null);
@@ -520,7 +561,7 @@ const scanAndConnect = ({ targetMac = null, mode = 'BOOT', rejectOnFail = true }
                       .join('')
                   );
                 }
-                otaState.value.statusText = '正在连接设备...';
+                otaState.value.statusText = matchedByBootNameFallback ? '已识别 PPlusOTA，正在连接升级设备...' : '正在连接设备...';
 
                 connectDevice(device.deviceId)
                   .then(() => resolve(isBootMode ? device.deviceId : { deviceId: device.deviceId, name }))
@@ -588,7 +629,7 @@ const startOtaProcess = async () => {
   const currentDevice = userStore.deviceInfo || {};
   const currentDeviceId = currentDevice.deviceId;
   const currentDeviceName = (currentDevice.name || '').toUpperCase().trim();
-  const isAlreadyInBootMode = currentDeviceName === 'PPLUSOTA';
+  const isAlreadyInBootMode = isOtaBootDeviceName(currentDeviceName);
   // 微信 BLE API 使用平台 deviceId；BOOT 扫描匹配必须使用戒指真实 MAC。
   // 鸿蒙/iOS 的 platform deviceId 可能是随机地址，绝不能用于 MAC +1。
   const canonicalDeviceMac = pickText(
@@ -611,12 +652,15 @@ const startOtaProcess = async () => {
 
   console.log('[OTA] 设备:', currentDeviceName, currentDeviceId, '| 模式:', isAlreadyInBootMode ? 'BOOT' : 'APP');
 
+  const otaStartedAt = Date.now();
+
   // 重置状态
   Object.assign(otaState.value, { isUpgrading: true, error: false, success: false, progress: 0 });
   appendRingDiagnosticLog('RING OTA', 'ota-process-start', {
     platformDeviceId: currentDeviceId,
     canonicalDeviceMac,
     currentDeviceName,
+    recoveryMode: isBootRecoveryMode.value,
     targetVersion: otaBaseInfo.value?.versionCode || '',
     firmwareUrl: firmwareUrl.value
   });
@@ -626,7 +670,20 @@ const startOtaProcess = async () => {
     otaState.value.statusText = '正在下载固件...';
     const hexContent = await downloadFirmware(firmwareUrl.value);
     console.log('[OTA] 固件大小:', hexContent.length);
-    otaState.value.progress = 5;
+    otaState.value.statusText = '正在校验固件结构...';
+    const firmwareReport = inspectPhyHex(firmwareFileNameFromUrl(firmwareUrl.value), hexContent);
+    if (firmwareReport.issues.length) {
+      throw new Error(`固件结构校验失败：${firmwareReport.issues.slice(0, 3).join('；')}`);
+    }
+    appendRingDiagnosticLog('RING OTA', 'ota-firmware-structure-verified', {
+      fileName: firmwareReport.fileName,
+      lineCount: firmwareReport.lineCount,
+      dataBytes: firmwareReport.dataBytes,
+      partitions: firmwareReport.partitions,
+      targetVersion: otaBaseInfo.value?.versionCode || '',
+      firmwareUrl: firmwareUrl.value
+    });
+    otaState.value.progress = 8;
 
     // 2. 连接 BOOT 设备
     let bootDeviceId;
@@ -662,12 +719,23 @@ const startOtaProcess = async () => {
     // 3. 执行 OTA 升级
     const otaManager = new RingOTAManager();
     await otaManager.start(bootDeviceId, hexContent, (percent, step) => {
-      otaState.value.progress = percent;
-      otaState.value.statusText = step;
+      // 固件传输的最后一个确认不等于升级流程结束；设备仍需重启。
+      // 100% 只在页面最终给出成功结果时显示，避免用户误以为卡住。
+      otaState.value.progress = percent >= 100 ? 96 : Math.min(percent, 95);
+      otaState.value.statusText = percent >= 100 ? '固件已写入，正在重启设备...' : step;
     });
 
-    // 4. 升级成功
-    console.log('[OTA] ✅ 升级成功');
+    const transferCompletedAt = Date.now();
+    otaState.value.progress = 96;
+    otaState.value.statusText = '固件已写入，正在重启设备...';
+    appendRingDiagnosticLog('RING OTA', 'ota-transfer-complete', {
+      platformDeviceId: bootDeviceId,
+      targetVersion: otaBaseInfo.value?.versionCode || '',
+      transferDurationMs: transferCompletedAt - otaStartedAt
+    });
+    console.log('[OTA] 固件传输完成，等待设备重启');
+
+    // 4. 固件传输完成后更新本地版本信息
     const targetVersion = pickText(otaBaseInfo.value?.versionCode, otaBaseInfo.value?.version);
     const packageId = otaBaseInfo.value?.id;
     if (targetVersion) {
@@ -704,15 +772,28 @@ const startOtaProcess = async () => {
     const appMac = originalAppMac || calculateAppMac(bootDeviceId);
     console.log('[OTA] 目标 APP MAC:', appMac);
 
-    // 5. 等待设备重启并重连
+    // 5. 等待设备重启并尝试快速重连。重连只是便利流程，不能让
+    // 已完成的固件传输额外等待五轮扫描。
     otaState.value.statusText = '等待设备重启...';
     await new Promise((r) => setTimeout(r, 8000));
 
     otaState.value.statusText = '正在重新连接设备...';
+    otaState.value.progress = 97;
+    const reconnectStartedAt = Date.now();
+    appendRingDiagnosticLog('RING OTA', 'ota-reconnect-start', {
+      targetMac: appMac,
+      timeoutMs: 10000
+    });
     let reconnected = false;
 
     try {
-      const deviceInfo = await scanAndConnect({ targetMac: appMac, mode: 'APP', rejectOnFail: false });
+      const deviceInfo = await scanAndConnect({
+        targetMac: appMac,
+        mode: 'APP',
+        rejectOnFail: false,
+        timeoutMs: 10000,
+        maxRetries: 1
+      });
       if (deviceInfo?.deviceId) {
         console.log('[OTA] ✅ 已重连:', deviceInfo.name, deviceInfo.deviceId);
 
@@ -738,6 +819,11 @@ const startOtaProcess = async () => {
       userStore.updateDeviceInfo({ ...userStore.deviceInfo, deviceId: appMac });
       userStore.updateIsConnected(false);
     }
+    appendRingDiagnosticLog('RING OTA', 'ota-reconnect-finished', {
+      targetMac: appMac,
+      reconnected,
+      durationMs: Date.now() - reconnectStartedAt
+    });
 
     // 6. 完成
     otaState.value.progress = 100;
@@ -772,13 +858,35 @@ const startOtaProcess = async () => {
 };
 
 // --- 生命周期 ---
-onLoad(async () => {
+onLoad(async (options = {}) => {
   // const res1 = userStore.deviceInfo;
   if (!userStore.token) {
     return;
   }
   try {
     bindInfo.value = (await getBindInfo()) || {};
+    const isBleOtaTest = options.otaTest === '1';
+    isBootRecoveryMode.value = options.otaRecovery === '1';
+    const testFirmwareUrl = isBleOtaTest ? OTA_TEST_FIRMWARE_DOWNLOAD_URL : buildFirmwareDownloadUrl(options.firmwareUrl);
+    if (testFirmwareUrl) {
+      firmwareUrl.value = testFirmwareUrl;
+      otaBaseInfo.value = {
+        fileUrl: testFirmwareUrl,
+        versionCode: pickText(options.version, '2.8.8.6'),
+        source: options.source || (isBleOtaTest ? 'ble-preflight' : '')
+      };
+      Object.assign(otaState.value, {
+        isUpgrading: false,
+        progress: 0,
+        statusText: isBootRecoveryMode.value
+          ? '已载入恢复固件；开始后将直接搜索 PPlusOTA 升级设备'
+          : '已载入 BLE 页面通过前置检查的测试固件',
+        error: false,
+        success: false
+      });
+      cleanup();
+      return;
+    }
     const currentVersion = versionInfo.value;
     const currentDeviceModel = deviceModel.value;
     console.log('当前版本信息:', currentVersion, '设备型号:', currentDeviceModel || '-');

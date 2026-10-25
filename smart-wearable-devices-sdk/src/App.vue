@@ -1,70 +1,56 @@
 <script setup lang="ts">
 import { onLaunch, onShow, onHide } from '@dcloudio/uni-app';
-import { useRingBLE } from '@/composables/useRingBLE';
+import { getBindInfo } from '@/common/api/device';
 import { useRingBusinessController } from '@/composables/useRingBusinessController';
+import { useRingStore } from '@/stores/ring';
 import { useUserStore } from '@/stores/user';
 import { refreshAppForegroundSessionId } from '@/utils/appForegroundSession';
 import { appendRingDiagnosticLog } from '@/utils/ringDiagnosticLog';
+import { hasBoundRingIdentity } from '@/utils/ringBinding';
 import { QKEER_BUILD_INFO } from '@/utils/buildInfo';
 
-let launchedFromFamilyEntry = false;
+let foregroundRestoreSessionId = '';
+let foregroundRestoreTask: Promise<void> | null = null;
 
-const isFamilyLaunchOptions = (entry: any) => {
-  const entryPath = String(entry?.path || entry?.route || '').replace(/^\//, '');
-  if (entryPath.startsWith('pages/family/')) return true;
-  const query = entry?.query || {};
-  const scene = (() => {
-    try {
-      return decodeURIComponent(String(query.scene || entry?.sceneValue || ''));
-    } catch {
-      return String(query.scene || entry?.sceneValue || '');
-    }
-  })();
-  // Family mini-program codes use scene=i=INVITECODE. Device QR entries do
-  // not use this shape, so this does not suppress BLE for device binding.
-  return /(?:^|[?&])i=[a-z0-9]{6,16}(?:$|[&#])/i.test(scene);
-};
-
-const isFamilyEntry = (hookOptions?: any) => {
-  try {
-    const runtime = uni as any;
-    if (isFamilyLaunchOptions(hookOptions)) return true;
-    const entry = runtime.getEnterOptionsSync?.() || runtime.getLaunchOptionsSync?.() || {};
-    if (isFamilyLaunchOptions(entry)) return true;
-    const pages = runtime.getCurrentPages?.() || [];
-    const currentRoute = String(pages[pages.length - 1]?.route || '').replace(/^\//, '');
-    return currentRoute.startsWith('pages/family/');
-  } catch {
-    return false;
-  }
-};
-
-onLaunch((options: any) => {
-  launchedFromFamilyEntry = isFamilyEntry(options);
+onLaunch(() => {
   appendRingDiagnosticLog('APP', 'build-version', QKEER_BUILD_INFO);
   // 使用 showErrorToast() 显式控制错误提示，不再需要全局 monkey-patch
 });
 
-onShow((options: any) => {
-  refreshAppForegroundSessionId();
-  // Family invitation and care pages are pure network flows. They must never
-  // request Bluetooth/privacy authorization just because the mini program opened.
-  if (launchedFromFamilyEntry || isFamilyEntry(options)) return;
-  setTimeout(() => {
-    try {
-      const { initBluetooth, registerGlobalListeners } = useRingBLE();
-      const { resumeBusinessAutoRefresh, restoreLastBusinessDevice } = useRingBusinessController();
-      Promise.resolve(initBluetooth())
-        .then(async () => {
-          await registerGlobalListeners();
-          resumeBusinessAutoRefresh();
-          return restoreLastBusinessDevice({ refreshAfterRestore: false });
-        })
-        .catch(() => undefined);
-    } catch (error) {
-      void error;
-    }
-  }, 0);
+onShow(() => {
+  const foregroundSessionId = refreshAppForegroundSessionId();
+  const userStore = useUserStore();
+  // Restore only a confirmed bound device and only once per app foreground
+  // session. The Pinia store is empty after a cold start, so load the binding
+  // before asking the BLE SDK to reconnect; otherwise it exits as if no device
+  // had ever been bound. A declined privacy request is fused by the SDK, so
+  // this cannot create a page-show authorization loop.
+  if (!userStore.token || foregroundRestoreSessionId === foregroundSessionId || foregroundRestoreTask) return;
+
+  foregroundRestoreSessionId = foregroundSessionId;
+  foregroundRestoreTask = getBindInfo()
+    .then(async (boundDevice) => {
+      if (!hasBoundRingIdentity(boundDevice)) {
+        appendRingDiagnosticLog('APP', 'foreground-ring-restore-skip', {
+          reason: 'no-confirmed-bound-device'
+        });
+        return false;
+      }
+      useRingStore().setBoundDevice(boundDevice);
+      const { restoreLastBusinessDevice } = useRingBusinessController();
+      return restoreLastBusinessDevice({ refreshAfterRestore: false });
+    })
+    .then((restored) => {
+      appendRingDiagnosticLog('APP', 'foreground-ring-restore', { restored });
+    })
+    .catch((error) => {
+      appendRingDiagnosticLog('APP', 'foreground-ring-restore-failed', {
+        message: error instanceof Error ? error.message : String(error)
+      });
+    })
+    .finally(() => {
+      foregroundRestoreTask = null;
+    });
 });
 
 onHide(() => {

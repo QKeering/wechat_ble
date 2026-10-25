@@ -205,4 +205,5 @@ onLoad(async () => {
   font-size: 26rpx;
   font-weight: 700;
 }
+
 </style>

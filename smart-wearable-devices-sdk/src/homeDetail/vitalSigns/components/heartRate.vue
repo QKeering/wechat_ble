@@ -337,6 +337,7 @@ const completeOwnVitalMeasurement = () => {
 // 窗口结束后再读取最后一个合法值并统一释放页面与 BLE 独占锁。
 const getMeasurementMinimumDurationMs = () => MIN_VITAL_MEASUREMENT_DURATION_MS;
 const getCurrentHeartRateWearState = () => {
+  if (isRwDevice()) return wearConfirmedForRun ? 'worn' : 'unknown';
   const state = resolveRingWearState(getRingMeasurementRecords(userStore.receivedData || [], measureStartedAt));
   if (state === 'not_worn' || state === 'charging') return state;
   return state === 'worn' || wearConfirmedForRun ? 'worn' : state;
@@ -539,7 +540,15 @@ const startMeasure = async () => {
   }
   uni.hideLoading();
 
-  if (!(await ensureRingWornBeforeMeasurement(() => queryCurrentWearState('heart_rate')))) {
+  const measurementProtocol = resolveRingProtocol(userStore.deviceInfo as any);
+  if (measurementProtocol === 'rw') {
+    appendRingDiagnosticLog('VITAL HEART', 'heart-rate-wear-preflight-bypassed', {
+      ...getHeartRateMeasureSnapshot(),
+      reason: 'rw-no-readable-wear-state',
+      evidence: '0x70-timeout;0x0268-static-config'
+    });
+  }
+  if (!(await ensureRingWornBeforeMeasurement(() => queryCurrentWearState('heart_rate'), { protocol: measurementProtocol }))) {
     appendRingDiagnosticLog('VITAL HEART', 'heart-rate-wear-preflight-blocked', getHeartRateMeasureSnapshot());
     settleOwnVitalMeasurementLock('wear-preflight-blocked');
     return;

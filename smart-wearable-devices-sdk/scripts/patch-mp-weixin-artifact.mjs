@@ -75,6 +75,8 @@ writeFileSync(metricFallbackPath, metricFallbackSource, 'utf8');
 // the generated mini-program package.
 const unusedArtifactPaths = [
   join(distRoot, 'static', 'images', 'homeDetail', 'Measuring2.png'),
+  // Replaced by ai-health-agent-blue.png; no runtime references remain.
+  join(distRoot, 'static', 'images', 'ai-health-agent-robot.png'),
 ];
 
 for (const unusedPath of unusedArtifactPaths) {

@@ -28,6 +28,7 @@ expectSource('business history bridge', bridge, 'allowRwDeviceSync?: boolean');
 expectSource('business history bridge', bridge, 'allowBackendUpload?: boolean');
 expectSource('business history bridge', bridge, 'timeoutMs?: number');
 expectSource('business history bridge', bridge, 'RW_BUSINESS_HISTORY_PAGE_TIMEOUT_MS');
+expectSource('business history bridge', bridge, 'RW_MISSING_STEP_SLEEP_FALLBACK_TIMEOUT_MS');
 expectSource('business history bridge', bridge, 'HISTORY_PAGE_UPLOAD_TIMEOUT_MS');
 expectSource('business history bridge', bridge, 'HISTORY_PAGE_BACKEND_UPLOAD_ALLOWED_PAGES');
 expectSource('business history bridge', bridge, 'canHistoryPageUploadToBackend(options)');
@@ -50,6 +51,11 @@ expectSource('business history bridge', bridge, 'primaryRawMetricCounts');
 expectSource('business history bridge', bridge, 'missingMetrics: missingStepSleepMetrics');
 expectSource('business history bridge', bridge, 'missing-primary-step-sleep');
 expectSource('business history bridge', bridge, 'history-page-missing-step-sleep-fallback');
+expectSourceCompact(
+  'business history bridge',
+  bridge,
+  "getCurrentProtocol() === 'rw' ? Math.max(timeoutMs, RW_MISSING_STEP_SLEEP_FALLBACK_TIMEOUT_MS) : clampHistoryPageForegroundTimeout(timeoutMs, EMPTY_HISTORY_FALLBACK_TIMEOUT_MS)"
+);
 expectSource('business history bridge', bridge, 'HISTORY_PAGE_MISSING_VITAL_FALLBACK_EVENTS');
 expectSource('business history bridge', bridge, 'getMissingVitalHistoryMetrics');
 expectSource('business history bridge', bridge, 'history-page-missing-vital-fallback-start');

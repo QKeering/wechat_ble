@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+const compiled = await build({ entryPoints: ['src/pages/awareness/syncProgress.ts'], bundle: true, format: 'cjs', write: false });
+const module = { exports: {} };
+new Function('module', 'exports', compiled.outputFiles[0].text)(module, module.exports);
+const { weightedSyncProgress } = module.exports;
+const idle = { historyReading: false, historyReadObserved: false, refreshing: false, batteryRefreshing: false };
+assert.equal(weightedSyncProgress(0, idle), 0);
+assert.equal(weightedSyncProgress(0, { ...idle, uploadingStatus: 'success' }), 0, 'old upload state cannot skip preparation');
+assert.equal(weightedSyncProgress(0, { ...idle, historyReading: true }), 20);
+assert.equal(weightedSyncProgress(20, { ...idle, historyReadObserved: true }), 40);
+assert.equal(weightedSyncProgress(40, { ...idle, refreshing: true }), 90);
+assert.equal(weightedSyncProgress(90, { ...idle, refreshing: true, batteryRefreshing: true }), 96);
+assert.equal(weightedSyncProgress(96, { ...idle, refreshing: true }), 96);
+assert.equal(weightedSyncProgress(0, idle), 0, 'new run starts independently');
+console.log('PASS: 20/20/50/10 stage boundaries, no stale upload jump, monotonic progress');

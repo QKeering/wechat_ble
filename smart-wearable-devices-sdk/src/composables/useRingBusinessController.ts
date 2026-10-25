@@ -77,7 +77,6 @@ const RW_EMPTY_REFRESH_RETRY_MAX_COUNT = 5;
 const RW_EMPTY_REFRESH_FINAL_GRACE_MS = 300;
 const BUSINESS_DATA_STALE_MS = 120000;
 const BUSINESS_DATA_FRESHNESS_INTERVAL_MS = 5000;
-const RW_HISTORY_DEVICE_TIME_SYNC_DEDUP_MS = 10 * 60 * 1000;
 const RING_DIAGNOSTIC_LOG_STORAGE_KEY = 'qkeer:ring-diagnostic-logs';
 const RING_DIAGNOSTIC_LOG_MAX_COUNT = 500;
 const RING_DIAGNOSTIC_LOG_MAX_DETAILS_LENGTH = 4000;
@@ -87,14 +86,22 @@ type RwRealtimeMetricStep = 'heart_rate' | 'blood_oxygen' | 'temperature' | 'hrv
 const RW_REALTIME_METRIC_STEPS: RwRealtimeMetricStep[] = [
   'heart_rate',
   'blood_oxygen',
-  'temperature',
   'hrv',
   'stress',
   'blood_sugar',
   'blood_pressure'
 ];
 
+import { registerAccountRingDisconnect } from '@/utils/accountRingDisconnect';
 let defaultBusinessController: ReturnType<typeof createRingBusinessController> | null = null;
+
+// Account switches reuse the active controller; never initialize BLE just to log in.
+export const disconnectRingForAccountSwitch = async () => {
+  if (!defaultBusinessController) return;
+  defaultBusinessController.pauseBusinessAutoRefresh();
+  await defaultBusinessController.stopScan();
+  return defaultBusinessController.disconnect();
+};
 
 const isNodeRuntime = () => Boolean((globalThis as any).process?.versions?.node);
 
@@ -144,6 +151,7 @@ export const useRingBusinessController = (options: UseRingBusinessControllerOpti
   if (Object.keys(options).length === 0) {
     if (!defaultBusinessController) {
       defaultBusinessController = createRingBusinessController(options);
+      registerAccountRingDisconnect(disconnectRingForAccountSwitch);
     }
     return defaultBusinessController;
   }
@@ -185,7 +193,6 @@ const createRingBusinessController = (options: UseRingBusinessControllerOptions 
   let refreshRequestId = 0;
   let historyRequestId = 0;
   let lastRefreshAt = 0;
-  const deviceTimeSyncAtByIdentity = new Map<string, number>();
   let refreshPromise: Promise<RefreshLegacyBusinessMetricsResult> | null = null;
   let historyPromise: Promise<SyncLegacyHistoryResult> | null = null;
   let restorePromise: Promise<boolean> | null = null;
@@ -1069,8 +1076,13 @@ const createRingBusinessController = (options: UseRingBusinessControllerOptions 
 
   const refreshBusinessData = async (refreshOptions: RefreshBusinessDataOptions = {}) => {
     const silent = refreshOptions.silent ?? false;
-    rwPendingRetryMetricNames = refreshOptions.realtimeMetricNames?.length
-      ? [...refreshOptions.realtimeMetricNames]
+    // RW devices do not contain a temperature sensor. Never issue a RW
+    // temperature command even when a stale caller still includes it.
+    const realtimeMetricNames = isCurrentOrBoundRw()
+      ? refreshOptions.realtimeMetricNames?.filter((name) => name !== 'temperature')
+      : refreshOptions.realtimeMetricNames;
+    rwPendingRetryMetricNames = realtimeMetricNames?.length
+      ? [...realtimeMetricNames]
       : undefined;
     if (refreshPromise) {
       if (!silent && !isRefreshingBusinessData.value) {
@@ -1125,7 +1137,7 @@ const createRingBusinessController = (options: UseRingBusinessControllerOptions 
       (refreshOptions.forceDeviceInfo || !silent || !lastRefreshResult.value || !hasRwDeviceInfoCoreSnapshot());
     const includeRealtimeMetrics =
       refreshOptions.includeRealtimeMetrics ??
-      (isCurrentOrBoundRw() ? Boolean(refreshOptions.realtimeMetricNames?.length) : true);
+      (isCurrentOrBoundRw() ? Boolean(realtimeMetricNames?.length) : true);
     // 历史数据读取/上传只能由首页全局同步 session 负责。
     // 业务页调用 refreshHealthData 时默认只刷新设备信息/实时指标，避免 page-show、详情页、我的页重复抢 BLE 通道。
     const includeHistorySnapshot = refreshOptions.includeHistorySnapshot ?? false;
@@ -1136,7 +1148,7 @@ const createRingBusinessController = (options: UseRingBusinessControllerOptions 
       effectiveProtocol: getCurrentOrBoundProtocol(),
       includeDeviceInfo,
       includeRealtimeMetrics,
-      realtimeMetricNames: refreshOptions.realtimeMetricNames,
+      realtimeMetricNames,
       includeHistorySnapshot,
       forceDeviceInfo: refreshOptions.forceDeviceInfo
     });
@@ -1147,7 +1159,7 @@ const createRingBusinessController = (options: UseRingBusinessControllerOptions 
       includeDeviceTime: false,
       ...deviceInfoCommandOptions,
       includeRealtimeMetrics,
-      realtimeMetricNames: refreshOptions.realtimeMetricNames,
+      realtimeMetricNames,
       includeHistorySnapshot
     });
 
@@ -1359,80 +1371,6 @@ const createRingBusinessController = (options: UseRingBusinessControllerOptions 
     return result;
   };
 
-  const syncRwDeviceTimeAfterReady = async (phase: 'ready' | 'history', details: Record<string, unknown>) => {
-    if (isNodeRuntime()) return;
-    if (!isReady.value) return;
-
-    const device = ble.deviceInfo.value;
-    const protocol = getResolvedCurrentProtocol();
-    const stableIdentity =
-      getRingDeviceStableIdentity(device) ||
-      device.uniMacId ||
-      device.deviceId ||
-      protocol ||
-      'unknown-device';
-
-    const diagnosticLock = getRwDiagnosticCommandLock();
-    if (diagnosticLock) {
-      appendRingDiagnosticLog('RW FLOW', `${phase}-device-time-sync-skip`, {
-        ...details,
-        reason: 'rw-diagnostic-command-lock',
-        lock: diagnosticLock,
-        protocol,
-        stableIdentity,
-        deviceId: device.deviceId
-      });
-      return;
-    }
-
-    const now = Date.now();
-    const lastSyncAt = deviceTimeSyncAtByIdentity.get(stableIdentity) || 0;
-    const ageMs = lastSyncAt > 0 ? now - lastSyncAt : Number.POSITIVE_INFINITY;
-    if (ageMs >= 0 && ageMs < RW_HISTORY_DEVICE_TIME_SYNC_DEDUP_MS) {
-      appendRingDiagnosticLog('RW FLOW', `${phase}-device-time-sync-skip`, {
-        ...details,
-        ageMs,
-        protocol,
-        stableIdentity,
-        deviceId: device.deviceId
-      });
-      return;
-    }
-
-    const timezone = -new Date(now).getTimezoneOffset() / 60;
-    appendRingDiagnosticLog('RW FLOW', `${phase}-device-time-sync-start`, {
-      ...details,
-      timestampMs: now,
-      timezone,
-      protocol,
-      stableIdentity,
-      deviceId: device.deviceId
-    });
-    try {
-      await ble.updateDeviceTime(now, timezone);
-      deviceTimeSyncAtByIdentity.set(stableIdentity, Date.now());
-      appendRingDiagnosticLog('RW FLOW', `${phase}-device-time-sync-result`, {
-        ...details,
-        timestampMs: now,
-        timezone,
-        protocol,
-        stableIdentity,
-        deviceId: device.deviceId
-      });
-    } catch (error) {
-      appendRingDiagnosticLog('RW FLOW', `${phase}-device-time-sync-failed`, {
-        ...details,
-        error: formatBleErrorMessage(error, '设备时间校准失败'),
-        protocol,
-        stableIdentity,
-        deviceId: device.deviceId
-      });
-    }
-  };
-
-  const syncRwDeviceTimeBeforeHistory = (details: Record<string, unknown>) =>
-    syncRwDeviceTimeAfterReady('history', details);
-
   const syncBusinessHistory = async (readAll = false, historyOptions: SyncBusinessHistoryOptions = {}) => {
     const requestedDataTypes = Array.isArray(historyOptions.dataTypes) ? historyOptions.dataTypes.filter(Boolean) : [];
     const requestedHistoryDetails = {
@@ -1474,8 +1412,6 @@ const createRingBusinessController = (options: UseRingBusinessControllerOptions 
           throw new Error('\u8bbe\u5907\u901a\u4fe1\u672a\u5c31\u7eea\uff0c\u8bf7\u91cd\u65b0\u8fde\u63a5\u540e\u518d\u540c\u6b65\u5386\u53f2');
         }
       }
-
-      await syncRwDeviceTimeBeforeHistory(requestedHistoryDetails);
 
       if (getResolvedCurrentProtocol() === 'rw') {
         appendRingDiagnosticLog('RW FLOW', 'history-sync-start', {

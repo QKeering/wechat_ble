@@ -323,15 +323,15 @@ if (
   realDeviceHistoricalHeartRate.name !== 'heart_rate' ||
   realDeviceHistoricalHeartRate.value !== 69 ||
   realDeviceHistoricalHeartRate.records?.[0]?.heartRate !== 69 ||
-  realDeviceHistoricalHeartRate.records?.[0]?.timestampSource !== 'received_at' ||
+  realDeviceHistoricalHeartRate.records?.[0]?.timestampSource !== 'jl_device_time' ||
   realDeviceHistoricalBloodOxygen?.type !== 'rw_health_data' ||
   realDeviceHistoricalBloodOxygen.name !== 'blood_oxygen' ||
   realDeviceHistoricalBloodOxygen.value !== 98 ||
   realDeviceHistoricalBloodOxygen.records?.[0]?.bloodOxygen !== 98 ||
-  realDeviceHistoricalBloodOxygen.records?.[0]?.timestampSource !== 'received_at'
+  realDeviceHistoricalBloodOxygen.records?.[0]?.timestampSource !== 'jl_device_time'
 ) {
   throw new Error(
-    `RW parser should keep real SY03 AB history values even when the device timestamp bytes are not usable: ${JSON.stringify({
+    `RW parser should decode real SY03 big-endian JL collection timestamps: ${JSON.stringify({
       realDeviceHistoricalHeartRate,
       realDeviceHistoricalBloodOxygen
     })}`
@@ -446,19 +446,19 @@ if (
 if (
   realDeviceCurrentDayStep?.type !== 'rw_health_data' ||
   realDeviceCurrentDayStep.name !== 'step' ||
-  realDeviceCurrentDayStep.value !== 1321 ||
+  realDeviceCurrentDayStep.value !== undefined ||
   realDeviceCurrentDayStep.records?.length !== 6 ||
-  realDeviceCurrentDayStep.records?.[0]?.rawDataType !== 'ab_activity_current_day_jl2_hour' ||
+  realDeviceCurrentDayStep.records?.[0]?.rawDataType !== 'ab_activity_jl2_device_hour' ||
   realDeviceCurrentDayStep.records?.[0]?.hour !== 12 ||
   realDeviceCurrentDayStep.records?.[0]?.stepCount !== 44 ||
-  realDeviceCurrentDayStep.records?.[0]?.timestampSource !== 'current_day_key_hour' ||
+  realDeviceCurrentDayStep.records?.[0]?.timestampSource !== 'jl_device_time' ||
   realDeviceCurrentDayStep.records?.[5]?.hour !== 18 ||
   realDeviceCurrentDayStep.records?.[5]?.stepCount !== 66 ||
   realDeviceCurrentDayStepContinue?.type !== 'rw_health_data' ||
   realDeviceCurrentDayStepContinue.name !== 'step' ||
-  realDeviceCurrentDayStepContinue.value !== 363 ||
+  realDeviceCurrentDayStepContinue.value !== undefined ||
   realDeviceCurrentDayStepContinue.records?.length !== 1 ||
-  realDeviceCurrentDayStepContinue.records?.[0]?.rawDataType !== 'ab_activity_current_day_jl2_hour' ||
+  realDeviceCurrentDayStepContinue.records?.[0]?.rawDataType !== 'ab_activity_jl2_device_hour' ||
   realDeviceCurrentDayStepContinue.records?.[0]?.hour !== 20 ||
   realDeviceCurrentDayStepContinue.records?.[0]?.stepCount !== 363
 ) {
@@ -470,73 +470,16 @@ if (
   );
 }
 
-if (
-  realDeviceCurrentDayStepSequence?.type !== 'rw_health_data' ||
-  realDeviceCurrentDayStepSequence.name !== 'step' ||
-  realDeviceCurrentDayStepSequence.key !== RwKey.ActivityCurrentDay ||
-  realDeviceCurrentDayStepSequence.value !== 2010 ||
-  realDeviceCurrentDayStepSequence.records?.length !== 2 ||
-  realDeviceCurrentDayStepSequence.records?.[0]?.rawDataType !== 'ab_activity_current_day_jl2_sequence' ||
-  realDeviceCurrentDayStepSequence.records?.[0]?.timestampSource !== 'current_day_key_sequence_hour' ||
-  realDeviceCurrentDayStepSequence.records?.[0]?.stepCount !== 2010 ||
-  realDeviceCurrentDayStepSequence.records?.[1]?.stepCount !== 597
-) {
-  throw new Error(
-    `RW parser should treat 0x051A sequence payloads as data blocks so the SDK can ACK/delete and continue: ${JSON.stringify(
-      realDeviceCurrentDayStepSequence
-    )}`
-  );
-}
-
-if (
-  realDeviceRelativeCurrentDayStep?.type !== 'rw_health_data' ||
-  realDeviceRelativeCurrentDayStep.name !== 'step' ||
-  realDeviceRelativeCurrentDayStep.key !== RwKey.ActivityCurrentDay ||
-  realDeviceRelativeCurrentDayStep.value !== 53 ||
-  realDeviceRelativeCurrentDayStep.records?.length !== 1 ||
-  realDeviceRelativeCurrentDayStep.records?.[0]?.rawDataType !== 'ab_activity_current_day_relative_hour' ||
-  realDeviceRelativeCurrentDayStep.records?.[0]?.timestampSource !== 'current_day_key_relative_hour' ||
-  realDeviceRelativeCurrentDayStep.records?.[0]?.stepCount !== 53
-) {
-  throw new Error(
-    `RW parser should decode the current SY03 0x051A relative current-day step packet without reviving bogus totals: ${JSON.stringify(
-      realDeviceRelativeCurrentDayStep
-    )}`
-  );
-}
-
-if (
-  realDeviceRelativeCurrentDayStepSleepCmdCollision?.type !== 'rw_health_data' ||
-  realDeviceRelativeCurrentDayStepSleepCmdCollision.name !== 'step' ||
-  realDeviceRelativeCurrentDayStepSleepCmdCollision.key !== RwKey.ActivityCurrentDay ||
-  realDeviceRelativeCurrentDayStepSleepCmdCollision.value !== 62 ||
-  realDeviceRelativeCurrentDayStepSleepCmdCollision.records?.length !== 1 ||
-  realDeviceRelativeCurrentDayStepSleepCmdCollision.records?.[0]?.rawDataType !== 'ab_activity_current_day_relative_hour' ||
-  realDeviceRelativeCurrentDayStepSleepCmdCollision.records?.[0]?.timestampSource !== 'current_day_key_relative_hour' ||
-  realDeviceRelativeCurrentDayStepSleepCmdCollision.records?.[0]?.stepCount !== 62
-) {
-  throw new Error(
-    `RW parser should decode SY03 0x051A packets even when payload bytes resemble QKeer V2 commands: ${JSON.stringify(
-      realDeviceRelativeCurrentDayStepSleepCmdCollision
-    )}`
-  );
-}
-
-if (
-  realDeviceRelativeCurrentDayStepCurrentSnapshot?.type !== 'rw_health_data' ||
-  realDeviceRelativeCurrentDayStepCurrentSnapshot.name !== 'step' ||
-  realDeviceRelativeCurrentDayStepCurrentSnapshot.key !== RwKey.ActivityCurrentDay ||
-  realDeviceRelativeCurrentDayStepCurrentSnapshot.value !== 547 ||
-  realDeviceRelativeCurrentDayStepCurrentSnapshot.records?.length !== 1 ||
-  realDeviceRelativeCurrentDayStepCurrentSnapshot.records?.[0]?.rawDataType !== 'ab_activity_current_day_relative_hour' ||
-  realDeviceRelativeCurrentDayStepCurrentSnapshot.records?.[0]?.timestampSource !== 'current_day_key_relative_hour' ||
-  realDeviceRelativeCurrentDayStepCurrentSnapshot.records?.[0]?.stepCount !== 547
-) {
-  throw new Error(
-    `RW parser should prefer the leading current-day activity snapshot over the stale current-hour bucket: ${JSON.stringify(
-      realDeviceRelativeCurrentDayStepCurrentSnapshot
-    )}`
-  );
+for (const invalidClockPacket of [
+  realDeviceCurrentDayStepSequence,
+  realDeviceRelativeCurrentDayStep,
+  realDeviceRelativeCurrentDayStepSleepCmdCollision,
+  realDeviceRelativeCurrentDayStepCurrentSnapshot
+]) {
+  if (invalidClockPacket?.value != null || invalidClockPacket?.records?.length !== 0 ||
+      !Array.isArray(invalidClockPacket.data) || invalidClockPacket.data.length === 0) {
+    throw new Error('Invalid JL2 device time must retain raw evidence without inventing phone-dated steps.');
+  }
 }
 
 if (
