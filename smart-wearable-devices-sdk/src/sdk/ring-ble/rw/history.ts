@@ -4,7 +4,6 @@ import { getRwDiagnosticCommandLock } from '@/utils/rwDiagnosticCommandLock';
 import { enqueueRwDiagnosticUpload } from '@/utils/rwDiagnosticUpload';
 import {
   buildRwDeleteHealthDataCommand,
-  buildRwReadDateTimeKeyCommand,
   buildRwQkeerV2HistoryListCommand,
   buildRwQkeerV2LastDataCommand,
   buildRwReadContinueKeyCommand,
@@ -12,10 +11,7 @@ import {
   buildRwReadKeyCommand,
   buildRwReadLocalDataCommand,
   buildRwRequestUploadCommand,
-  buildRwSetDateTimeKeyCommand,
   buildRwSetHealthMonitoringCommand,
-  buildRwSetTimeFormatKeyCommand,
-  buildRwSetTimeZoneKeyCommand,
   RwKey,
   RwKeyFlag,
   RwQkeerV2HistoryCommand,
@@ -37,12 +33,15 @@ export interface SyncRwHistoryResult {
 }
 
 const uploadEventTypes = new Set(['rw_upload_request', 'rw_upload_file', 'rw_upload_progress', 'rw_last_package_progress']);
-const RW_HISTORY_FILE_LIST_RETRY_DELAY_MS = 3000;
+// The original listener remains active after this delay. Starting compatible
+// probes sooner avoids a long idle wait on RW firmwares that do not support
+// the first file-list command.
+const RW_HISTORY_FILE_LIST_RETRY_DELAY_MS = 1500;
 const RW_HISTORY_NATIVE_LIST_FALLBACK_DELAY_MS = 7000;
 const RW_HISTORY_LAST_DATA_FALLBACK_DELAY_MS = 7000;
 const RW_HISTORY_NATIVE_LIST_COMMAND_INTERVAL_MS = 900;
 const RW_HISTORY_FINAL_FILE_LIST_FALLBACK_DELAY_MS = 2500;
-const RW_HISTORY_AB_KEY_PRE_NATIVE_RESPONSE_WAIT_MS = 2200;
+const RW_HISTORY_AB_KEY_PRE_NATIVE_RESPONSE_WAIT_MS = 1200;
 const RW_HISTORY_AB_KEY_PRE_NATIVE_COMMAND_LIMIT = 1;
 const RW_HISTORY_AB_KEY_RESPONSE_WAIT_MS = 2500;
 const RW_HISTORY_AB_KEY_DELETE_WAIT_MS = 2200;
@@ -332,80 +331,29 @@ const waitForL19HistoryInitial = async (
   return null;
 };
 
-const runRwHistoryPreflight = async (
+export const runRwHistoryPreflight = async (
   adapter: LegacyRingAdapter,
   options: SyncRwHistoryOptions,
   readDetails: Record<string, unknown>
 ) => {
-  const preflightDelayMs = getRwHistoryPreflightDelayMs(options, Number(readDetails.timeoutMs || 0));
-  const responseTimeoutMs = getRwHistoryPreflightResponseTimeoutMs(options, Number(readDetails.timeoutMs || 0));
-  const pendingTimeResponse = responseTimeoutMs > 0
-    ? adapter.waitForParsedData(isRwHistoryPreflightResponse, responseTimeoutMs)
-    : null;
-  pendingTimeResponse?.catch(() => undefined);
-
+  const delayMs = getRwHistoryPreflightDelayMs(options, Number(readDetails.timeoutMs || 0));
   appendRwHistoryDiagnosticLog('history-preflight-start', {
-    ...readDetails,
-    syncFrameType: 'rw-app-sdk-key',
-    syncCommands: [
-      'history/preflight-sync-time-zone-key',
-      'history/preflight-sync-time-key',
-      'history/preflight-sync-time-format-key',
-      'history/preflight-read-time-key',
-      'history/preflight-default-monitoring'
-    ],
-    delayMs: preflightDelayMs,
-    responseTimeoutMs
+    ...readDetails, syncFrameType: 'rw-vendor-clock-sequence',
+    syncCommands: ['updateDeviceTime/vendor-clock-sequence', 'history/preflight-default-monitoring'],
+    clockReadbackDisabled: true
   });
-
   try {
-    const now = Date.now();
-    await adapter.sendBytes(buildRwSetTimeZoneKeyCommand(), 'history/preflight-sync-time-zone-key');
-    if (preflightDelayMs > 0) await sleep(Math.min(preflightDelayMs, 250));
-    await adapter.sendBytes(buildRwSetDateTimeKeyCommand(now), 'history/preflight-sync-time-key');
-    if (preflightDelayMs > 0) await sleep(Math.min(preflightDelayMs, 250));
-    await adapter.sendBytes(buildRwSetTimeFormatKeyCommand(true), 'history/preflight-sync-time-format-key');
-    if (preflightDelayMs > 0) await sleep(Math.min(preflightDelayMs, 250));
-    await sendRwDefaultMonitoringConfigs(adapter, readDetails, preflightDelayMs);
-    if (preflightDelayMs > 0) await sleep(Math.min(preflightDelayMs, 250));
-    await adapter.sendBytes(buildRwReadDateTimeKeyCommand(), 'history/preflight-read-time-key');
-
-    let preflightResponse: RingParsedData | null = null;
-    if (pendingTimeResponse) {
-      try {
-        preflightResponse = await pendingTimeResponse;
-      } catch (error) {
-        appendRwHistoryDiagnosticLog('history-preflight-timeout', {
-          ...readDetails,
-          syncFrameType: 'rw-app-sdk-key',
-          delayMs: preflightDelayMs,
-          responseTimeoutMs,
-          error: formatRwHistoryError(error)
-        });
-      }
-    } else if (preflightDelayMs > 0) {
-      await sleep(preflightDelayMs);
-    }
-
-    if (preflightResponse) {
-      appendRwHistoryDiagnosticLog('history-preflight-response', {
-        ...readDetails,
-        response: summarizeRwHistoryPreflightResponse(preflightResponse)
-      });
-    }
-
+    // Do not bypass the RW adapter with 0201 READ: D9 returns a SET ACK and
+    // subsequent activity dates regress. L19 never enters this preflight.
+    const result = await adapter.updateDeviceTime(Date.now(), -new Date().getTimezoneOffset() / 60);
+    await sendRwDefaultMonitoringConfigs(adapter, readDetails, delayMs);
     appendRwHistoryDiagnosticLog('history-preflight-sent', {
-      ...readDetails,
-      syncFrameType: 'rw-app-sdk-key',
-      delayMs: preflightDelayMs,
-      responseTimeoutMs,
-      responseType: preflightResponse?.type || ''
+      ...readDetails, syncFrameType: 'rw-vendor-clock-sequence',
+      clockReadbackDisabled: true, clockVerified: false, result
     });
   } catch (error) {
-    appendRwHistoryDiagnosticLog('history-preflight-failed', {
-      ...readDetails,
-      error: formatRwHistoryError(error)
-    });
+    appendRwHistoryDiagnosticLog('history-preflight-failed', { ...readDetails, error: formatRwHistoryError(error) });
+    throw error;
   }
 };
 
@@ -1134,6 +1082,8 @@ const mapRwAbHealthParsedToRecords = (parsed: RingParsedData, options: SyncRwHis
     );
   }
 
+  // 0x051A value is a daily summary, never an incremental sample at receive time.
+  if (Number(parsed.key) === RwKey.ActivityCurrentDay) return [];
   if (parsed.value == null || parsed.type !== 'rw_health_data') return [];
   const metric = createRwAbHealthMetricRecord(fallbackDataType, parsed.value);
   if (!metric) return [];

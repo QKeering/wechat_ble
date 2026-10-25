@@ -57,7 +57,7 @@
         <text class="panel-meta">{{ metricsUpdatedText }}</text>
       </view>
       <view class="metric-grid">
-        <view class="metric-card">
+        <view v-if="isTemperatureSupported" class="metric-card">
           <text class="metric-label">皮肤温度</text>
           <text class="metric-value">{{ temperatureText }}</text>
         </view>
@@ -158,10 +158,12 @@ import { formatBleErrorMessage } from '@/utils/bleError';
 import { showErrorToast } from '@/utils/errorToast';
 import { normalizeHealthText } from '@/utils/healthText';
 import { formatBatteryStatusForDisplay } from '@/utils/batteryDisplay';
+import { isQKeerL19SeDevice } from '@/utils/deviceCapabilities';
 import type { RingDeviceInfo } from '@/sdk/ring-ble';
 
 const ring = useRingBusinessController();
 const metrics = computed(() => ring.metrics.value);
+const isTemperatureSupported = computed(() => !isQKeerL19SeDevice(ring.deviceInfo.value));
 const healthStatusText = (value: unknown, fallback = '-') => normalizeHealthText(value, fallback);
 const heartRateText = computed(() => metrics.value.heartRate ?? healthStatusText(metrics.value.heartRateStatus));
 const bloodOxygenText = computed(() => metrics.value.bloodOxygen ?? healthStatusText(metrics.value.bloodOxygenStatus));
@@ -201,7 +203,9 @@ const refreshStatusText = computed(() => {
   return ring.isReady.value ? '待刷新' : '待连接';
 });
 const refreshOkText = computed(() => {
-  const ok = ring.lastRefreshResult.value?.ok || [];
+  const ok = (ring.lastRefreshResult.value?.ok || []).filter(
+    (step) => isTemperatureSupported.value || !['temperature', 'temperature_pending'].includes(step)
+  );
   if (ok.length === 0) return '-';
   return ok.map(getRefreshStepText).join('、');
 });

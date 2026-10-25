@@ -225,6 +225,12 @@ const menuList: MineMenuItem[] = [
     path: '/pagesA/mines/guide'
   },
   {
+    iconText: '\u5c3a',
+    iconClass: 'menu-icon-ring-size',
+    title: '\u6212\u53f7\u8bc6\u522b',
+    path: '/pagesA/mines/ringSizeRecognition'
+  },
+  {
     icon: '/static/images/mine/menu04.png',
     title: '\u5728\u7ebf\u53cd\u9988',
     path: '/pagesA/mines/onlineFeedback?source=mine_menu'
@@ -2886,7 +2892,6 @@ const isMineBatteryCharging = computed(() => {
   return unifiedBattery.isCharging.value;
 });
 const batteryPercent = computed(() => {
-  if (isMineBatteryCharging.value) return 100;
   const value = unifiedBattery.rawPercent.value;
   if (value == null) return 0;
   const num = Number(value);
@@ -3399,16 +3404,8 @@ onShow(async () => {
       logMineBleIssue(error, '\u7ed1\u5b9a\u4fe1\u606f\u6682\u65f6\u65e0\u6cd5\u83b7\u53d6');
       return null;
     });
-    const { deviceId: prevDeviceId, serviceId: prevServiceId } = userStore.deviceInfo;
-    const connectedCheckPromise =
-      !deviceSyncActive && prevDeviceId && prevServiceId
-        ? isDeviceConnected(prevDeviceId, prevServiceId || '').catch(() => false)
-        : Promise.resolve(deviceSyncActive && isConnectedStatus.value);
-
     boundInfo = await boundInfoPromise;
     if (boundInfo) bindInfo.value = boundInfo;
-
-    const alreadyConnected = await connectedCheckPromise;
     appendMineDiagnosticLog('page-show', {
       hasBoundIdentity: hasBoundRingIdentity(boundInfo),
       isLoading: isLoading.value,
@@ -3425,57 +3422,16 @@ onShow(async () => {
       return;
     }
 
-    // The active home session owns BLE. Mine still finishes its normal HTTP
-    // initialization, but must not start another connection/command sequence.
-    if (deviceSyncActive) {
-      appendMineDiagnosticLog('page-show-device-sync-active-ready', {
-        reason: 'backend-page-initialized-ble-reused',
-        snapshot: getMineConnectionSnapshot()
-      });
-      return;
-    }
-
-    if (isLoading.value) {
-      appendMineDiagnosticLog('page-show-skip-loading', {
-        snapshot: getMineConnectionSnapshot()
-      });
-      return;
-    }
-    const { deviceId, serviceId } = userStore.deviceInfo;
-    if (deviceId && serviceId) {
-      if (alreadyConnected) {
-        // Only run commands after the communication fields are ready.
-        if (hasMineCommunicationReady()) {
-          userStore.updateIsConnected(true);
-          userStore.updateReconnectingStatus('2');
-          appendMineDiagnosticLog('page-show-already-connected', {
-            snapshot: getMineConnectionSnapshot()
-          });
-          appendMineDiagnosticLog('page-show-skip-auto-refresh', {
-            reason: 'page-show-only-read-backend',
-            snapshot: getMineConnectionSnapshot()
-          });
-          // Passive battery Notify is authoritative. This call only performs a
-          // low-frequency fallback read after five minutes without a fresh
-          // battery observation and never restarts history synchronization.
-          void refreshMineBatteryOnPageShow('already-connected');
-        } else {
-          await restoreMineDeviceSnapshot();
-        }
-        return;
-      }
-      await restoreMineDeviceSnapshot();
-    } else {
-      if (hasBoundRingIdentity(boundInfo)) {
-        await restoreMineDeviceSnapshot();
-      } else {
-        const restored = await restoreMineDeviceSnapshot();
-        if (!restored) {
-          userStore.updateDeviceInfo({});
-          userStore.updateReceivedData([]);
-        }
-      }
-    }
+    // Opening the Mine page must never initialize, query, or reconnect the
+    // Bluetooth adapter. WeChat shows a system-level permission prompt for
+    // those calls, and page-show retries can make it appear in a loop. BLE is
+    // started only from an explicit user action such as device connection,
+    // manual reconnection, or a pull-to-refresh request.
+    appendMineDiagnosticLog('page-show-skip-ble', {
+      reason: deviceSyncActive ? 'device-sync-active' : 'passive-page-entry',
+      snapshot: getMineConnectionSnapshot()
+    });
+    return;
   } catch (error) {
     logMineBleIssue(error, '\u8bbe\u5907\u6682\u672a\u6062\u590d');
   }
@@ -4602,6 +4558,9 @@ const handleMineRwL19Acceptance = async () => {
 }
 .menu-icon-family {
   background: linear-gradient(135deg, #ff8da1 0%, #7c6cff 100%);
+}
+.menu-icon-ring-size {
+  background: linear-gradient(135deg, #4d8cff 0%, #55c6ec 100%);
 }
 .menu-icon-elder {
   background: linear-gradient(135deg, #8b5cf6 0%, #4c76f1 100%);

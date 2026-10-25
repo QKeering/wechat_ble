@@ -247,6 +247,8 @@ let discoveryShouldFail = false;
 let mtuShouldFail = false;
 let bluetoothAdapterAvailable = true;
 let bluetoothAdapterOpenCount = 0;
+let bluetoothAdapterOpenFailure: unknown = null;
+let standardBatteryPowerStateEnabled = true;
 const getConnectionStateCallbackCount = () => connectionStateCallbacks.length;
 const getWrittenRwTimeFrames = () => writtenHex.filter((hex) => hex.slice(4, 8) === '1000' || hex.slice(4, 8) === '1001');
 (globalThis as any).uni = {
@@ -257,8 +259,14 @@ const getWrittenRwTimeFrames = () => writtenHex.filter((hex) => hex.slice(4, 8) 
   },
   getBluetoothAdapterState: ({ success }: { success: (result: unknown) => void }) =>
     success({ available: bluetoothAdapterAvailable, discovering: false }),
-  openBluetoothAdapter: ({ success }: { success: (result: unknown) => void }) => {
+  openBluetoothAdapter: ({ success, fail }: { success: (result: unknown) => void; fail: (error: unknown) => void }) => {
     bluetoothAdapterOpenCount += 1;
+    if (bluetoothAdapterOpenFailure) {
+      const error = bluetoothAdapterOpenFailure;
+      bluetoothAdapterOpenFailure = null;
+      fail(error);
+      return;
+    }
     bluetoothAdapterAvailable = true;
     success({});
   },
@@ -361,6 +369,10 @@ const getWrittenRwTimeFrames = () => writtenHex.filter((hex) => hex.slice(4, 8) 
         characteristics: [
           {
             uuid: '00002A19-0000-1000-8000-00805F9B34FB',
+            properties: { read: true }
+          },
+          {
+            uuid: '00002A1A-0000-1000-8000-00805F9B34FB',
             properties: { read: true }
           }
         ],
@@ -614,6 +626,19 @@ const getWrittenRwTimeFrames = () => writtenHex.filter((hex) => hex.slice(4, 8) 
         serviceId,
         characteristicId,
         value: new Uint8Array([78]).buffer
+      });
+    }
+    if (
+      deviceId === 'rw-standard-battery' &&
+      characteristicId === '00002A1A-0000-1000-8000-00805F9B34FB' &&
+      standardBatteryPowerStateEnabled
+    ) {
+      valueCallbacks[valueCallbacks.length - 1]?.({
+        deviceId,
+        serviceId,
+        characteristicId,
+        // Battery present + charging (the Battery Power State charge field is bits 5-6).
+        value: new Uint8Array([0x21]).buffer
       });
     }
     if (deviceId === 'rw-standard-vitals' && characteristicId === '00002A37-0000-1000-8000-00805F9B34FB') {
@@ -1722,6 +1747,8 @@ const standardBatteryParsed = await pendingStandardBattery;
 if (
   standardBatteryDevice.standardBatteryServiceId !== '0000180F-0000-1000-8000-00805F9B34FB' ||
   standardBatteryDevice.standardBatteryCharId !== '00002A19-0000-1000-8000-00805F9B34FB' ||
+  standardBatteryDevice.standardBatteryStateServiceId !== '0000180F-0000-1000-8000-00805F9B34FB' ||
+  standardBatteryDevice.standardBatteryStateCharId !== '00002A1A-0000-1000-8000-00805F9B34FB' ||
   !readRequests.some(
     (request) =>
       request.deviceId === 'rw-standard-battery' &&
@@ -1733,7 +1760,15 @@ if (
   standardBatteryParsed.battery !== 78 ||
   standardBatteryParsed.value !== '78%' ||
   standardBatteryParsed.source !== 'standard_ble_battery_service' ||
-  !standardBatteryEvents.some((event) => event.type === 'battery' && event.battery === 78 && event.source === 'standard_ble_battery_service')
+  !standardBatteryEvents.some((event) => event.type === 'battery' && event.battery === 78 && event.source === 'standard_ble_battery_service') ||
+  !standardBatteryEvents.some(
+    (event) =>
+      event.type === 'battery' &&
+      event.battery === 78 &&
+      event.source === 'standard_ble_battery_power_state' &&
+      event.chargingStatus === 1 &&
+      event.chargingStatusText === '充电中'
+  )
 ) {
   throw new Error(
     `RW adapter should read standard BLE Battery Service 180F/2A19 as a fallback L19-style battery event: ${JSON.stringify({
@@ -1741,6 +1776,38 @@ if (
       readRequests,
       standardBatteryParsed,
       standardBatteryEvents
+    })}`
+  );
+}
+
+// A 180F/2A19 percentage is intentionally emitted first here.  It must not
+// satisfy the RW battery command waiter, otherwise the subsequent RW variant
+// that carries the charging-state bit is never sent.
+standardBatteryEvents.length = 0;
+writtenHex.length = 0;
+synchronousWriteResponses['ab010003020311'] = 'ab1100060375020310950f29';
+standardBatteryPowerStateEnabled = false;
+try {
+  await standardBatteryAdapter.sendBatteryCommand();
+} finally {
+  delete synchronousWriteResponses['ab010003020311'];
+  standardBatteryPowerStateEnabled = true;
+}
+
+const fallbackChargingPacket = standardBatteryEvents.find(
+  (event) => event.type === 'battery' && event.source !== 'standard_ble_battery_service' && event.batteryRawValue === 149
+);
+if (
+  !writtenHex.includes('ab010003020311') ||
+  fallbackChargingPacket?.battery !== 49 ||
+  fallbackChargingPacket?.chargingStatus !== 1 ||
+  fallbackChargingPacket?.chargingStatusText !== '充电中'
+) {
+  throw new Error(
+    `RW battery fallback must continue past a standard percentage response to receive charging state: ${JSON.stringify({
+      writtenHex,
+      standardBatteryEvents,
+      fallbackChargingPacket
     })}`
   );
 }
@@ -3226,6 +3293,18 @@ if (getConnectionStateCallbackCount() !== 1 || Number(bluetoothAdapterOpenCount)
   throw new Error(
     `RW initBluetooth should open before state check on every initialization: ${JSON.stringify({ callbackCount: getConnectionStateCallbackCount(), bluetoothAdapterOpenCount, bluetoothAdapterAvailable })}`
   );
+}
+
+bluetoothAdapterAvailable = true;
+bluetoothAdapterOpenFailure = { errMsg: 'openBluetoothAdapter:fail already opened' };
+let rwAlreadyOpenReadyEvents = 0;
+const alreadyOpenRwAdapter = createRwRingAdapter(
+  { devices: { value: [] }, isScanning: { value: false } } as any,
+  { onBluetoothReadyChange: (available: boolean) => { if (available) rwAlreadyOpenReadyEvents += 1; } } as any
+);
+await alreadyOpenRwAdapter.initBluetooth();
+if (rwAlreadyOpenReadyEvents < 1 || !bluetoothAdapterAvailable) {
+  throw new Error('RW adapter should treat an already-open Bluetooth adapter response as ready.');
 }
 
 const connectionFilterState = {

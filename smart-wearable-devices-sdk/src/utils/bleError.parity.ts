@@ -1,4 +1,8 @@
-import { formatBleErrorMessage, isExpectedBleRuntimeError } from './bleError';
+import {
+  formatBleErrorMessage,
+  isBluetoothAdapterAlreadyOpenError,
+  isExpectedBleRuntimeError
+} from './bleError';
 
 const mtuInternalError = { errMsg: 'setBLEMTU:fail:internal' };
 
@@ -37,6 +41,20 @@ if (formatBleErrorMessage(new Error('startBluetoothDevicesDiscovery:fail bluetoo
 
 if (!isExpectedBleRuntimeError({ errMsg: 'openBluetoothAdapter:fail:not available', errCode: 10001 })) {
   throw new Error('Bluetooth unavailable errors should be treated as expected BLE runtime errors.');
+}
+
+const bluetoothAdapterAlreadyOpen = { errMsg: 'openBluetoothAdapter:fail already opened' };
+
+if (!isBluetoothAdapterAlreadyOpenError(bluetoothAdapterAlreadyOpen)) {
+  throw new Error('An already-open Bluetooth adapter response should be recognized as a ready state.');
+}
+
+if (formatBleErrorMessage(bluetoothAdapterAlreadyOpen) !== '蓝牙已开启') {
+  throw new Error('An already-open Bluetooth adapter response must never expose the English platform message.');
+}
+
+if (!isExpectedBleRuntimeError(bluetoothAdapterAlreadyOpen)) {
+  throw new Error('An already-open Bluetooth adapter response should not trigger an error toast.');
 }
 
 const networkTimeoutHint = '\u7f51\u7edc\u8bf7\u6c42\u8d85\u65f6\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5';

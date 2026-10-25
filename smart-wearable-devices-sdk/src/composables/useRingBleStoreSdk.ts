@@ -29,8 +29,9 @@ const enrichLocalDataRecord = (
     getStableDeviceMacFromSource(record);
   const stableIdentity =
     protocol === 'rw'
-      ? getRwStableRecordIdentity(record, parsed, device)
+      ? stableMac || getRwStableRecordIdentity(record, parsed, device)
       : stableMac || record.uniMacId || parsed.uniMacId || device.uniMacId;
+  const sourceAdvertis = record.advertis || parsed.advertis || device.advertis;
   return {
     ...record,
     ...extra,
@@ -40,7 +41,13 @@ const enrichLocalDataRecord = (
     deviceName: record.deviceName || parsed.deviceName || device.name,
     uniMacId: stableIdentity,
     mac: stableMac || (protocol === 'rw' ? stableIdentity : ''),
-    advertis: record.advertis || parsed.advertis || device.advertis
+    advertis:
+      protocol === 'rw' && stableIdentity
+        ? {
+            ...(sourceAdvertis && typeof sourceAdvertis === 'object' ? sourceAdvertis : {}),
+            macInfo: stableIdentity
+          }
+        : sourceAdvertis
   };
 };
 

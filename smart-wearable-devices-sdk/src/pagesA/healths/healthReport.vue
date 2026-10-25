@@ -1,6 +1,19 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
+import { useUserStore } from '@/stores/user';
+import { useRingStore } from '@/stores';
+import { resolveRingProtocol } from '@/sdk/ring-ble';
+import { hasQKeerL19SeDevice } from '@/utils/deviceCapabilities';
+
+const userStore = useUserStore();
+const ringStore = useRingStore();
+const isCurrentRwRing = () =>
+  [userStore.deviceInfo, ringStore.deviceInfo, ringStore.boundDevice].some(
+    (device) => device && resolveRingProtocol(device as any) === 'rw'
+  );
+const isCurrentTemperatureUnsupported = () =>
+  isCurrentRwRing() || hasQKeerL19SeDevice([userStore.deviceInfo, ringStore.deviceInfo, ringStore.boundDevice]);
 
 type MetricKey = 'heartRate' | 'spo2' | 'temperature' | 'heartRateVariability';
 
@@ -11,7 +24,8 @@ const metrics = ref<Record<MetricKey, string>>({
   heartRateVariability: ''
 });
 
-const metricCards = computed(() => [
+const metricCards = computed(() => {
+  const cards = [
   {
     key: 'heartRate',
     label: '心率',
@@ -36,7 +50,9 @@ const metricCards = computed(() => [
     value: metrics.value.temperature || '-',
     unit: metrics.value.temperature ? '°C' : ''
   }
-]);
+  ];
+  return isCurrentTemperatureUnsupported() ? cards.filter((card) => card.key !== 'temperature') : cards;
+});
 
 const hasValidResult = computed(() => Object.values(metrics.value).some(Boolean));
 
@@ -82,7 +98,9 @@ onLoad((options = {}) => {
       'oxygen',
       'oxygenSaturation'
     ]),
-    temperature: getOptionMetric(reportOptions, ['temperature', 'temp', 'bodyTemperature', 'body_temperature', 'bodyTemp', 'skinTemperature']),
+    temperature: isCurrentTemperatureUnsupported()
+      ? ''
+      : getOptionMetric(reportOptions, ['temperature', 'temp', 'bodyTemperature', 'body_temperature', 'bodyTemp', 'skinTemperature']),
     heartRateVariability: getOptionMetric(reportOptions, ['heartRateVariability', 'heart_rate_variability', 'hrv', 'HRV'])
   };
 });

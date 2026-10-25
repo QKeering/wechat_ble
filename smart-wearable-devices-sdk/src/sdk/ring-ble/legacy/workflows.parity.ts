@@ -81,9 +81,24 @@ const rwHistorySyncAdapter = {
       {
         type: 'rw_upload_file',
         protocol: 'rw',
+        uniMacId: '32:30:30:30:36:34',
+        mac: '32:30:30:30:36:34',
+        advertis: {
+          macInfo: '32:30:30:30:36:34'
+        },
         seq: 7,
         status: 'completed',
-        records: [{ timestamp: 1767229261, heartRate: 73 }],
+        records: [
+          {
+            timestamp: 1767229261,
+            heartRate: 73,
+            uniMacId: '32:30:30:30:36:34',
+            mac: '32:30:30:30:36:34',
+            advertis: {
+              macInfo: '32:30:30:30:36:34'
+            }
+          }
+        ],
         raw: []
       } as RingParsedData,
       {
@@ -171,6 +186,46 @@ if (
       rwHistoryWaitMatchedTypes,
       rwHistoryUploads,
       rwHistorySyncEvents
+    })}`
+  );
+}
+
+const rwSkippedUploadStatuses: string[] = [];
+const rwSkippedUploadResult = await syncLegacyHistory(
+  rwHistorySyncAdapter,
+  {
+    getDeviceInfo: () => ({
+      deviceId: 'rw-history-device',
+      uniMacId: '32:30:30:30:36:34',
+      protocol: 'rw',
+      mac: '3E:00:00:00:05:1B',
+      advertis: {
+        macInfo: '3E:00:00:00:05:1B'
+      }
+    }),
+    onParsedData: () => undefined,
+    onUploadingStatusChange: (status) => rwSkippedUploadStatuses.push(status),
+    uploadHistoricalRecords: async () => ({
+      skipped: true,
+      reason: 'device-mismatch',
+      rawStored: false
+    })
+  },
+  {
+    readAll: true,
+    deleteAfterUpload: false,
+    timeoutMs: 1000
+  }
+);
+
+if (
+  rwSkippedUploadResult.uploaded !== false ||
+  rwSkippedUploadStatuses.join(',') !== 'uploading,failed'
+) {
+  throw new Error(
+    `RW syncHistory must not report skipped uploads as successful: ${JSON.stringify({
+      rwSkippedUploadResult,
+      rwSkippedUploadStatuses
     })}`
   );
 }

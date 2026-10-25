@@ -17,6 +17,7 @@ import { formatBleErrorMessage } from '@/utils/bleError';
 import { appendRingDiagnosticLog, RW_DIAGNOSTIC_BUILD_TAG } from '@/composables/useRwForegroundMeasurement';
 import { resolveRingProtocol } from '@/sdk/ring-ble';
 import { withMetricDetailFallback } from '@/homeDetail/vitalSignsHeartDetail/metricFallback';
+import { hasQKeerL19SeDevice } from '@/utils/deviceCapabilities';
 
 import DetailInfo from '@/components/DetailInfo.vue';
 import {usePopupFixer} from '@/hooks/usePopupFixer'
@@ -470,6 +471,9 @@ const bloodPressureDisplay = computed(() => {
 const getCurrentRingProtocol = () =>
   resolveRingProtocol((ringDeviceInfo.value || ringStore.deviceInfo || userStore.deviceInfo || {}) as any);
 const isCurrentRwRing = () => getCurrentRingProtocol() === 'rw';
+const isCurrentTemperatureUnsupported = () =>
+  isCurrentRwRing() ||
+  hasQKeerL19SeDevice([ringDeviceInfo.value, ringStore.deviceInfo, ringStore.boundDevice, userStore.deviceInfo]);
 const showRwExtendedVitals = computed(() => Boolean(isCurrentRwRing() && (bloodSugarDisplay.value || bloodPressureDisplay.value)));
 
 const refreshBleMetricsAfterRestore = async () => {
@@ -577,7 +581,7 @@ const normalizeSelectedDayIndex = (value: unknown) => {
 
 const listData = ref<string[]>(['heartRate', 'bloodOxygenSaturation', 'heartRateVariability', 'skinTemperature']);
 const visibleListData = computed(() =>
-  isCurrentRwRing() ? listData.value.filter((cardId) => cardId !== 'skinTemperature') : listData.value
+  isCurrentTemperatureUnsupported() ? listData.value.filter((cardId) => cardId !== 'skinTemperature') : listData.value
 );
 const visibleCards = ref<string[]>([]);
 const cardForm = ref();
@@ -691,7 +695,7 @@ const getOxyGenDetail = async (currentDate = new Date()) => {
 
 // 获取温度详情
 const getTemperatureDetail = async (currentDate = new Date()) => {
-  if (isCurrentRwRing()) {
+  if (isCurrentTemperatureUnsupported()) {
     temperatureObj.value = {};
     appendVitalSignsPageLog('vital-signs-temperature-skip', {
       reason: 'rw-device-no-temperature',
@@ -749,7 +753,7 @@ const loadVitalSignsData = async (currentDate = new Date(), trigger = 'manual') 
     runVitalSignsEndpointTask('blood-oxygen-detail', date, loadId, () => getOxyGenDetail(currentDate)),
     runVitalSignsEndpointTask('hrv-detail', date, loadId, () => getHrvData(currentDate))
   ];
-  if (!isCurrentRwRing()) {
+  if (!isCurrentTemperatureUnsupported()) {
     tasks.push(runVitalSignsEndpointTask('temperature-detail', date, loadId, () => getTemperatureDetail(currentDate)));
   } else {
     temperatureObj.value = {};

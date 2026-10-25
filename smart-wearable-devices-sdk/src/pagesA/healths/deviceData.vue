@@ -17,8 +17,10 @@ import {
 import { isRwForegroundMetric, useRwForegroundMeasurement } from '@/composables/useRwForegroundMeasurement';
 import { formatBleErrorMessage, isExpectedBleRuntimeError } from '@/utils/bleError';
 import { appendRingDiagnosticLog } from '@/utils/ringDiagnosticLog';
+import { requiresRingWearPreflight } from '@/utils/ringWearGate';
 import { submitData } from '@/common/api/homeDetail';
 import { resolveRingProtocol } from '@/sdk/ring-ble';
+import { hasQKeerL19SeDevice } from '@/utils/deviceCapabilities';
 import type { submitDataType } from '@/types/api/homeDetail';
 
 const {
@@ -123,7 +125,8 @@ const getMeasureStepDesc = (stepStatus: (typeof measureStepOrder)[number], value
   return measureStepOrder.indexOf(stepStatus) < currentIndex ? '等待数据' : '等待测量';
 };
 
-const measureStepItems = computed(() => [
+const measureStepItems = computed(() => {
+  const steps = [
   {
     key: 'heart-rate',
     label: '心率',
@@ -152,13 +155,19 @@ const measureStepItems = computed(() => [
     active: wearCheckStatus.value === 'worn' && measureStatus.value === 'measuring_temp',
     done: measureStatus.value === 'completed' || Boolean(temperature.value)
   }
-]);
+  ];
+  // RW has no temperature hardware, so the measurement page must not promise
+  // a value that the device cannot collect.
+  return isTemperatureUnsupportedDevice() ? steps.filter((step) => step.key !== 'skin-temperature') : steps;
+});
 
 const isIOS = computed(() => {
   const systemInfo = uni.getSystemInfoSync();
   return systemInfo.platform.toLowerCase().includes('ios');
 });
 const isRwDevice = () => resolveRingProtocol(userStore.deviceInfo as any) === 'rw';
+const isTemperatureUnsupportedDevice = () =>
+  isRwDevice() || hasQKeerL19SeDevice([userStore.deviceInfo]);
 const getSubmitMac = () => getSubmitDeviceMac(userStore, isIOS.value);
 const getFullMeasurementDiagnosticContext = (extra: Record<string, unknown> = {}) => {
   const deviceInfo = (userStore.deviceInfo || {}) as Record<string, any>;
@@ -606,7 +615,8 @@ const startSpo2Measurement = () => {
       advanceMeasureAtWindowEnd(() => {
         if (measureStatus.value !== 'measuring_spo2') return;
         freezeSpo2WindowResult(stepStartedAt);
-        startTemperatureMeasurement();
+        if (isTemperatureUnsupportedDevice()) void completeMeasurement();
+        else startTemperatureMeasurement();
       }, SPO2_MEASUREMENT_WINDOW_MS, 500);
     }
   });
@@ -614,12 +624,17 @@ const startSpo2Measurement = () => {
   measureTimeout = setTimeout(() => {
     if (runToken === measurementRunToken && measureStatus.value === 'measuring_spo2') {
       freezeSpo2WindowResult(stepStartedAt);
-      startTemperatureMeasurement();
+      if (isTemperatureUnsupportedDevice()) void completeMeasurement();
+      else startTemperatureMeasurement();
     }
   }, DEFAULT_MEASUREMENT_STEP_TIMEOUT_MS);
 };
 
 const startTemperatureMeasurement = () => {
+  if (isTemperatureUnsupportedDevice()) {
+    void completeMeasurement();
+    return;
+  }
   const runToken = measurementRunToken;
   beginMeasurementStep('measuring_temp');
   const stepStartedAt = measureStepStartedAt;
@@ -634,7 +649,7 @@ const startTemperatureMeasurement = () => {
       started &&
       runToken === measurementRunToken &&
       measureStatus.value === 'measuring_temp' &&
-      (isRwDevice() || getCurrentStepRecords().some(
+      (isTemperatureUnsupportedDevice() || getCurrentStepRecords().some(
         (data: any) => data.type === 'active_Temperature' && data.temperatureStatus === 0x01
       ))
     ) {
@@ -695,18 +710,19 @@ watch(
     // 进入正式测量后，心率、HRV、血氧、温度可能交错补发不同 frameId 的状态帧；
     // 这些帧只用于提取当前指标，不能再次触发佩戴门禁并推翻已确认的 worn。
 
-    if (isRwDevice() && measureStatus.value === 'measuring_spo2' && getLatestSpo2Data(measureStepStartedAt)?.bloodOxygen) {
+    if (isTemperatureUnsupportedDevice() && measureStatus.value === 'measuring_spo2' && getLatestSpo2Data(measureStepStartedAt)?.bloodOxygen) {
       measureProgress.value = Math.max(measureProgress.value, 75);
       const stepStartedAt = measureStepStartedAt;
       advanceMeasureAtWindowEnd(() => {
         if (measureStatus.value !== 'measuring_spo2') return;
         freezeSpo2WindowResult(stepStartedAt);
-        startTemperatureMeasurement();
+        if (isTemperatureUnsupportedDevice()) void completeMeasurement();
+        else startTemperatureMeasurement();
       }, SPO2_MEASUREMENT_WINDOW_MS, 500);
       return;
     }
 
-    if (isRwDevice() && measureStatus.value === 'measuring_temp' && getLatestTemperatureData(measureStepStartedAt)?.temperature) {
+    if (isTemperatureUnsupportedDevice() && measureStatus.value === 'measuring_temp' && getLatestTemperatureData(measureStepStartedAt)?.temperature) {
       quickProgressToCompletionPending();
       const stepStartedAt = measureStepStartedAt;
       advanceMeasureAtWindowEnd(() => {
@@ -717,7 +733,7 @@ watch(
       return;
     }
 
-    if (isRwDevice()) return;
+    if (isTemperatureUnsupportedDevice()) return;
 
     if (
       measureStatus.value === 'measuring_spo2' &&
@@ -792,7 +808,9 @@ const jumpDetail = async () => {
 
   appendMetricAliases(['heartRate', 'heart_rate', 'hr'], heartRate.value);
   appendMetricAliases(['spo2', 'SpO2', 'SPO2', 'bloodOxygen', 'blood_oxygen', 'oxygen'], spo2Value.value);
-  appendMetricAliases(['temperature', 'bodyTemperature', 'body_temperature', 'bodyTemp'], temperature.value);
+  if (!isTemperatureUnsupportedDevice()) {
+    appendMetricAliases(['temperature', 'bodyTemperature', 'body_temperature', 'bodyTemp'], temperature.value);
+  }
   appendMetricAliases(['heartRateVariability', 'heart_rate_variability', 'hrv', 'HRV'], heartRateVariability.value);
   appendMetricAliases(['stressIndex', 'stress_index', 'stress'], stressIndex.value);
   appendMetricAliases(['bloodSugar', 'blood_sugar', 'glucose'], bloodSugar.value);
@@ -831,7 +849,7 @@ watch(
     const latestHeartRate = heartRate.value;
     const latestHrv = heartRateVariability.value;
     const latestSpo2 = spo2Value.value;
-    const latestTemperature = temperature.value;
+    const latestTemperature = isTemperatureUnsupportedDevice() ? null : temperature.value;
     if (latestHeartRate != null) measurementRecord.heartRate = latestHeartRate;
     if (latestHrv != null) measurementRecord.hrv = latestHrv;
     if (stressIndex.value != null) measurementRecord.stress = stressIndex.value;
@@ -846,7 +864,7 @@ watch(
       measurementRecord.heartRate == null ? 'heart_rate' : '',
       measurementRecord.hrv == null ? 'hrv' : '',
       measurementRecord.spo2 == null ? 'spo2' : '',
-      measurementRecord.temperature == null ? 'temperature' : ''
+      !isTemperatureUnsupportedDevice() && measurementRecord.temperature == null ? 'temperature' : ''
     ].filter(Boolean);
     if (missingCoreMetrics.length > 0) {
       logFullMeasurementAnomaly('full-measurement-partial-result-error', {
@@ -858,7 +876,7 @@ watch(
     if (
       measurementRecord.heartRate == null &&
       measurementRecord.spo2 == null &&
-      measurementRecord.temperature == null &&
+      (!isTemperatureUnsupportedDevice() && measurementRecord.temperature == null) &&
       measurementRecord.hrv == null
     ) {
       showMeasurementGuidance('no_data');
@@ -973,13 +991,24 @@ const handleMeasure = async (forceRestart = false) => {
 
     preflightStage.value = 'checking_wear';
     wearCheckStatus.value = 'checking';
-    const wearResult = await withTimeout(
-      queryCurrentWearState('heart_rate', WEAR_CHECK_TIMEOUT_MS),
-      WEAR_CHECK_TIMEOUT_MS + 1_000,
-      '佩戴状态确认超时'
-    );
+    const measurementProtocol = resolveRingProtocol(userStore.deviceInfo as any);
+    const shouldRunWearPreflight = requiresRingWearPreflight(measurementProtocol);
+    let wearResult: Awaited<ReturnType<typeof queryCurrentWearState>> | null = null;
+    if (!shouldRunWearPreflight) {
+      logFullMeasurementAnomaly('full-measurement-wear-preflight-bypassed', {
+        reason: 'rw-no-readable-wear-state',
+        protocol: measurementProtocol,
+        evidence: '0x70-timeout;0x0268-static-config'
+      });
+    } else {
+      wearResult = await withTimeout(
+        queryCurrentWearState('heart_rate', WEAR_CHECK_TIMEOUT_MS),
+        WEAR_CHECK_TIMEOUT_MS + 1_000,
+        '佩戴状态确认超时'
+      );
+    }
     if (runToken !== measurementRunToken) return;
-    if (!wearResult.supported || wearResult.state !== 'worn') {
+    if (wearResult && (!wearResult.supported || wearResult.state !== 'worn')) {
       const wearRecord = (wearResult.record || {}) as Record<string, any>;
       const wearStatus = Number(
         wearRecord.heartbeatStatus ??
@@ -997,7 +1026,8 @@ const handleMeasure = async (forceRestart = false) => {
       return;
     }
 
-    wearCheckStatus.value = 'worn';
+    // RW 的确认来自本轮合法传感器值；在第一条数据回来前保持 checking。
+    wearCheckStatus.value = wearResult?.state === 'worn' ? 'worn' : 'checking';
     preflightStage.value = 'measuring';
     // 建立本轮测量基线必须晚于连接和通信初始化，避免初始化阶段返回的缓存/历史指标被当成本次测量结果。
     clearRealtimeMeasurementRecords();

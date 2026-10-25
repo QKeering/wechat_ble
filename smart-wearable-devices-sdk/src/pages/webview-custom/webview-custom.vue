@@ -119,13 +119,14 @@ onLoad(async (options: any) => {
 
   // 如果传入了完整URL，直接使用
   if (fullUrl) {
-    const isXiaoqingUrl = /^https:\/\/sh\.qkeering\.com\/xiaoqin(?:g)?(?:\/|[?#]|$)/i.test(fullUrl);
+    const isXiaoqingUrl = /^https:\/\/sh\.qkeering\.com\/(?:xiaoqin|xiaoqing|xiaoqing2)(?:\/|[?#]|$)/i.test(fullUrl);
+    const needsFreshXiaoqingTicket = String(options?.xiaoqingTicket || '') === '1' || isXiaoqingUrl;
     let hasTicket = /(?:[?&#]|%3F|%23|%26)ticket=/i.test(fullUrl);
     // Do not depend on a route marker to authenticate Xiaoqing. Some WeChat
     // environments drop secondary route parameters while retaining the H5 URL.
     // The destination URL itself is authoritative and is already restricted to
     // the trusted Xiaoqing host/path.
-    if (isXiaoqingUrl && !hasTicket) {
+    if (needsFreshXiaoqingTicket) {
       try {
         const response: any = await requestH5Ticket({ sceneId: XIAOQING_TODAY_SCENE_ID });
         const ticket = String(response?.ticket || response?.data?.ticket || '').trim();

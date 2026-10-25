@@ -3,6 +3,9 @@ import { ref } from 'vue';
 import { useRingStore } from './ring';
 import { getUserInfo, updateUserInfo } from '@/common/api/user';
 import { sanitizeWechatNickName } from '@/utils/wechatProfile';
+import { clearBoundRingDevice } from '@/api/ringDevice';
+import { clearRemoteBindInfoCache } from '@/common/api/device';
+import { disconnectRingForAccountSwitch } from '@/utils/accountRingDisconnect';
 
 const LOGIN_TOKEN_KEYS = [
   'token',
@@ -30,6 +33,7 @@ const PHONE_FIELD_KEYS = [
 ];
 
 type ApplyLoginResponseOptions = {
+  resetAccountContext?: boolean;
   wxProfile?: unknown;
   wxNickName?: string;
 };
@@ -152,7 +156,9 @@ export const useUserStore = defineStore('user', () => {
     if (!token.value) {
       return userInfo.value;
     }
+    const requestToken = token.value;
     const res = await getUserInfo();
+    if (requestToken !== token.value) return userInfo.value;
     setUserInfo(res || {});
     return userInfo.value;
   };
@@ -202,17 +208,26 @@ export const useUserStore = defineStore('user', () => {
       throw new Error('登录接口未返回 token');
     }
 
+    if (options.resetAccountContext) {
+      updateToken('');
+      setUserInfo({});
+      // Disconnect the old device through its controller, keeping the shared
+      // Bluetooth adapter open so subsequent scans do not reuse a closed adapter.
+      await withLoginProfileTimeout(disconnectRingForAccountSwitch(), 5000);
+      ringStore.clearRuntime();
+      ringStore.setBoundDevice(null);
+      ringStore.updateNormalMac('');
+      ringStore.updateIosMacId('');
+      ringStore.resetLastReadTimestamp();
+      await clearBoundRingDevice();
+      clearRemoteBindInfoCache();
+    }
+
+    // Clear the old account first. Clearing after this assignment erased the
+    // freshly issued token and sent the user straight back to the login page.
     updateToken(loginToken);
     const loginUserInfo = pickFirstObject(payload, LOGIN_USER_INFO_KEYS);
-    if (loginUserInfo) {
-      setUserInfo(loginUserInfo);
-    } else {
-      // A token belongs to exactly one account. Never keep the previous
-      // account profile while the new profile request is still in flight or
-      // fails, otherwise a successful account switch can still show the old
-      // phone number locally.
-      setUserInfo(createLoginFallbackUserInfo(loginToken));
-    }
+    setUserInfo(loginUserInfo || createLoginFallbackUserInfo(loginToken));
 
     try {
       await withLoginProfileTimeout(fetchUserInfo());

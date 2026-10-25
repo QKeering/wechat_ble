@@ -1,6 +1,18 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue';
 import { onLoad, onPageScroll, onShow } from '@dcloudio/uni-app';
+import { useUserStore } from '@/stores/user';
+import { useRingStore } from '@/stores';
+import { resolveRingProtocol } from '@/sdk/ring-ble';
+import { hasQKeerL19SeDevice } from '@/utils/deviceCapabilities';
+const userStore = useUserStore();
+const ringStore = useRingStore();
+const isCurrentRwRing = () =>
+  [userStore.deviceInfo, ringStore.deviceInfo, ringStore.boundDevice].some(
+    (device) => device && resolveRingProtocol(device as any) === 'rw'
+  );
+const isCurrentTemperatureUnsupported = () =>
+  isCurrentRwRing() || hasQKeerL19SeDevice([userStore.deviceInfo, ringStore.deviceInfo, ringStore.boundDevice]);
 const form = reactive<Record<string, boolean>>({
   heartRate: true,
   bloodOxygenSaturation: true,
@@ -16,6 +28,11 @@ const list = ref([
 // 拖拽后新的数据
 const newList = ref<any[]>([]);
 const change = (v: any[]) => (newList.value = v);
+const removeUnsupportedTemperatureCard = () => {
+  if (!isCurrentTemperatureUnsupported()) return;
+  list.value = list.value.filter((item) => item.value !== 'skinTemperature');
+  delete form.skinTemperature;
+};
 const handleOk = () => {
   const cardConfig = {
     // 提取所有卡片标识，包含不显示的卡片，记录顺序
@@ -40,6 +57,7 @@ const handleOk = () => {
   uni.navigateBack({ delta: 1 });
 };
 onLoad((options) => {
+  removeUnsupportedTemperatureCard();
   // 处理 cardForm：JSON 解析后为非空对象才进入
   let cardForm = null;
   try {
@@ -62,6 +80,7 @@ onLoad((options) => {
     // 按原始 list 顺序重新排序（过滤无效 cardId）
     list.value = receivedVisibleCards.map((cardId) => list.value.find((item) => item.value === cardId)).filter((item): item is (typeof list.value)[0] => Boolean(item));
   }
+  removeUnsupportedTemperatureCard();
 });
 </script>
 <template>

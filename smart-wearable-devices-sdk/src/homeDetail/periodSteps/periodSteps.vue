@@ -3,6 +3,14 @@ import { ref, computed } from 'vue';
 import { onLoad , onShow} from '@dcloudio/uni-app';
 import { addGirlHealth } from '@/common/api/homeDetail';
 import { formatBleErrorMessage } from '@/utils/bleError';
+import { useUserStore } from '@/stores/user';
+import { useRingStore } from '@/stores';
+import { hasQKeerL19SeDevice } from '@/utils/deviceCapabilities';
+
+const userStore = useUserStore();
+const ringStore = useRingStore();
+const isCurrentL19SeRing = () =>
+  hasQKeerL19SeDevice([userStore.deviceInfo, ringStore.deviceInfo, ringStore.boundDevice]);
 
 const GIRL_HEALTH_PROFILE_UPDATED_STORAGE_KEY = 'qkeer_girl_health_profile_updated_at';
 const GIRL_HEALTH_PROFILE_EXISTS_STORAGE_KEY_PREFIX = 'qkeer_girl_health_profile_exists';
@@ -296,6 +304,10 @@ const goNext = () => {
 onShow(async ()=>{ 
 });
 onLoad(async () => { 
+	if (isCurrentL19SeRing()) {
+		uni.navigateBack();
+		return;
+	}
 	const ruleList= uni.getStorageSync("ruleTypeDict");
 	if(ruleList!=null){ 
 		regularityOptions.value=[]

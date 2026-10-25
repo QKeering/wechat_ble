@@ -236,6 +236,14 @@
           }
         },
         {
+          "path": "ppgCollection",
+          "style": {
+            "navigationBarTitleText": "生物年龄检测",
+            "navigationBarBackgroundColor": "#eef6ff",
+            "navigationBarTextStyle": "black"
+          }
+        },
+        {
           "path": "detail",
           "style": {
             "navigationBarTitleText": "详情"
@@ -245,6 +253,15 @@
           "path": "onlineFeedback",
           "style": {
             "navigationBarTitleText": "在线反馈",
+            "navigationBarBackgroundColor": "#f1f3f6",
+            "navigationBarTextStyle": "black",
+            "backgroundColor": "#f1f3f6"
+          }
+        },
+        {
+          "path": "ringSizeRecognition",
+          "style": {
+            "navigationBarTitleText": "戒号识别",
             "navigationBarBackgroundColor": "#f1f3f6",
             "navigationBarTextStyle": "black",
             "backgroundColor": "#f1f3f6"

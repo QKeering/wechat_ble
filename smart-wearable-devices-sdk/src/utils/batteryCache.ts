@@ -51,7 +51,9 @@ const normalizeBatteryCacheRecord = (value: unknown): BatteryDisplayCacheRecord 
   const updatedAt = Math.floor(Number(item.updatedAt || 0));
   if (!userId || !mac || rawBattery == null || !Number.isFinite(updatedAt) || updatedAt <= 0) return null;
   const status = item.status == null ? '' : String(item.status).trim();
-  const displayText = String(item.displayText || formatBatteryStatusForDisplay(rawBattery, status, '')).trim();
+  // `displayText` is a derived field. Older cache entries may contain the
+  // former UI-calibrated percentage, so always rebuild it from the raw value.
+  const displayText = formatBatteryStatusForDisplay(rawBattery, status, '').trim();
   const isCharging = item.isCharging === true || displayText === '充电中' || isBatteryChargingLike(status);
   return {
     userId,

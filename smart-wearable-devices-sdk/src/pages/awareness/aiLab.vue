@@ -17,7 +17,7 @@ const remark = ref('');
 const isLoading = ref(false);
 const isOpeningH5 = ref(false);
 const isXiaoqingH5Url = (value: string) =>
-  /^https:\/\/sh\.qkeering\.com\/xiaoqin(?:g)?(?:\/|[?#]|$)/i.test(String(value || '').trim());
+  /^https:\/\/sh\.qkeering\.com\/(?:xiaoqin|xiaoqing|xiaoqing2)(?:\/|[?#]|$)/i.test(String(value || '').trim());
 const openFullWebviewUrl = (value: string, needsXiaoqingTicket = false) => {
   const handoffId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const storageKey = `qkeer:webview-handoff:${handoffId}`;

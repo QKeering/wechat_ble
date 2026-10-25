@@ -9,8 +9,15 @@ import type { heartRateDetail, Point } from '@/types/api/homeDetail';
 import type { HistoryPageSilentRequestConfig } from '@/composables/useRingBusinessHistoryPageSync';
 import { cloneDeep } from 'lodash-es';
 import { useUserStore } from '@/stores/user';
+import { useRingStore } from '@/stores';
+import { resolveRingProtocol } from '@/sdk/ring-ble';
 import { buildDailyDetailTimeTicks, buildDetailTimeTicks } from './detailTimeAxis';
 const userStore = useUserStore();
+const ringStore = useRingStore();
+const isCurrentRwRing = () =>
+  [userStore.deviceInfo, ringStore.deviceInfo, ringStore.boundDevice].some(
+    (device) => device && resolveRingProtocol(device as any) === 'rw'
+  );
 const echarts = require('../../static/echarts.min.js');
 const getVitalDetailSilentRequestConfig = (): HistoryPageSilentRequestConfig => ({
   timeout: 90000,
@@ -313,6 +320,11 @@ const leftClick = () => {
   uni.navigateBack();
 };
 onLoad(async (options) => {
+  if (isCurrentRwRing()) {
+    uni.showToast({ title: '当前 RW 戒指不支持体温测量', icon: 'none' });
+    uni.navigateBack();
+    return;
+  }
   currentName.value = currentList.value[current.value];
   temperature.value = normalizeTemperatureDisplay(options?.temperature);
   await getTemperatureDetail();

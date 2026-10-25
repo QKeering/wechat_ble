@@ -12,7 +12,8 @@ import { getBoundRingIdentity, hasBoundRingIdentity } from '@/utils/ringBinding'
 import {
   markDeviceIdentityCacheConnected,
   normalizeDeviceIdentityMac,
-  readDeviceIdentityCache
+  readDeviceIdentityCache,
+  restoreDeviceProtocolFromIdentityCache
 } from '@/utils/deviceIdentityCache';
 
 export interface HttpRequestConfigCompat {
@@ -34,8 +35,10 @@ type RemoteBindInfoResult = { ok: true; value: DeviceInfo | null } | { ok: false
 
 let remoteBindInfoCache: { value: RemoteBindInfoResult; expiresAt: number; localFingerprint: string } | null = null;
 let remoteBindInfoPending: Promise<RemoteBindInfoResult> | null = null;
+let bindInfoGeneration = 0;
 
-const clearRemoteBindInfoCache = () => {
+export const clearRemoteBindInfoCache = () => {
+  bindInfoGeneration += 1;
   remoteBindInfoCache = null;
   remoteBindInfoPending = null;
 };
@@ -189,7 +192,7 @@ const mergeBoundRingDevice = (
     normalizedRemote
   );
 
-  return normalizeRingBoundDevice({
+  const merged = normalizeRingBoundDevice({
     ...(compatibleLocal || {}),
     ...(compatiblePayload || {}),
     ...(normalizedRemote || {}),
@@ -235,6 +238,7 @@ const mergeBoundRingDevice = (
     source: normalizedRemote ? 'remote' : 'local',
     syncedAt: Date.now()
   } as any) as DeviceInfo | null;
+  return merged ? restoreDeviceProtocolFromIdentityCache(merged) : null;
 };
 
 const assertBackendSuccess = (payload: unknown) => {
@@ -315,12 +319,14 @@ const getRemoteBindInfo = async (
   }
 
   let request: Promise<RemoteBindInfoResult> | null = null;
+  const generation = bindInfoGeneration;
   request = (async () => {
     try {
       const remote = await (uni as any).$uv.http.get('/app/device/current', {
         custom: { toast: false, catch: true },
         ...config
       });
+      if (generation !== bindInfoGeneration) return { ok: false, value: null };
       assertBackendSuccess(remote);
       const value = normalizeBindInfoResponse(remote);
       const result: RemoteBindInfoResult = { ok: true, value };
@@ -398,7 +404,13 @@ export const reportDeviceBatteryLog = async (
     source?: string;
   },
   config: HttpRequestConfigCompat = {}
-) => postAppApi('/app/device/batteryLog', params as any, config);
+) => {
+  const response = await postAppApi('/app/device/batteryLog', params as any, config);
+  // $uv resolves business responses even when the API returned a non-success
+  // code. Treat those as failed so the caller can retain diagnostic evidence.
+  assertBackendSuccess(response);
+  return response;
+};
 
 export const reportDeviceVersions = async (
   params: {

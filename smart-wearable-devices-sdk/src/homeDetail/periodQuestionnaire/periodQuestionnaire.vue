@@ -1,7 +1,17 @@
 <script setup lang="ts">
 import { onLoad } from '@dcloudio/uni-app';
+import { useUserStore } from '@/stores/user';
+import { useRingStore } from '@/stores';
+import { hasQKeerL19SeDevice } from '@/utils/deviceCapabilities';
 
-onLoad(() => {});
+const userStore = useUserStore();
+const ringStore = useRingStore();
+const isCurrentL19SeRing = () =>
+  hasQKeerL19SeDevice([userStore.deviceInfo, ringStore.deviceInfo, ringStore.boundDevice]);
+
+onLoad(() => {
+  if (isCurrentL19SeRing()) uni.navigateBack();
+});
 
 const goBack = () => {
   uni.navigateBack();
@@ -12,6 +22,7 @@ const closePage = () => {
 };
 
 const startQuestionnaire = () => {
+  if (isCurrentL19SeRing()) return;
   uni.navigateTo({ url: '/homeDetail/periodSteps/periodSteps' });
 };
 </script>

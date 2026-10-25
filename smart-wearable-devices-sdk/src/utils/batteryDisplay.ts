@@ -1,33 +1,22 @@
-const BATTERY_DISPLAY_RANGES = [
-  { min: 85, max: 100, displayMin: 92, displayMax: 100 },
-  { min: 65, max: 84, displayMin: 75, displayMax: 91 },
-  { min: 40, max: 64, displayMin: 45, displayMax: 74 },
-  { min: 20, max: 39, displayMin: 20, displayMax: 44 },
-  { min: 8, max: 19, displayMin: 5, displayMax: 19 },
-  { min: 0, max: 7, displayMin: 0, displayMax: 4 }
-];
-
 export const getRawBatteryPercent = (value: unknown) => {
   if (value == null || value === '') return null;
   const normalized = String(value).replace('%', '').trim();
   if (!normalized) return null;
   const numeric = Number(normalized);
   if (!Number.isFinite(numeric)) return null;
-  return Math.min(Math.max(numeric, 0), 100);
+  // 101/102 are protocol sentinels for charging/charged, not percentages.
+  // Any other out-of-range byte must also not be displayed as a fabricated
+  // 100%, because it can overwrite a genuine RW charge-state packet.
+  if (numeric < 0 || numeric > 100) return null;
+  return numeric;
 };
 
 export const mapBatteryPercentForDisplay = (value: unknown) => {
   const raw = getRawBatteryPercent(value);
   if (raw == null) return null;
-
-  const roundedRaw = Math.round(raw);
-  const range = BATTERY_DISPLAY_RANGES.find((item) => roundedRaw >= item.min && roundedRaw <= item.max);
-  if (!range) return roundedRaw;
-  if (range.min === range.max) return range.displayMax;
-
-  const ratio = (roundedRaw - range.min) / (range.max - range.min);
-  const display = range.displayMin + ratio * (range.displayMax - range.displayMin);
-  return Math.min(Math.max(Math.round(display), range.displayMin), range.displayMax);
+  // The value from the device is already a percentage. Do not recalibrate it
+  // for display; a UI-only remap made the shown value differ from the RW data.
+  return Math.round(raw);
 };
 
 export const formatBatteryPercentForDisplay = (value: unknown, emptyText = '-') => {

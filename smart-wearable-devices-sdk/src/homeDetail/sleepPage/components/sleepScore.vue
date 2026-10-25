@@ -3,8 +3,13 @@
 import { ref, computed } from 'vue';
 import type { sleepOverview, sleepSegment } from '@/types/api/homeDetail';
 import { normalizeSleepScore } from '@/utils/sleepOverview';
+import { buildSleepFactors } from '../sleepFactors';
 
 const props = defineProps({
+  sleepHeartRate: { type: Object, default: () => ({}) },
+  sleepHrv: { type: Object, default: () => ({}) },
+  sleepTemperature: { type: Object, default: () => ({}) },
+  temperatureUnsupported: { type: Boolean, default: false },
   sleepOverviewObj: {
     type: Object as () => sleepOverview,
     default: () => ({})
@@ -15,8 +20,12 @@ const props = defineProps({
   }
 });
 
-// 睡眠评分因素展开状态
-const factorsExpanded = ref(false);
+const popupRef = ref();
+const emit = defineEmits(['update:isPopupActive']);
+const factors = computed(() => buildSleepFactors(props.sleepOverviewObj, props.sleepSegmentObj, props.sleepHeartRate, props.sleepHrv, props.sleepTemperature, props.temperatureUnsupported));
+const openFactors = () => popupRef.value?.open();
+const closeFactors = () => popupRef.value?.close();
+const onFactorsChange = (event: { show: boolean }) => emit('update:isPopupActive', event.show);
 
 const sleepScoreValue = computed(() => normalizeSleepScore(props.sleepOverviewObj?.sleepScore));
 
@@ -44,16 +53,7 @@ const getSleepStageMinutes = (stageName: string): number => {
 
 // 睡眠效率计算：(深睡+浅睡+快速眼动)/ (深睡+浅睡+快速眼动+清醒时间）
 const sleepEfficiency = computed(() => {
-  const deepSleep = getSleepStageMinutes('深睡');
-  const lightSleep = getSleepStageMinutes('浅睡');
-  const remSleep = getSleepStageMinutes('快速眼动');
-  const awakeTime = getSleepStageMinutes('清醒');
-
-  const totalSleep = deepSleep + lightSleep + remSleep;
-  const totalTime = totalSleep + awakeTime;
-
-  if (totalTime === 0) return 0;
-  return Math.round((totalSleep / totalTime) * 100);
+  return factors.value.find(item => item.label === '睡眠效率')?.progress ?? null;
 });
 
 // 睡眠时长（分钟）
@@ -103,10 +103,6 @@ const progressStyle = computed(() => {
   };
 });
 
-// 切换睡眠评分因素展开状态
-const toggleFactors = () => {
-  factorsExpanded.value = !factorsExpanded.value;
-};
 </script>
 
 <template>
@@ -136,26 +132,31 @@ const toggleFactors = () => {
     </view>
 
     <!-- 睡眠评分因素 -->
-    <view class="factor-row" @click="toggleFactors">
+    <view class="factor-row" @tap="openFactors">
       <text class="factor-text">睡眠评分因素</text>
-      <text class="factor-arrow" :class="{ 'factor-arrow-expanded': factorsExpanded }">›</text>
+      <text class="factor-arrow">›</text>
     </view>
 
     <!-- 评分因素详情（展开时显示） -->
-    <view v-if="factorsExpanded" class="factors-detail">
-      <view class="factor-item">
-        <text class="factor-item-label">深睡比例</text>
-        <text class="factor-item-value">{{ deepSleepRatio }}%</text>
+    <uv-popup ref="popupRef" mode="bottom" :round="28" @change="onFactorsChange">
+      <view class="sleep-factors-panel">
+        <view class="factors-header">
+          <text>睡眠评分 ⓘ</text>
+          <view class="factors-close" role="button" aria-label="关闭睡眠评分因素" @tap="closeFactors">×</view>
+        </view>
+        <scroll-view scroll-y class="factors-scroll">
+          <view class="factors-body">
+            <view class="factors-heading">评分因素</view>
+            <view v-for="factor in factors" :key="factor.label" class="sleep-factor">
+              <view class="sleep-factor-row"><text class="sleep-factor-label">{{ factor.label }}</text><text class="sleep-factor-value">{{ factor.value }}</text></view>
+              <view class="factor-track"><view v-if="factor.progress !== null" class="factor-fill" :style="{ width: factor.progress + '%' }" /></view>
+            </view>
+            <view class="factors-note">进度条仅表示已有数据的比例，不代表单项评分；未返回的指标或评估显示暂无数据。</view>
+            <view class="factors-note">注：本产品非医疗器械，如遇不适，请咨询有资质的医疗机构。</view>
+          </view>
+        </scroll-view>
       </view>
-      <view class="factor-item">
-        <text class="factor-item-label">清醒次数</text>
-        <text class="factor-item-value">{{ awakeCountText }}次</text>
-      </view>
-      <!-- <view class="factor-item">
-        <text class="factor-item-label">睡眠规律性</text>
-        <text class="factor-item-value">良好</text>
-      </view> -->
-    </view>
+    </uv-popup>
 
     <!-- 数据网格 -->
     <view class="stats-grid">
@@ -171,7 +172,7 @@ const toggleFactors = () => {
       <view class="stat-box">
         <view class="stat-label">睡眠效率</view>
         <view class="stat-value">
-          <text>{{ sleepEfficiency }}</text>
+          <text>{{ sleepEfficiency === null ? '--' : sleepEfficiency }}</text>
           <text class="stat-unit">%</text>
         </view>
       </view>
@@ -180,6 +181,19 @@ const toggleFactors = () => {
 </template>
 
 <style lang="scss" scoped>
+.sleep-factors-panel { background: #fff; border-radius: 36rpx 36rpx 0 0; overflow: hidden; }
+.factors-header { position: relative; display: flex; align-items: center; justify-content: center; height: 116rpx; font-size: 38rpx; font-weight: 700; color: #15171c; }
+.factors-close { position: absolute; right: 28rpx; width: 64rpx; height: 64rpx; border-radius: 50%; background: #f5f5f5; text-align: center; line-height: 60rpx; font-size: 50rpx; font-weight: 400; }
+.factors-scroll { height: 72vh; }
+.factors-body { padding: 20rpx 36rpx calc(40rpx + env(safe-area-inset-bottom)); }
+.factors-heading { font-size: 36rpx; font-weight: 700; margin: 4rpx 0 48rpx; }
+.sleep-factor { margin-bottom: 48rpx; }
+.sleep-factor-row { display: flex; align-items: baseline; justify-content: space-between; gap: 20rpx; margin-bottom: 22rpx; }
+.sleep-factor-label { font-size: 30rpx; font-weight: 600; color: #17191d; flex-shrink: 0; }
+.sleep-factor-value { font-size: 28rpx; color: #45484f; text-align: right; line-height: 1.5; overflow-wrap: anywhere; }
+.factor-track { height: 7rpx; border-radius: 8rpx; overflow: hidden; background: #efefef; }
+.factor-fill { height: 100%; border-radius: inherit; background: #48bfb4; }
+.factors-note { color: #92959b; font-size: 25rpx; line-height: 1.7; margin-top: 24rpx; }
 .ring-section {
   display: flex;
   flex-direction: column;

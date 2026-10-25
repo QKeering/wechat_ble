@@ -1,5 +1,13 @@
 export type RingWearState = 'unknown' | 'worn' | 'not_worn' | 'charging';
 
+/**
+ * RW 实机确认：LastData (0x70) 无佩戴回包，AppRingWearHand (0x0268) 在
+ * 戴上与摘下后均为同一静态配置值。它们都不能作为佩戴门禁。RW 前台采集
+ * 由本轮实际传感器数据确认成功，其余协议仍使用明确的硬件佩戴回包。
+ */
+export const requiresRingWearPreflight = (protocol?: unknown) =>
+  String(protocol ?? '').trim().toLowerCase() !== 'rw';
+
 const getRecordTimeMs = (record: Record<string, any>) => {
   const raw =
     record.receivedAt ??
@@ -145,13 +153,19 @@ export type RingWearPreflightResult = {
   record?: Record<string, any>;
 };
 
+export type RingWearPreflightOptions = {
+  protocol?: unknown;
+};
+
 /**
- * 实时测量统一前置门禁：必须先由设备明确确认佩戴。
+ * 实时测量前置门禁：RW 没有可验证的佩戴命令，不能用无回包的兼容命令阻断采集。
  * 不支持、超时或未知状态一律不放行，避免退化成测量后的结果门禁。
  */
 export const ensureRingWornBeforeMeasurement = async (
-  queryCurrentWearState: () => Promise<RingWearPreflightResult>
+  queryCurrentWearState: () => Promise<RingWearPreflightResult>,
+  options: RingWearPreflightOptions = {}
 ) => {
+  if (!requiresRingWearPreflight(options.protocol)) return true;
   try {
     const result = await queryCurrentWearState();
     if (result.supported && result.state === 'worn') return true;
