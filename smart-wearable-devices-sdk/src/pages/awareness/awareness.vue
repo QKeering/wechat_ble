@@ -12197,7 +12197,7 @@ onPullDownRefresh(async () => {
 
 <template>
   <page-meta :page-style="fixedPageStyle"></page-meta>
-  <V13Today v-if="isV13" :sleep-minutes="sleepDurationMinutes" :goal-minutes="getSleepGoalMinutes(homeGoalInfo)" :date="getAwarenessSelectedDateString()" :status="bluetoothStatus.syncingText || bluetoothStatus.statusText || (bluetoothStatus.isConnected ? '已连接' : '未连接')" :suspicious="hasSuspiciousRwSleepData" @sleep="openHomeDetail('sleep')" @body="openV13Body" @connect="openV13Mine" />
+  <V13Today id="v13-today" v-if="isV13" :sleep-minutes="sleepDurationMinutes" :goal-minutes="getSleepGoalMinutes(homeGoalInfo)" :date="getAwarenessSelectedDateString()" :status="bluetoothStatus.syncingText || bluetoothStatus.statusText || (bluetoothStatus.isConnected ? '已连接' : '未连接')" :suspicious="hasSuspiciousRwSleepData" :show-cycle="isFemaleCycleSupported" @cycle="openPeriodPage(showStartGirlCard ? '/homeDetail/periodQuestionnaire/periodQuestionnaire' : '/homeDetail/periodDetail/periodDetail')" @sleep="openHomeDetail('sleep')" @body="openV13Body" @connect="openV13Mine" />
   <view v-else style="position: relative">
     <uv-navbar placeholder leftIcon="" title="首页" :bgColor="scrollTop > 0 ? '#f1f3f6' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
     <view style="position: absolute; top: 0; left: 0; width: 100%">

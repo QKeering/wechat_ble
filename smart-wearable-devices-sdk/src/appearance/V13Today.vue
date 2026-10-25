@@ -3,8 +3,8 @@ import { computed, ref } from 'vue';
 import V13Header from './V13Header.vue';
 import { optionalNumber } from './preferences';
 
-const props = defineProps<{ sleepMinutes: number; goalMinutes?: number | null; date: string; status: string; suspicious?: boolean }>();
-const emit = defineEmits<{ (e: 'sleep'): void; (e: 'body'): void; (e: 'connect'): void }>();
+const props = defineProps<{ sleepMinutes: number; goalMinutes?: number | null; date: string; status: string; suspicious?: boolean; showCycle?: boolean }>();
+const emit = defineEmits<{ (e: 'sleep'): void; (e: 'body'): void; (e: 'connect'): void; (e: 'cycle'): void }>();
 const feeling = ref('');
 const hasSleep = computed(() => props.sleepMinutes > 0 && !props.suspicious);
 const dateLabel = computed(() => {
@@ -49,6 +49,7 @@ const title = computed(() => props.suspicious ? '这次记录，还需要确认'
       </view>
       <text v-if="feeling" class="v13-copy v13-today__response">{{ feeling === '还好' ? '按自己的节奏，开始今天。' : '今天可以慢一点，给自己留些余地。' }}</text>
       <view class="v13-today__body" role="button" @tap="emit('body')"><view><text class="v13-today__body-title">从昨晚，到今天</text><text class="v13-copy">查看睡眠、生命体征与活动记录</text></view><uv-icon name="arrow-right" color="#2459B8" size="18" /></view>
+      <view v-if="showCycle" class="v13-row" role="button" @tap="emit('cycle')"><view><text>生理周期</text><text class="v13-row__caption">查看或记录自己的周期</text></view><uv-icon name="arrow-right" color="#2459B8" size="16" /></view>
     </view>
   </view>
 </template>

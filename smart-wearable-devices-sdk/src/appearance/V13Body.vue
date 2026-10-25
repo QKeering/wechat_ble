@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { onHide, onShow } from '@dcloudio/uni-app';
 import V13Header from './V13Header.vue';
+import V13SleepReview from './V13SleepReview.vue';
 import { localDate, useBodyRecords } from './useBodyRecords';
 import { durationText, optionalNumber } from './preferences';
 import { isSuspiciousRwSleepRecord } from '@/utils/sleepDataQuality';
@@ -9,7 +11,19 @@ import { resolveRingProtocol } from '@/sdk/ring-ble';
 
 const emit = defineEmits<{ (event: 'report'): void; (event: 'measure'): void }>();
 const { date, sleep, vital, activity, goal, loading, error, load } = useBodyRecords();
-defineExpose({ refresh: load });
+const mode = ref<'records' | 'trends'>('records');
+const trendsVisited = ref(false);
+const review = ref<any>(null);
+const showTrends = () => { trendsVisited.value = true; mode.value = 'trends'; };
+const consumeReviewRequest = () => {
+  const requested = String(uni.getStorageSync('qkeer:v13-review-date') || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(requested)) return;
+  uni.removeStorageSync('qkeer:v13-review-date');
+  date.value = requested;
+  showTrends();
+};
+onMounted(consumeReviewRequest);
+onShow(consumeReviewRequest);
 const ring = useRingStore();
 onMounted(load);
 const pickerOpen = ref(false);
@@ -28,9 +42,13 @@ const measurements = computed(() => [
   { label: '皮肤温度', value: positive(vital.value.temperatureAvg), unit: '°C' }
 ]);
 function positive(value: unknown) { const n = optionalNumber(value); return n && n > 0 ? n : null; }
-const detail = (path: string) => uni.navigateTo({ url: `${path}?selectedDate=${date.value}&selectedDayIndex=2` });
-const changeDate = (event: any) => { date.value = event.fulldate; pickerOpen.value = false; load(); };
-const openCalendar = () => { pickerOpen.value = true; calendar.value?.open(); };
+const detail = (path: string, selectedDate = date.value) => uni.navigateTo({ url: `${path}?selectedDate=${selectedDate}&selectedDayIndex=3` });
+const closeCalendar = () => { pickerOpen.value = false; uni.showTabBar({ animation: false, fail: () => {} }); };
+const changeDate = (event: any) => { date.value = event.fulldate; closeCalendar(); load(); };
+const openCalendar = () => { pickerOpen.value = true; uni.hideTabBar({ animation: false, fail: () => {} }); calendar.value?.open(); };
+onHide(() => { if (pickerOpen.value) { calendar.value?.close(); closeCalendar(); } });
+onUnmounted(() => { if (pickerOpen.value) closeCalendar(); });
+defineExpose({ refresh: () => mode.value === 'trends' ? review.value?.refresh() : load(), openCalendar, closeCalendar });
 </script>
 
 <template>
@@ -38,6 +56,9 @@ const openCalendar = () => { pickerOpen.value = true; calendar.value?.open(); };
     <V13Header title="身体" />
     <view class="v13-content">
       <view class="v13-body__date" role="button" @tap="openCalendar"><text>{{ dayLabel }} · 身体记录</text><uv-icon name="calendar" size="18" color="#586A7D" /></view>
+      <view class="v13-body__tabs"><button :class="{ selected: mode === 'records' }" @tap="mode = 'records'">记录</button><button :class="{ selected: mode === 'trends' }" @tap="showTrends">趋势</button></view>
+      <V13SleepReview v-if="trendsVisited" v-show="mode === 'trends'" id="v13-review" ref="review" :date="date" @select="day => detail('/homeDetail/sleepPage/sleepPage', day)" />
+      <view v-show="mode === 'records'">
       <text class="v13-heading">从昨晚，到今天</text>
       <text v-if="error" class="v13-body__error" role="button" @tap="load">{{ error }}</text>
       <view v-if="loading" class="v13-body__loading" aria-label="正在加载记录"><view /><view /></view>
@@ -62,13 +83,18 @@ const openCalendar = () => { pickerOpen.value = true; calendar.value?.open(); };
         <view class="v13-row" role="button" @tap="emit('measure')"><view><text>全面测量</text><text class="v13-row__caption">沿用戒指当前支持的测量项目</text></view><uv-icon name="arrow-right" color="#102640" size="15" /></view>
       </template>
       <text class="v13-copy v13-body__note">缺失的指标保留为空。记录帮助了解自身状态，不用于医疗诊断。</text>
+      </view>
     </view>
-    <uni-calendar ref="calendar" :insert="false" :end-date="localDate()" @confirm="changeDate" @close="pickerOpen = false" />
+    <uni-calendar ref="calendar" :insert="false" :end-date="localDate()" @confirm="changeDate" @close="closeCalendar" />
   </view>
 </template>
 
 <style scoped>
 .v13-body__date { display: flex; justify-content: space-between; align-items: center; min-height: 44px; font-size: 25rpx; color: #586a7d; margin-bottom: 32rpx; }
+.v13-body__tabs { display: flex; gap: 30rpx; margin-bottom: 30rpx; }
+.v13-body__tabs button { min-height: 44px; margin: 0; padding: 0; background: transparent; font-size: 30rpx; color: #586a7d; border-radius: 0; }
+.v13-body__tabs button::after { border: 0; }
+.v13-body__tabs .selected { color: #2459b8; border-bottom: 3rpx solid #2459b8; }
 .v13-body__sleep { padding: 34rpx; background: #eaf0f5; border-radius: 26rpx; margin-top: 60rpx; }
 .v13-body__section-line { display: flex; justify-content: space-between; font-size: 30rpx; }
 .v13-body__sleep-value { display: block; font-size: 80rpx; line-height: 1.25; margin-top: 48rpx; font-family: Georgia, 'Times New Roman', serif; }

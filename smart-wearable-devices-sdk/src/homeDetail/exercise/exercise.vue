@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // @ts-nocheck
 import { useAppearance } from '@/appearance/useAppearance';
+import V13Header from '@/appearance/V13Header.vue';
+import V13Activity from '@/appearance/V13Activity.vue';
 const { isV13 } = useAppearance();
-import { onUnmounted, ref } from 'vue';
+import { computed, onUnmounted, ref } from 'vue';
 import { onLoad, onPageScroll, onShow, onPullDownRefresh } from '@dcloudio/uni-app';
 import { pressureOption, calorieOption, categoryOption, actIntensityOption, activePieOption, todayOption, lastDayOption } from '@/homeDetail/exercise/echartOptions';
 import ActivityScoreCard from '@/homeDetail/exercise/components/ActivityScoreCard.vue';
@@ -71,6 +73,8 @@ const motionIntensityObj = ref<motionIntensity>();
 const motionSummaryObj = ref<motionSummary>();
 const sleepDurationMinutes = ref(0);
 const goalInfo = ref<Record<string, any>>({});
+const v13MoreActivity = ref(false);
+const v13ActivityDate = computed(() => selectedDayIndex.value === 3 ? `${selectedDateInfo.value.year}-${selectedDateInfo.value.monthDay}` : formatLocalDate(dateList.value[selectedDayIndex.value]?.date || new Date()));
 let useSavedGoalSnapshotOnNextShow = false;
 
 const unwrapGoalInfo = (source: any) => {
@@ -261,10 +265,11 @@ defineExpose({
 <template>
   <page-meta :page-style="fixedPageStyle"></page-meta>
 
-  <view :class="{ 'v13-detail': isV13 }" class="relative p-30" style="box-sizing: border-box">
-    <uv-navbar @leftClick="leftClick" placeholder leftIcon="arrow-left" title="活动" :bgColor="scrollTop > 0 ? '#ffffff' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
+  <view :class="{ 'v13-detail': isV13, 'v13-activity-page': isV13 }" class="relative p-30" style="box-sizing: border-box">
+    <V13Header v-if="isV13" title="活动" back />
+    <uv-navbar v-else @leftClick="leftClick" placeholder leftIcon="arrow-left" title="活动" :bgColor="scrollTop > 0 ? '#ffffff' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
     <view class="bgcWrapper"></view>
-    <view class="pt-30 pr-30 pl-30 relative mb-30" style="z-index: 1; box-sizing: border-box">
+    <view v-if="!isV13" class="pt-30 pr-30 pl-30 relative mb-30" style="z-index: 1; box-sizing: border-box">
       <view class="calendar-week flex">
         <view
           class="calendar-day flex fd-c jc-center ai-center mr-20"
@@ -315,6 +320,8 @@ defineExpose({
       :adjacent-month-selectable="true"
       @confirm="confirm"
     />
+    <V13Activity id="v13-activity" v-if="isV13" :date="v13ActivityDate" :overview="motionOverviewObj" :summary="motionSummaryObj" :goal="goalInfo" :expanded="v13MoreActivity" @calendar="openTimePicker" @expand="v13MoreActivity = !v13MoreActivity" />
+    <template v-if="!isV13 || v13MoreActivity">
     <view v-for="cardId in listData" :key="cardId">
       <ActivityScoreCard v-if="cardId === 'valueFirst'" :motionOverviewObj="motionOverviewObj" :motionSummaryObj="motionSummaryObj" :goalInfo="goalInfo" />
       <CalorieCard v-else-if="cardId === 'valueSecound'" :motionCalorieObj="motionCalorieObj" :sleepDurationMinutes="sleepDurationMinutes" :goalInfo="goalInfo" >
@@ -335,9 +342,11 @@ defineExpose({
       </view>
     </view>
     <uv-safe-bottom></uv-safe-bottom>
+    </template>
   </view>
 </template>
 <style lang="scss" scoped>
+.v13-activity-page { padding: 0 !important; }
 .bgcWrapper {
   position: absolute;
   top: 0;

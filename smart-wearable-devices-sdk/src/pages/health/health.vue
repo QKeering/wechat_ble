@@ -1,12 +1,26 @@
 <script setup lang="ts">
 import V13Body from '@/appearance/V13Body.vue';
+import V13HabitReport from '@/appearance/V13HabitReport.vue';
 import { useAppearancePage } from '@/appearance/useAppearance';
 const { isV13 } = useAppearancePage();
 const showHabitReport = ref(false);
+let v13ReportOriginScroll = 0;
+const openV13HabitReport = () => {
+  v13ReportOriginScroll = scrollTop.value;
+  showHabitReport.value = true;
+  uni.hideTabBar({ animation: false, fail: () => {} });
+  nextTick(() => uni.pageScrollTo({ scrollTop: 0, duration: 0 }));
+};
+const closeV13HabitReport = () => {
+  showHabitReport.value = false;
+  uni.showTabBar({ animation: false, fail: () => {} });
+  nextTick(() => uni.pageScrollTo({ scrollTop: v13ReportOriginScroll, duration: 0 }));
+};
 const v13Body = ref<any>(null);
-onShow(() => { showHabitReport.value = false; });
-import { ref, onMounted, computed } from 'vue';
-import { onLoad, onPageScroll, onShow, onPullDownRefresh } from '@dcloudio/uni-app';
+onShow(() => { if (isV13.value && showHabitReport.value) uni.hideTabBar({ animation: false, fail: () => {} }); });
+onHide(() => { if (showHabitReport.value) uni.showTabBar({ animation: false, fail: () => {} }); });
+import { ref, onMounted, computed, nextTick } from 'vue';
+import { onLoad, onPageScroll, onShow, onHide, onPullDownRefresh } from '@dcloudio/uni-app';
 import { getHealthSummary } from '@/common/api/heatlthSummary';
 import type { HabitAnalysisData } from '@/types/api/healthSummary';
 import { habitOption } from '@/pages/health/echartOptions';
@@ -320,14 +334,16 @@ onPullDownRefresh(async () => {
 </script>
 
 <template>
-  <V13Body v-if="isV13 && !showHabitReport" ref="v13Body" @report="showHabitReport = true" @measure="jumpMeasureDetail" />
+  <template v-if="isV13">
+    <V13Body v-show="!showHabitReport" id="v13-body" ref="v13Body" @report="openV13HabitReport" @measure="jumpMeasureDetail" />
+    <V13HabitReport v-if="showHabitReport" id="v13-habit-report" :summary="healthSummary" :sleep-indicators="sleepIndicators" :activity-indicators="activityIndicators" @back="closeV13HabitReport" @select="jumpDetail" />
+  </template>
   <view v-else style="position: relative">
     <uv-navbar placeholder leftIcon="" title="健康" :bgColor="scrollTop > 0 ? '#f1f3f6' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
     <view style="position: absolute; top: 0; left: 0; width: 100%">
       <uv-image src="/static/images/bg01.png" width="100%" mode="widthFix"></uv-image>
     </view>
     <view class="pt-30 pr-30 pb-100 pl-30 relative" style="z-index: 1; box-sizing: border-box">
-      <button v-if="isV13" class="v13-return-records" @tap="showHabitReport = false">返回身体记录</button>
       <view class="flex fd-c ai-center">
         <view class="report-period flex fd-c ai-center jc-center">
           <view class="period-date">{{ healthSummary?.dateRange || '00月00号-00月00号' }}</view>
@@ -451,7 +467,6 @@ onPullDownRefresh(async () => {
 </template>
 
 <style>
-.v13-return-records { background: #e6eef8; color: #2459b8; border-radius: 24rpx; font-size: 28rpx; }
 .report-period {
   border: 2rpx solid #ffffff;
   background: #3475ff05;

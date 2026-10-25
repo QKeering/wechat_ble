@@ -4314,7 +4314,7 @@ const handleMineRwL19Acceptance = async () => {
 };</script>
 
 <template>
-  <V13Mine v-if="isV13" :nickname="userStore.userInfo.nickName" :connected-text="mineBluetoothStatus.text" :battery="String(displayBatteryValue || '')" :logged-in="Boolean(userStore.token)" :version="miniProgramVersionText" @navigate="navigateMinePage" @reconnect="connectAgain" />
+  <V13Mine id="v13-mine" v-if="isV13" :nickname="userStore.userInfo.nickName" :connected-text="mineBluetoothStatus.text" :battery="String(displayBatteryValue || '')" :logged-in="Boolean(userStore.token)" :version="miniProgramVersionText" @navigate="navigateMinePage" @reconnect="connectAgain" />
   <view v-else style="position: relative">
     <uv-navbar placeholder leftIcon="" :title="'\u6211\u7684'" :bgColor="scrollTop > 0 ? '#f1f3f6' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
     <view style="position: absolute; top: 0; left: 0; width: 100%">

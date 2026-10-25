@@ -29,13 +29,13 @@ const save = () => {
       <text class="v13-heading">选一个喜欢的日常</text>
       <text class="v13-copy">两套外观，同一份健康记录。随时可以切换回来。</text>
       <view class="appearance-options">
-        <view class="appearance-option" :class="{ 'appearance-option--selected': selected === 'classic' }" role="radio" :aria-checked="selected === 'classic'" aria-label="经典外观" @tap="selected = 'classic'">
-          <view class="appearance-preview appearance-preview--classic"><text class="appearance-preview__title">感知</text><view class="appearance-preview__card"><text>睡眠</text><text class="appearance-preview__placeholder">你的睡眠记录</text></view><view class="appearance-preview__card"><text>活动与生命体征</text></view></view>
+        <view id="appearance-classic" class="appearance-option" :class="{ 'appearance-option--selected': selected === 'classic' }" role="radio" :aria-checked="selected === 'classic'" aria-label="经典外观" @tap="selected = 'classic'">
+          <view class="appearance-preview appearance-preview--classic"><image class="appearance-preview__background" src="/static/images/bg01.png" mode="aspectFill" /><text class="appearance-preview__title">感知</text><view class="appearance-preview__card"><text>睡眠</text><text class="appearance-preview__placeholder">你的睡眠记录</text></view><view class="appearance-preview__card"><text>活动与生命体征</text></view></view>
           <view class="appearance-option__label"><text>经典外观</text><uv-icon :name="selected === 'classic' ? 'checkmark-circle-fill' : 'checkmark-circle'" :color="selected === 'classic' ? '#2459B8' : '#586A7D'" size="22" /></view>
           <text class="appearance-option__caption">熟悉的卡片与布局</text><text v-if="template === 'classic'" class="appearance-option__current">当前使用</text>
         </view>
-        <view class="appearance-option" :class="{ 'appearance-option--selected': selected === 'v13' }" role="radio" :aria-checked="selected === 'v13'" aria-label="轻刻 V13 外观" @tap="selected = 'v13'">
-          <view class="appearance-preview appearance-preview--v13"><view class="appearance-preview__lake"><text class="appearance-preview__title">轻刻</text><text class="appearance-preview__lake-copy">从昨晚，到今天</text></view><text class="appearance-preview__question">今天感觉怎么样？</text><text class="appearance-preview__small">给身体，多一点关注</text></view>
+        <view id="appearance-v13" class="appearance-option" :class="{ 'appearance-option--selected': selected === 'v13' }" role="radio" :aria-checked="selected === 'v13'" aria-label="轻刻 V13 外观" @tap="selected = 'v13'">
+          <view class="appearance-preview appearance-preview--v13"><view class="appearance-preview__lake"><image class="appearance-preview__background" src="/static/appearance-v13/morning-lake.jpg" mode="aspectFill" /><text class="appearance-preview__title">轻刻</text><text class="appearance-preview__lake-copy">从昨晚，到今天</text></view><text class="appearance-preview__question">今天感觉怎么样？</text><text class="appearance-preview__small">给身体，多一点关注</text></view>
           <view class="appearance-option__label"><text>轻刻 V13</text><uv-icon :name="selected === 'v13' ? 'checkmark-circle-fill' : 'checkmark-circle'" :color="selected === 'v13' ? '#2459B8' : '#586A7D'" size="22" /></view>
           <text class="appearance-option__caption">晨间湖面 · 留白与轻阅读</text><text v-if="template === 'v13'" class="appearance-option__current">当前使用</text>
         </view>
@@ -51,13 +51,14 @@ const save = () => {
 .appearance-option { position: relative; padding: 12rpx 12rpx 24rpx; border: 3rpx solid #dce3ea; border-radius: 28rpx; background: #fff; }
 .appearance-option--selected { border-color: #2459b8; }
 .appearance-preview { height: 410rpx; overflow: hidden; border-radius: 16rpx; pointer-events: none; }
-.appearance-preview--classic { padding: 24rpx 14rpx; box-sizing: border-box; background: #f1f3f6 url('/static/images/bg01.png') top/100% auto no-repeat; }
-.appearance-preview__title { display: block; font-size: 27rpx; font-weight: 600; }
-.appearance-preview__card { background: #fff; border-radius: 24rpx; padding: 22rpx 14rpx; margin-top: 24rpx; font-size: 22rpx; }
+.appearance-preview--classic { position: relative; padding: 24rpx 14rpx; box-sizing: border-box; background: #f1f3f6; }
+.appearance-preview__background { position: absolute; width: 100%; height: 100%; top: 0; left: 0; }
+.appearance-preview__title { position: relative; display: block; font-size: 27rpx; font-weight: 600; }
+.appearance-preview__card { position: relative; background: #fff; border-radius: 24rpx; padding: 22rpx 14rpx; margin-top: 24rpx; font-size: 22rpx; }
 .appearance-preview__placeholder { display: block; font-size: 21rpx; margin-top: 30rpx; color: #586a7d; }
 .appearance-preview--v13 { background: #fbf9f5; }
-.appearance-preview__lake { min-height: 260rpx; padding: 24rpx 20rpx; box-sizing: border-box; border-radius: 0 0 12rpx 35rpx; background: #2459b8 url('/static/appearance-v13/morning-lake.jpg') center/cover; color: #fff; }
-.appearance-preview__lake-copy { display: block; margin-top: 70rpx; font-size: 24rpx; font-family: 'Songti SC', serif; }
+.appearance-preview__lake { position: relative; overflow: hidden; min-height: 260rpx; padding: 24rpx 20rpx; box-sizing: border-box; border-radius: 0 0 12rpx 35rpx; background: #2459b8; color: #fff; }
+.appearance-preview__lake-copy { position: relative; display: block; margin-top: 70rpx; font-size: 24rpx; font-family: 'Songti SC', serif; }
 .appearance-preview__question { display: block; padding: 24rpx 16rpx 0; font-size: 23rpx; font-weight: 600; }
 .appearance-preview__small { display: block; padding: 14rpx 16rpx; font-size: 20rpx; color: #586a7d; }
 .appearance-option__label { display: flex; align-items: center; justify-content: space-between; gap: 8rpx; margin: 24rpx 4rpx 12rpx; font-size: 28rpx; font-weight: 600; }

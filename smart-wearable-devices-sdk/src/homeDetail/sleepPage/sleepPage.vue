@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // @ts-nocheck
 import { useAppearance } from '@/appearance/useAppearance';
+import V13Header from '@/appearance/V13Header.vue';
+import V13SleepRecord from '@/appearance/V13SleepRecord.vue';
 const { isV13 } = useAppearance();
 import { computed, ref } from 'vue';
 import { onLoad, onPageScroll, onShow, onPullDownRefresh, onUnload } from '@dcloudio/uni-app';
@@ -44,6 +46,11 @@ import { hasQKeerL19SeDevice } from '@/utils/deviceCapabilities';
 
 const { isPopupActive, fixedPageStyle } = usePopupFixer();
 const isSleepFactorsOpen = ref(false);
+const v13MoreMetrics = ref(false);
+const openV13Review = () => {
+  uni.setStorageSync('qkeer:v13-review-date', formatLocalDate(selectedSleepPageDate.value));
+  uni.switchTab({ url: '/pages/health/health' });
+};
 const onSleepFactorsChange = (open: boolean) => {
   isSleepFactorsOpen.value = open;
   isPopupActive.value = open;
@@ -1238,8 +1245,8 @@ onLoad((options) => {
   // 统一转换为数字并设置默认值，普通入口无参数时默认加载今天。
   const rawDayIndex = options?.selectedDayIndex;
   const parsedDayIndex = rawDayIndex !== undefined && rawDayIndex !== '' ? Number(rawDayIndex) : 2;
-  const dayIndex = Number.isFinite(parsedDayIndex) ? parsedDayIndex : 2;
-  selectedDayIndex.value = dateList.value[dayIndex] ? dayIndex : 2;
+  const dayIndex = rawDayIndex === undefined && options?.selectedDate ? 3 : Number.isFinite(parsedDayIndex) ? parsedDayIndex : 2;
+  selectedDayIndex.value = dayIndex === 3 || dateList.value[dayIndex] ? dayIndex : 2;
 
   if (selectedDayIndex.value !== 3) {
     hasSelectedDate.value = false;
@@ -1299,10 +1306,12 @@ defineExpose({
 <template>
   <page-meta :page-style="fixedPageStyle"></page-meta>
 
-  <view :class="{ 'v13-detail': isV13 }" class="relative p-30" style="box-sizing: border-box">
-    <uv-navbar @leftClick="leftClick" placeholder leftIcon="arrow-left" title="睡眠" :bgColor="scrollTop > 0 ? '#ffffff' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
+  <view :class="{ 'v13-detail': isV13, 'v13-sleep-page': isV13 }" class="relative p-30" style="box-sizing: border-box">
+    <V13Header v-if="isV13" title="睡眠" back />
+    <uv-navbar v-else @leftClick="leftClick" placeholder leftIcon="arrow-left" title="睡眠" :bgColor="scrollTop > 0 ? '#ffffff' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
+    <button v-if="isV13 && (isSleepCoreLoading || hasSuspiciousRwSleepData)" class="v13-sleep-page__date" @tap="openTimePicker">{{ formatLocalDate(selectedSleepPageDate) }} · 更换日期</button>
     <view class="bgcWrapper"></view>
-    <view class="pt-30 pr-30 pl-30 relative mb-30" style="z-index: 1; box-sizing: border-box">
+    <view v-if="!isV13" class="pt-30 pr-30 pl-30 relative mb-30" style="z-index: 1; box-sizing: border-box">
       <view class="calendar-week flex">
         <view
           class="calendar-day flex fd-c jc-center ai-center mr-20"
@@ -1359,10 +1368,12 @@ defineExpose({
     </view>
 
     <view v-else>
+      <V13SleepRecord id="v13-sleep-record" v-if="isV13 && !hasSuspiciousRwSleepData" :date="formatLocalDate(selectedSleepPageDate)" :detail="displaySleepDetailObj" :overview="scoreSleepOverview" :segment="displaySleepSegmentObj" :heart-rate="rawSleepHeartRate" :hrv="rawSleepHrv" :temperature="rawSleepTemperature" :temperature-unsupported="isCurrentTemperatureUnsupported()" :expanded="v13MoreMetrics" @calendar="openTimePicker" @expand="v13MoreMetrics = !v13MoreMetrics" @review="openV13Review" />
       <view v-if="hasSuspiciousRwSleepData" class="sleep-data-quality-notice">
         <text class="sleep-data-quality-notice__title">本次睡眠数据待确认</text>
         <text class="sleep-data-quality-notice__body">检测到戒指在醒来后仍持续记录睡眠。本次睡眠时长、区间和评分暂不展示，也不作为健康结论。</text>
       </view>
+      <template v-if="!isV13 || v13MoreMetrics || hasSuspiciousRwSleepData">
       <view v-for="cardId in visibleListData" :key="cardId">
         <template v-if="(!isSleepFactorsOpen || cardId === 'sleepScore') && (!hasSuspiciousRwSleepData || !isSleepQualityCard(cardId))">
         <sleepTime v-if="cardId === 'subjectiveSleepScore'" :sleepDetailObj="displaySleepDetailObj" :sleepSegmentObj="displaySleepTimelineSegmentObj">
@@ -1394,11 +1405,14 @@ defineExpose({
           <text class="ml-10 fs-36">编辑卡片</text>
         </view>
       </view>
+      </template>
     </view>
     <uv-safe-bottom></uv-safe-bottom>
   </view>
 </template>
 <style lang="scss" scoped>
+.v13-sleep-page { padding: 0 !important; }
+.v13-sleep-page__date { min-height: 44px; margin: 20rpx 46rpx; border-radius: 24rpx; color: #2459b8; background: #e6eef8; font-size: 27rpx; }
 .sleep-page-loading {
   min-height: 360rpx;
   display: flex;

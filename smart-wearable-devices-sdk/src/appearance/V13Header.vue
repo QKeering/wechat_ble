@@ -1,6 +1,6 @@
 <script setup lang="ts">
-defineProps<{ title: string; inverse?: boolean; back?: boolean }>();
-const goBack = () => uni.navigateBack();
+const props = defineProps<{ title: string; inverse?: boolean; back?: boolean; backAction?: () => void }>();
+const goBack = () => props.backAction ? props.backAction() : uni.navigateBack();
 let statusHeight = 24;
 let capsuleInset = 105;
 try {
