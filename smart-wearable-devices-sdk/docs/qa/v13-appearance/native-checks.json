@@ -11,5 +11,6 @@
     "native-classic-rollback",
     "native-v13-final-selection",
     "native-v13-relaunch"
-  ]
+  ],
+  "visualReview": "2026-10-25: unobstructed calendar has no native tab overlap; returning restores three tabs and retains historical date and trends. Screenshots containing live health values remain local and uncommitted."
 }
