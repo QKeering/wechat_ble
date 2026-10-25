@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useAppearancePage } from '@/appearance/useAppearance';
+const { isV13 } = useAppearancePage();
 import { computed, ref } from 'vue';
 import { onLoad, onUnload } from '@dcloudio/uni-app';
 import { getBoundRingDevice } from '@/api/ringDevice';
@@ -266,7 +268,7 @@ onUnload(() => {
 </script>
 
 <template>
-  <view class="feedback-page" :style="feedbackPageStyle">
+  <view class="feedback-page" :style="feedbackPageStyle" :class="{ 'v13-page v13-subpage v13-mine-detail': isV13 }">
     <view v-if="submitted" class="success-card">
       <view class="success-icon">✓</view>
       <view class="success-title">反馈已提交</view>

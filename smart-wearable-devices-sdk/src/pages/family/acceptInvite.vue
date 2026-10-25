@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useAppearancePage } from '@/appearance/useAppearance';
+import V13Header from '@/appearance/V13Header.vue';
+const { isV13 } = useAppearancePage();
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { acceptFamilyInvite, getFamilyInvitePreview, type FamilyInvitePreview } from '@/common/api/family'
@@ -52,8 +55,9 @@ onLoad((options) => {
 </script>
 
 <template>
-  <view class="page">
-    <view class="nav"><text class="back" @tap="goBack">‹</text><text class="title">确认邀请</text><view class="space" /></view>
+  <view class="page" :class="{ 'v13-page v13-subpage v13-family': isV13 }">
+    <V13Header v-if="isV13" title="确认邀请" back :back-action="goBack" />
+    <view v-else class="nav"><text class="back" @tap="goBack">‹</text><text class="title">确认邀请</text><view class="space" /></view>
     <view class="card">
       <text class="label">邀请码</text>
       <view class="code-row">

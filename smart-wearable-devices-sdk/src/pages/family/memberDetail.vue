@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useAppearancePage } from '@/appearance/useAppearance';
+import V13Header from '@/appearance/V13Header.vue';
+const { isV13 } = useAppearancePage();
 import { computed, ref } from 'vue';
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app';
 import {
@@ -132,8 +135,9 @@ onPullDownRefresh(async () => {
 </script>
 
 <template>
-  <view class="page">
-    <uv-navbar placeholder title="家人详情" bgColor="#f1f3f6"></uv-navbar>
+  <view class="page" :class="{ 'v13-page v13-subpage v13-family': isV13 }">
+    <V13Header v-if="isV13" title="家人详情" back />
+    <uv-navbar v-else placeholder title="家人详情" bgColor="#f1f3f6"></uv-navbar>
 
     <view v-if="loading && !dashboard" class="loading">正在加载健康状态...</view>
 

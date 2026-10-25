@@ -1,5 +1,5 @@
 <template>
-  <view class="page">
+  <view class="page" :class="{ 'v13-page v13-subpage v13-mine-detail': isV13 }">
     <view class="hero"><text class="eyebrow">生物年龄研究估计</text><text class="title">开始检测</text><text class="desc">请稳定佩戴戒指，手臂自然放松，检测过程中尽量保持静止。</text></view>
     <view class="card">
       <view class="pulse" :class="{ active: state === 'collecting' }">♥</view>
@@ -20,6 +20,8 @@
 </template>
 
 <script setup lang="ts">
+import { useAppearancePage } from '@/appearance/useAppearance';
+const { isV13 } = useAppearancePage();
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { useRingBLE } from '@/composables/useRingBLE';
 import { useRingBleStoreSdk } from '@/composables/useRingBleStoreSdk';

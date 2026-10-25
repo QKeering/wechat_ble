@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useAppearancePage } from '@/appearance/useAppearance';
+import V13Header from '@/appearance/V13Header.vue';
+const { isV13 } = useAppearancePage();
 import { ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { getFamilyMemberDetail, updateFamilyPermissions, updateFamilyRelation, type FamilyMember } from '@/common/api/family';
@@ -76,8 +79,9 @@ onLoad((query: any) => {
 </script>
 
 <template>
-  <view class="page">
-    <uv-navbar placeholder title="共享权限" bgColor="#f1f3f6"></uv-navbar>
+  <view class="page" :class="{ 'v13-page v13-subpage v13-family': isV13 }">
+    <V13Header v-if="isV13" title="共享权限" back />
+    <uv-navbar v-else placeholder title="共享权限" bgColor="#f1f3f6"></uv-navbar>
 
     <view class="header">
       <view class="title">{{ member?.name || '家人' }}的数据共享</view>
@@ -91,12 +95,12 @@ onLoad((query: any) => {
           <view class="item-title">{{ item.title }}</view>
           <view class="item-desc">{{ item.desc }}</view>
         </view>
-        <switch :checked="permissions[item.key]" color="#2E70FC" @click.stop @change.stop="setPermission(item.key, $event)" />
+        <switch :checked="permissions[item.key]" :color="isV13 ? '#2459B8' : '#2E70FC'" @click.stop @change.stop="setPermission(item.key, $event)" />
       </view>
     </view>
 
     <view class="bottom-action">
-      <uv-button :loading="saving" text="保存权限" color="#2E70FC" :customStyle="{ height: '96rpx' }" :customTextStyle="{ fontSize: '34rpx' }" @click="save" />
+      <uv-button :loading="saving" text="保存权限" :color="isV13 ? '#2459B8' : '#2E70FC'" :customStyle="{ height: '96rpx' }" :customTextStyle="{ fontSize: '34rpx' }" @click="save" />
     </view>
   </view>
 </template>

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useAppearancePage } from '@/appearance/useAppearance';
+import V13Header from '@/appearance/V13Header.vue';
+const { isV13 } = useAppearancePage();
 import { computed, ref } from 'vue';
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import { acceptFamilyInvite, getFamilyInvites, rejectFamilyInvite, type FamilyInvite } from '@/common/api/family';
@@ -55,8 +58,9 @@ onPullDownRefresh(async () => {
 </script>
 
 <template>
-  <view class="page">
-    <uv-navbar placeholder title="亲友邀请" bgColor="transparent" />
+  <view class="page" :class="{ 'v13-page v13-subpage v13-family': isV13 }">
+    <V13Header v-if="isV13" title="亲友邀请" back />
+    <uv-navbar v-else placeholder title="亲友邀请" bgColor="transparent" />
     <view v-if="loading" class="state-card">正在加载邀请...</view>
     <view v-else-if="pendingInvites.length === 0" class="state-card">
       <view class="empty-icon">✓</view>

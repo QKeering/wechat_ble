@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useAppearancePage } from '@/appearance/useAppearance';
+import V13Header from '@/appearance/V13Header.vue';
+const { isV13 } = useAppearancePage();
 import { computed, ref } from 'vue';
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import { getHealthSummary } from '@/common/api/heatlthSummary';
@@ -167,8 +170,9 @@ onPullDownRefresh(async () => {
 </script>
 
 <template>
-  <view class="page">
-    <uv-navbar placeholder title="长辈模式" bgColor="#f1f3f6"></uv-navbar>
+  <view class="page" :class="{ 'v13-page v13-subpage v13-family': isV13 }">
+    <V13Header v-if="isV13" title="长辈模式" back />
+    <uv-navbar v-else placeholder title="长辈模式" bgColor="#f1f3f6"></uv-navbar>
 
     <view class="status" :class="statusClass">
       <view class="hello">您好</view>

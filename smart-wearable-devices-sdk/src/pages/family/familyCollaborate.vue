@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useAppearancePage } from '@/appearance/useAppearance';
+import V13Header from '@/appearance/V13Header.vue';
+const { isV13 } = useAppearancePage();
 import { computed, ref } from 'vue';
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import {
@@ -133,8 +136,9 @@ onPullDownRefresh(async () => {
 </script>
 
 <template>
-  <view class="collab-page">
-    <uv-navbar placeholder leftIcon="" title="协同照护" bgColor="#f1f3f6"></uv-navbar>
+  <view class="collab-page" :class="{ 'v13-page v13-subpage v13-family': isV13 }">
+    <V13Header v-if="isV13" title="协同照护" back />
+    <uv-navbar v-else placeholder leftIcon="" title="协同照护" bgColor="#f1f3f6"></uv-navbar>
 
     <view class="intro-card">
       <view class="intro-title">家庭协同照护</view>
@@ -171,7 +175,7 @@ onPullDownRefresh(async () => {
       <input v-model="contactPhone" class="input" placeholder="联系电话，可选" placeholder-class="placeholder" />
       <input v-model="deviceMac" class="input" placeholder="设备 MAC，可选" placeholder-class="placeholder" />
       <textarea v-model="description" class="textarea" placeholder="请描述需要协助的问题，例如：设备已给父亲佩戴但绑定不上" placeholder-class="placeholder" />
-      <uv-button text="提交协助请求" :loading="submitting" color="#2E70FC" :customStyle="{ height: '88rpx', marginTop: '22rpx' }" :customTextStyle="{ fontSize: '32rpx' }" @click="submitAssist" />
+      <uv-button text="提交协助请求" :loading="submitting" :color="isV13 ? '#2459B8' : '#2E70FC'" :customStyle="{ height: '88rpx', marginTop: '22rpx' }" :customTextStyle="{ fontSize: '32rpx' }" @click="submitAssist" />
     </view>
 
     <view class="section">

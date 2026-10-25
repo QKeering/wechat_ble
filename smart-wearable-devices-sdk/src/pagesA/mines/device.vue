@@ -1,5 +1,7 @@
 <!-- 设备信息 -->
 <script setup lang="ts">
+import { useAppearancePage } from '@/appearance/useAppearance';
+const { isV13 } = useAppearancePage();
 import { computed, ref, watch } from 'vue';
 import { onShow, onUnload } from '@dcloudio/uni-app';
 import { getBindInfo, unbind } from '@/common/api/device';
@@ -988,7 +990,7 @@ onUnload(() => {
 </script>
 
 <template>
-  <view class="p-30">
+  <view class="p-30" :class="{ 'v13-page v13-subpage v13-mine-detail': isV13 }">
     <view class="mb-50">
       <view class="mb-50 fs-36 pl-40 pr-40">设置设备</view>
       <view>
@@ -1052,7 +1054,7 @@ onUnload(() => {
             :loading="isBusy"
             :disabled="isBusy"
             shape="circle"
-            color="#2E70FC"
+            :color="isV13 ? '#2459B8' : '#2E70FC'"
             :customTextStyle="{ 'font-size': '32rpx' }"
             :customStyle="{ padding: '40rpx 0' }"
           ></uv-button>

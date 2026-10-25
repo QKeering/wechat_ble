@@ -1,4 +1,6 @@
 <script setup>
+import { useAppearancePage } from '@/appearance/useAppearance';
+const { isV13 } = useAppearancePage();
 import { ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { useUserStore } from '@/stores/user';
@@ -51,14 +53,14 @@ onLoad((e) => {
 </script>
 
 <template>
-  <view class="p-30">
+  <view class="p-30" :class="{ 'v13-page v13-subpage v13-mine-detail': isV13 }">
     <view class="bg-white p-40 r-50">
       <uv-input maxlength="20" border="none" placeholder="请输入内容" v-model="nickName" :customStyle="{ fontSize: '36rpx' }"></uv-input>
     </view>
     <view class="footer p-30">
       <uv-button
         text="保存"
-        color="#2E70FC"
+        :color="isV13 ? '#2459B8' : '#2E70FC'"
         :customTextStyle="{ 'font-size': '36rpx' }"
         :customStyle="{
           'border-radius': '50rpx',

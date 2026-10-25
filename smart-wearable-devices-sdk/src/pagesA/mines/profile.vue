@@ -1,4 +1,6 @@
 <script setup>
+import { useAppearancePage } from '@/appearance/useAppearance';
+const { isV13 } = useAppearancePage();
 import { ref, computed } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { uploadImage } from '@/common/api/upload';
@@ -207,7 +209,7 @@ const confirm = async (e) => {
 </script>
 
 <template>
-  <view class="p-30 bg-white min-h-screen">
+  <view class="p-30 bg-white min-h-screen" :class="{ 'v13-page v13-subpage v13-mine-detail': isV13 }">
     <!-- 头像区域 -->
     <view class="avatar-section flex jc-center ai-center mb-60">
       <button class="uv-reset-button" open-type="chooseAvatar" :disabled="avatarUploading" @chooseavatar="onChooseAvatar">

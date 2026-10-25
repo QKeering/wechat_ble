@@ -1,5 +1,5 @@
 <template>
-  <view class="ota-container">
+  <view class="ota-container" :class="{ 'v13-page v13-subpage v13-mine-detail': isV13 }">
     <view class="card">
       <view class="header">
         <text class="title">系统固件更新</text>
@@ -31,6 +31,8 @@
 </template>
 
 <script setup>
+import { useAppearancePage } from '@/appearance/useAppearance';
+const { isV13 } = useAppearancePage();
 import { ref, onUnmounted, computed } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { useUserStore } from '@/stores/user';

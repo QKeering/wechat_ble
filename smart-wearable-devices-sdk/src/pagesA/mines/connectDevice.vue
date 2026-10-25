@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useAppearancePage } from '@/appearance/useAppearance';
+const { isV13 } = useAppearancePage();
 import { ref, computed, nextTick, watch } from 'vue';
 import { onLoad, onUnload } from '@dcloudio/uni-app';
 import {
@@ -762,7 +764,7 @@ onUnload(() => {
 </script>
 
 <template>
-  <view class="p-30 bg-white min-h-screen">
+  <view class="p-30 bg-white min-h-screen" :class="{ 'v13-page v13-subpage v13-mine-detail': isV13 }">
     <view v-if="showBoundReconnect" class="bound-reconnect-card r-50 p-40">
       <view class="bound-status-icon" :class="autoReconnectStatus"></view>
       <view class="bound-title fs-40 mt-30">{{ autoReconnectTitle }}</view>
@@ -775,7 +777,7 @@ onUnload(() => {
         <uv-button
           text="重试连接"
           shape="circle"
-          color="#2E70FC"
+          :color="isV13 ? '#2459B8' : '#2E70FC'"
           :customTextStyle="{ 'font-size': '34rpx' }"
           :customStyle="{ padding: '42rpx 0', width: '220rpx' }"
           @click="retryBoundReconnect"
@@ -794,7 +796,7 @@ onUnload(() => {
         <uv-button
           text="重新查找"
           shape="circle"
-          color="#2E70FC"
+          :color="isV13 ? '#2459B8' : '#2E70FC'"
           :customTextStyle="{ 'font-size': '34rpx' }"
           :customStyle="{ padding: '42rpx 0', width: '220rpx' }"
           @click="handleDirectScanRetryClick"
@@ -812,7 +814,7 @@ onUnload(() => {
       <view class="loading-title-row flex ai-center jc-center">
         <view class="loading-title fs-36">{{ isScanning ? '正在搜索戒指…' : '搜索已结束，点击重新搜索' }}</view>
         <view v-if="isScanning" class="loading-title-spinner">
-          <uv-loading-icon mode="circle" color="#2E70FC" size="22"></uv-loading-icon>
+          <uv-loading-icon mode="circle" :color="isV13 ? '#2459B8' : '#2E70FC'" size="22"></uv-loading-icon>
         </view>
       </view>
       <view class="loading-desc t-979797 mt-10">
@@ -855,7 +857,7 @@ onUnload(() => {
           <uv-button
             :text="copy.connect"
             shape="circle"
-            color="#2E70FC"
+            :color="isV13 ? '#2459B8' : '#2E70FC'"
             :customTextStyle="{ 'font-size': '32rpx' }"
             :customStyle="{
               padding: '43rpx 0',
@@ -901,7 +903,7 @@ onUnload(() => {
           <uv-button
             :text="connecting ? '连接中...' : copy.connect"
             shape="circle"
-            color="#2E70FC"
+            :color="isV13 ? '#2459B8' : '#2E70FC'"
             :customTextStyle="{ 'font-size': '36rpx' }"
             :customStyle="{
               padding: '52rpx 0',

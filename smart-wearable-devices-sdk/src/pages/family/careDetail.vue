@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useAppearancePage } from '@/appearance/useAppearance';
+import V13Header from '@/appearance/V13Header.vue';
+const { isV13 } = useAppearancePage();
 import { computed, ref } from 'vue'
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app'
 import {
@@ -256,8 +259,9 @@ onPullDownRefresh(async () => {
 </script>
 
 <template>
-  <view class="page">
-    <view class="nav">
+  <view class="page" :class="{ 'v13-page v13-subpage v13-family': isV13 }">
+    <V13Header v-if="isV13" title="亲友健康明细" back :back-action="goBack" />
+    <view v-else class="nav">
       <view class="back" @tap="goBack">‹</view>
       <text class="nav-title">亲友健康明细</text>
       <view class="nav-space" />

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useAppearancePage } from '@/appearance/useAppearance';
+import V13Header from '@/appearance/V13Header.vue';
+const { isV13 } = useAppearancePage();
 import { computed, ref } from 'vue';
 import { onLoad, onUnload } from '@dcloudio/uni-app';
 import { bindFamilyDevice, bindFamilyRelationDevice, type FamilyDeviceBindPayload } from '@/common/api/family';
@@ -190,8 +193,9 @@ onUnload(() => {
 </script>
 
 <template>
-  <view class="page">
-    <uv-navbar placeholder title="绑定父母设备" bgColor="#f1f3f6"></uv-navbar>
+  <view class="page" :class="{ 'v13-page v13-subpage v13-family': isV13 }">
+    <V13Header v-if="isV13" title="绑定父母设备" back />
+    <uv-navbar v-else placeholder title="绑定父母设备" bgColor="#f1f3f6"></uv-navbar>
 
     <view class="intro">
       <view class="intro-title">给{{ memberName || '家人' }}绑定设备</view>
@@ -240,7 +244,7 @@ onUnload(() => {
     </view>
 
     <view class="bottom-action">
-      <uv-button :loading="submitting" text="确认绑定" color="#2E70FC" :customStyle="{ height: '96rpx' }" :customTextStyle="{ fontSize: '34rpx' }" @click="submit" />
+      <uv-button :loading="submitting" text="确认绑定" :color="isV13 ? '#2459B8' : '#2E70FC'" :customStyle="{ height: '96rpx' }" :customTextStyle="{ fontSize: '34rpx' }" @click="submit" />
     </view>
   </view>
 </template>

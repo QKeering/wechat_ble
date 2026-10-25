@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useAppearancePage } from '@/appearance/useAppearance';
+import V13Header from '@/appearance/V13Header.vue';
+const { isV13 } = useAppearancePage();
 import { computed, ref } from 'vue';
 import { acceptFamilyInvite, createFamilyElderProfile, createFamilyInvite, searchFamilyUser, type FamilyUserSearchResult } from '@/common/api/family';
 
@@ -137,8 +140,9 @@ const acceptInvite = async () => {
 </script>
 
 <template>
-  <view class="page">
-    <uv-navbar placeholder title="添加家人" bgColor="#f1f3f6"></uv-navbar>
+  <view class="page" :class="{ 'v13-page v13-subpage v13-family': isV13 }">
+    <V13Header v-if="isV13" title="添加家人" back />
+    <uv-navbar v-else placeholder title="添加家人" bgColor="#f1f3f6"></uv-navbar>
 
     <view class="mode-list">
       <view v-for="item in modeOptions" :key="item.value" class="mode-card" :class="{ active: mode === item.value }" @click="mode = item.value">
@@ -193,7 +197,7 @@ const acceptInvite = async () => {
           <view class="invite-code">{{ generatedInvite }}</view>
           <view class="invite-expire">7 天内有效，有效期至 {{ inviteExpireTime }}</view>
           <view class="invite-desc">复制后发送给家人。对方打开小程序，在“邀请码”中输入后即可处理共享授权。</view>
-          <uv-button text="复制邀请信息" color="#2E70FC" :customStyle="{ height: '78rpx', marginTop: '18rpx' }" :customTextStyle="{ fontSize: '30rpx' }" @click="copyGeneratedInvite" />
+          <uv-button text="复制邀请信息" :color="isV13 ? '#2459B8' : '#2E70FC'" :customStyle="{ height: '78rpx', marginTop: '18rpx' }" :customTextStyle="{ fontSize: '30rpx' }" @click="copyGeneratedInvite" />
         </view>
       </template>
     </view>
@@ -210,7 +214,7 @@ const acceptInvite = async () => {
         v-if="mode === 'profile'"
         :loading="submitting"
         text="保存并继续绑定设备"
-        color="#2E70FC"
+        :color="isV13 ? '#2459B8' : '#2E70FC'"
         :customStyle="{ height: '96rpx' }"
         :customTextStyle="{ fontSize: '34rpx' }"
         @click="submit"
@@ -219,13 +223,13 @@ const acceptInvite = async () => {
         v-else-if="mode === 'phone'"
         :loading="submitting"
         text="搜索并添加"
-        color="#2E70FC"
+        :color="isV13 ? '#2459B8' : '#2E70FC'"
         :customStyle="{ height: '96rpx' }"
         :customTextStyle="{ fontSize: '34rpx' }"
         @click="searchByPhone"
       />
       <view v-else class="invite-actions">
-        <uv-button :loading="submitting" text="接受邀请码" color="#2E70FC" :customStyle="{ height: '92rpx' }" :customTextStyle="{ fontSize: '32rpx' }" @click="acceptInvite" />
+        <uv-button :loading="submitting" text="接受邀请码" :color="isV13 ? '#2459B8' : '#2E70FC'" :customStyle="{ height: '92rpx' }" :customTextStyle="{ fontSize: '32rpx' }" @click="acceptInvite" />
         <view class="button-gap"></view>
         <uv-button :loading="submitting" text="生成邀请" color="#E8F0FF" :customStyle="{ height: '92rpx' }" :customTextStyle="{ color: '#2E70FC', fontSize: '32rpx' }" @click="createInvite" />
       </view>

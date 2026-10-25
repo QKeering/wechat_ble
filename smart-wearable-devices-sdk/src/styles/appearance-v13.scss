@@ -14,6 +14,90 @@
   button:active { opacity: .8; }
 }
 
+// The Mine journey includes family sharing, forms, device settings and help.
+// Opt-in roots keep all classic declarations intact. Semantic warning/success
+// colors and charts remain unchanged; only surfaces and action colors are shared.
+.v13-page.v13-subpage {
+  min-height: 100vh;
+  background: #fbf9f5 !important;
+  color: #102640;
+  padding-left: 46rpx !important;
+  padding-right: 46rpx !important;
+  padding-bottom: calc(64rpx + env(safe-area-inset-bottom));
+  font-size: 30rpx;
+  line-height: 1.6;
+  .card, .state-card, .section-card, .invite-card, .form-card,
+  .intro-card, .device-card, .family-card, .sharing-card, .success-card,
+  .faq-card, .fallback-card, .section, .list, .bg-white {
+    background: #fff;
+    border-radius: 28rpx;
+    border: 1rpx solid #dce3ea;
+    box-shadow: none;
+    box-sizing: border-box;
+  }
+  .card, .state-card, .section-card, .invite-card, .form-card,
+  .intro-card, .device-card, .family-card, .sharing-card, .success-card,
+  .faq-card, .fallback-card { padding: 30rpx; }
+  .card-title, .section-title, .invite-title, .intro-title, .faq-title,
+  .page-title, .success-title { color: #102640; font-size: 38rpx; font-weight: 600; }
+  .card-desc, .section-desc, .invite-desc, .intro-desc, .faq-desc,
+  .state-desc, .empty-desc, .section-subtitle, .guide-desc, .privacy-note,
+  .guardian-status, .metric-label, .info-label, .item-desc, .device-id,
+  .section-note, .t-979797 { color: #586a7d; line-height: 1.7; }
+  .metric, .metric-card, .result-panel, .invite-preview,
+  .permission-empty, .description-input, .contact-input, .code-input,
+  .invite-code-row, .input, .textarea, .picker-text {
+    background: #f3f5f5;
+    color: #102640;
+    border-radius: 18rpx;
+  }
+  .metric-value, .info-value, .guardian-name, .item-title, .label,
+  .device-name, .name, .result-code, .bound-device-name { color: #102640; }
+  .metric-value.blue, .edit-remark, .detail-anchor, .new-invite,
+  .bind-guide, .feedback-link, .example-toggle, .text-action { color: #2459b8; }
+  .member-pill, .option-chip, .category-item, .relation-item, .mode-card {
+    min-height: 44px;
+    box-sizing: border-box;
+    border-radius: 20rpx;
+  }
+  .member-pill.active, .category-item.active, .mode-card.active,
+  .option-chip.selected, .relation-item.active {
+    border-color: #2459b8;
+    background: #e6eef8;
+    color: #2459b8;
+  }
+  .avatar, .pending-avatar, .empty-orbit { background: #e6eef8; color: #2459b8; }
+  .member-pill.active .avatar, .invite-icon { background: #2459b8; color: #fff; }
+  .primary, .primary-button, .submit-button, .share-button, .accept-button,
+  .minor-button, .lookup, .self-check-button, .sync-action, .retry {
+    background: #2459b8;
+    color: #fff;
+    border-radius: 24rpx;
+    box-shadow: none;
+  }
+  .secondary, .secondary-button, .scan-button, .pending-accept,
+  .copy-button, .retry-search-button { background: #e6eef8; color: #2459b8; border-radius: 24rpx; }
+  button:not(.uv-reset-button) { min-height: 44px; font-size: 28rpx; }
+  button[disabled], .primary-button--disabled { background: #dce3ea; color: #586a7d; box-shadow: none; }
+  input, textarea { min-width: 0; box-sizing: border-box; font-size: 28rpx; }
+  input { min-height: 44px; }
+  .pending-item, .guardian-row, .permission-item, .info-item { border-color: #dce3ea; }
+  .bottom-action, .footer, .action-bar { background: #fbf9f5; padding-bottom: calc(24rpx + env(safe-area-inset-bottom)); }
+  .bgcWrapper { display: none; }
+}
+.v13-page.v13-family {
+  padding-top: 0;
+  .v13-header { margin-left: -46rpx; margin-right: -46rpx; }
+  .back, .edit-remark, .detail-anchor, .cancel-action, .new-invite, .bind-guide {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+  // Elder mode retains its larger type and semantic status colors.
+  .status-card, .status { border-radius: 28rpx; box-shadow: none; }
+  .status-title { font-weight: 600; }
+}
+
 // Keep the existing charts, date controls and score factors, changing only material.
 .v13-detail {
   min-height: 100vh;

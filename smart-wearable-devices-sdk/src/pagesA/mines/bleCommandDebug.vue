@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useAppearancePage } from '@/appearance/useAppearance';
+const { isV13 } = useAppearancePage();
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRingBLE } from '@/composables/useRingBLE';
 import { useRingBleStoreSdk } from '@/composables/useRingBleStoreSdk';
@@ -1357,7 +1359,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <view class="debug-page">
+  <view class="debug-page" :class="{ 'v13-page v13-subpage v13-mine-detail': isV13 }">
     <view class="debug-card">
       <view class="section-head">
         <view class="section-title">当前设备</view>

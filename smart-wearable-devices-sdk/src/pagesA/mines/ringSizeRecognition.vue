@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useAppearancePage } from '@/appearance/useAppearance';
+const { isV13 } = useAppearancePage();
 import { computed, nextTick, ref } from 'vue';
 import { recognizeRingSizePhoto, submitRingSizeCorrection, type RingSizeRecognitionResult } from '@/api/ringSizeRecognition';
 
@@ -207,7 +209,7 @@ const chooseImage = () => {
 </script>
 
 <template>
-  <view class="ring-size-page">
+  <view class="ring-size-page" :class="{ 'v13-page v13-subpage v13-mine-detail': isV13 }">
     <view class="section-card finger-card">
       <view class="section-title">选择待测手指</view>
       <view class="section-subtitle">仅测量你选择的手指，避免多根手指同时入镜时识别错误。</view>

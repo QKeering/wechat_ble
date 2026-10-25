@@ -1,5 +1,7 @@
 <!-- 功能设置 -->
 <script setup lang="ts">
+import { useAppearancePage } from '@/appearance/useAppearance';
+const { isV13 } = useAppearancePage();
 import { computed, onUnmounted, ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { getBindInfo } from '@/common/api/device';
@@ -299,7 +301,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <view class="p-30" :style="{ paddingBottom: paddingBottomVal + 'rpx' }">
+  <view class="p-30" :style="{ paddingBottom: paddingBottomVal + 'rpx' }" :class="{ 'v13-page v13-subpage v13-mine-detail': isV13 }">
     <view>
       <view class="mb-50 fs-36 pl-40 pr-40 mb-50">设置目标</view>
       <view>
@@ -378,7 +380,7 @@ onUnmounted(() => {
         :loading="isSaving"
         :disabled="isSaving || isBusy"
         shape="circle"
-        color="#2e70fc"
+        :color="isV13 ? '#2459B8' : '#2e70fc'"
       ></uv-button>
       <uv-safe-bottom></uv-safe-bottom>
     </view>
