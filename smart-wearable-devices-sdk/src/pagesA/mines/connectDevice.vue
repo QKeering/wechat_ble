@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { createDirectScanGate, isRetryableDirectScanError } from '@/utils/directScanGate';
 import { useAppearancePage } from '@/appearance/useAppearance';
 const { isV13 } = useAppearancePage();
-import { ref, computed, nextTick, watch } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { onLoad, onUnload } from '@dcloudio/uni-app';
 import {
   getRingBusinessDeviceKey,
+  getRingBusinessPlatformDeviceId,
   getRingBusinessDeviceName,
   getRingBusinessDeviceTail,
   useRingBusinessController
@@ -41,7 +43,22 @@ const autoReconnectMessage = ref('');
 const scanTarget = ref('');
 const scanTargetName = ref('');
 const directScan = ref(false);
-const scanTargetAutoConnectDone = ref(false);
+const directScanGate = createDirectScanGate();
+const nativeScanRevision = ref(0);
+let pageUnloaded = false;
+let nativeObserverAttached = false;
+let directRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let postConnectNavigationTimer: ReturnType<typeof setTimeout> | null = null;
+const nativeScanObserver = (event: { devices?: Array<{ deviceId?: string }> }) => {
+  if (pageUnloaded || (!isScanning.value && !scanStartPending)) return;
+  if (directScanGate.observe((event.devices || []).map(device => device.deviceId))) nativeScanRevision.value += 1;
+};
+const detachNativeScanObserver = () => {
+  if (!nativeObserverAttached) return;
+  try { (uni.offBluetoothDeviceFound as unknown as (callback: typeof nativeScanObserver) => void)(nativeScanObserver); } catch { /* Never remove other owners' callbacks. */ }
+  nativeObserverAttached = false;
+};
+const clearDirectRetry = () => { if (directRetryTimer) clearTimeout(directRetryTimer); directRetryTimer = null; };
 const POST_BINDING_REFRESH_STORAGE_KEY = 'qkeer_post_binding_refresh_at';
 let bluetoothPrivacyPromptShown = false;
 let scanFailurePromptShown = false;
@@ -234,14 +251,16 @@ const showScanArea = computed(() => boundInfoLoaded.value && !hasBoundDevice.val
 // packet before its display/model fields are fully normalized.  The regular
 // list remains filtered; this fallback is used only for direct QR binding.
 const getScanTargetCandidateDevices = () => {
-  const visibleDevices = devices.value as ScanDeviceInfo[];
+  const eligible = (items: ScanDeviceInfo[]) => scanTarget.value
+    ? items.filter(device => directScanGate.isFresh(getRingBusinessPlatformDeviceId(device as any), Number(device.lastSeenAt))) : items;
+  const visibleDevices = eligible(devices.value as ScanDeviceInfo[]);
   if (!isDirectScanMode.value || !isMacLikeScanTarget(scanTarget.value)) return visibleDevices;
 
   const rawScannedDevices = Array.isArray(ring.devices.value)
     ? ring.devices.value as ScanDeviceInfo[]
     : [];
   const candidateKeys = new Set<string>();
-  return [...visibleDevices, ...rawScannedDevices].filter((device, index) => {
+  return [...visibleDevices, ...eligible(rawScannedDevices)].filter((device, index) => {
     const key = [
       getRingDeviceStableIdentity(device as any),
       device.deviceId,
@@ -325,6 +344,7 @@ const clearScanFailureFallback = () => {
 };
 
 const showScanFailurePrompt = (targetMissing: boolean) => {
+  if (pageUnloaded || directRetryTimer) return;
   if (scanStartPending || scanStartFailed || scanFailurePromptShown || connecting.value || isWechatBluetoothPrivacyScopeBlocked()) return;
   scanFailurePromptShown = true;
   autoReconnectStatus.value = 'failed';
@@ -340,6 +360,7 @@ const showScanFailurePrompt = (targetMissing: boolean) => {
     });
   }
   setTimeout(() => {
+    if (pageUnloaded) return;
     void showRingConnectionTroubleshootingPrompt();
   }, 120);
 };
@@ -358,7 +379,8 @@ const armScanFailureFallback = () => {
   }, 31000);
 };
 
-const scanBusinessDevices = (options: { force?: boolean; reason?: string } = {}) => {
+const scanBusinessDevices = (options: { force?: boolean; reason?: string; preserveRetryBudget?: boolean } = {}) => {
+  if (pageUnloaded) return Promise.resolve();
   if (scanStartPending) return Promise.resolve();
   if (isWechatBluetoothPrivacyScopeBlocked()) {
     autoReconnectStatus.value = 'failed';
@@ -385,7 +407,13 @@ const scanBusinessDevices = (options: { force?: boolean; reason?: string } = {})
     });
     return Promise.resolve();
   }
+  if (scanTarget.value) {
+    clearDirectRetry();
+    detachNativeScanObserver();
+    directScanGate.beginRound(!options.preserveRetryBudget);
+  }
   appendConnectPageDiagnosticLog('connect-page-scan', {
+    freshScan: directScanGate.snapshot(),
     reason: options.reason || 'manual',
     force: options.force === true,
     snapshot: getConnectPageSnapshot()
@@ -393,11 +421,24 @@ const scanBusinessDevices = (options: { force?: boolean; reason?: string } = {})
   clearScanFailureFallback();
   scanStartPending = true;
   scanStartFailed = false;
-  return Promise.resolve().then(() => ring.scanForBusinessDevices()).then(() => {
+  return Promise.resolve().then(() => {
+    if (pageUnloaded) return;
+    return ring.scanForBusinessDevices();
+  }).then(() => {
+    if (pageUnloaded) { void stopScan(); return; }
+    // Observe after the adapter listener: normalized metadata for this radio
+    // callback is installed before the page considers an automatic connection.
+    if (scanTarget.value && !nativeObserverAttached) {
+      uni.onBluetoothDeviceFound(nativeScanObserver);
+      nativeObserverAttached = true;
+    }
     scanStartPending = false;
     armScanFailureFallback();
+    void tryAutoConnectScanTarget();
   }).catch((error) => {
+    if (pageUnloaded) return;
     scanStartFailed = true;
+    directScanGate.stop();
     clearScanFailureFallback();
     appendConnectPageDiagnosticLog('connect-page-scan-start-failed', {
       reason: options.reason || 'manual',
@@ -503,7 +544,7 @@ const handleResultRetryClick = async () => {
 };
 const handleDirectScanRetryClick = () => {
   if (connecting.value || isScanning.value) return;
-  scanTargetAutoConnectDone.value = false;
+  clearDirectRetry();
   autoReconnectStatus.value = 'connecting';
   autoReconnectMessage.value = '';
   scanBusinessDevices({ force: true, reason: 'direct-scan-retry' });
@@ -563,16 +604,17 @@ const findLatestSelectableDevice = () => {
   return devices.value.find((item) => isSameRingDevice(item as any, identityHint as any));
 };
 const confirmConnect = async () => {
-  if (connecting.value) return;
+  if (connecting.value || pageUnloaded) return;
+  const targetDevice = findLatestSelectableDevice();
+  if (scanTarget.value && (!targetDevice || !directScanGate.claim(getRingBusinessPlatformDeviceId(targetDevice as any)))) return;
   connecting.value = true;
   const attemptId = `page-connect-${Date.now()}`;
   probeBleConnectionState(details => appendConnectPageDiagnosticLog('connect-page-native-adapter-state', {
     attemptId, cachedReady: ring.isBluetoothReady.value, ...details
   }));
   try {
-    const targetDevice = findLatestSelectableDevice();
     appendConnectPageDiagnosticLog('connect-page-attempt', {
-      attemptId,
+      attemptId, freshScan: directScanGate.snapshot(),
       target: summarizeConnectPageDevice(targetDevice as ScanDeviceInfo),
       snapshot: getConnectPageSnapshot()
     });
@@ -584,6 +626,8 @@ const confirmConnect = async () => {
     } else {
       throw new Error('未找到可连接的戒指设备');
     }
+    if (pageUnloaded) return;
+    if (scanTarget.value) directScanGate.finish(true);
     appendConnectPageDiagnosticLog('connect-page-success', getConnectPageSnapshot());
     if (isDirectScanMode.value) {
       autoReconnectStatus.value = 'success';
@@ -591,7 +635,8 @@ const confirmConnect = async () => {
     }
     refreshDeviceInfoAfterConnect();
     cancelConnect(true);
-    setTimeout(() => {
+    postConnectNavigationTimer = setTimeout(() => {
+      if (pageUnloaded) return;
       if (isDirectScanMode.value) {
         uni.setStorageSync(POST_BINDING_REFRESH_STORAGE_KEY, Date.now());
         appendConnectPageDiagnosticLog('connect-page-post-binding-home-navigation', {
@@ -613,6 +658,8 @@ const confirmConnect = async () => {
       uni.navigateBack();
     }, 1000);
   } catch (err) {
+    if (pageUnloaded) return;
+    if (scanTarget.value) directScanGate.finish(false);
     const errorMessage = formatBleErrorMessage(err, '请靠近戒指后重试');
     if (isDirectScanMode.value) {
       autoReconnectStatus.value = 'failed';
@@ -624,19 +671,31 @@ const confirmConnect = async () => {
       message: errorMessage,
       snapshot: getConnectPageSnapshot()
     });
-    if (!showBluetoothSystemPermissionGuide(err)) void showRingConnectionTroubleshootingPrompt();
+    const retryable = isDirectScanMode.value && !isBluetoothPrivacyError(err) &&
+      !isWechatBluetoothPrivacyScopeBlocked() && isRetryableDirectScanError(err) && directScanGate.canRetry();
+    if (retryable) {
+      clearScanFailureFallback();
+      autoReconnectStatus.value = 'connecting';
+      autoReconnectMessage.value = '连接未完成，正在重新搜索目标戒指…';
+      appendConnectPageDiagnosticLog('connect-page-auto-retry-scheduled', { attemptId, freshScan: directScanGate.snapshot(), delayMs: 1500, error: describeBleConnectionError(err) });
+      clearDirectRetry();
+      directRetryTimer = setTimeout(() => {
+        directRetryTimer = null;
+        if (!pageUnloaded && !connecting.value) void scanBusinessDevices({ force: true, reason: 'direct-scan-auto-retry', preserveRetryBudget: true });
+      }, 1500);
+    } else if (!showBluetoothSystemPermissionGuide(err)) void showRingConnectionTroubleshootingPrompt();
   } finally {
     connecting.value = false;
   }
 };
 
 const tryAutoConnectScanTarget = async () => {
-  if (!scanTarget.value || scanTargetAutoConnectDone.value || connecting.value) return;
+  if (!scanTarget.value || pageUnloaded || scanStartPending || scanStartFailed || connecting.value) return;
   const targetDevice = findScanTargetDevice();
   if (!targetDevice) return;
-  scanTargetAutoConnectDone.value = true;
   appendConnectPageDiagnosticLog('connect-page-scan-target-matched', {
     scanTarget: scanTarget.value,
+    freshScan: directScanGate.snapshot(),
     matchType: getScanTargetMatchType(targetDevice as ScanDeviceInfo),
     target: summarizeConnectPageDevice(targetDevice as ScanDeviceInfo),
     snapshot: getConnectPageSnapshot()
@@ -644,13 +703,13 @@ const tryAutoConnectScanTarget = async () => {
   autoReconnectStatus.value = 'connecting';
   autoReconnectMessage.value = '已找到目标设备，正在建立蓝牙连接并绑定。';
   prepareConnectDevice(targetDevice as ScanDeviceInfo);
-  await nextTick();
   void confirmConnect();
 };
 
 watch(
   () => [
     devices.value.length,
+    nativeScanRevision.value,
     getScanTargetCandidateSignature(),
     isScanning.value,
     connecting.value,
@@ -758,6 +817,11 @@ onLoad(async (query = {}) => {
   loadDeviceModelsSafely();
 });
 onUnload(() => {
+  pageUnloaded = true;
+  clearDirectRetry();
+  if (postConnectNavigationTimer) clearTimeout(postConnectNavigationTimer);
+  directScanGate.stop();
+  detachNativeScanObserver();
   clearScanFailureFallback();
   stopScan();
 });
