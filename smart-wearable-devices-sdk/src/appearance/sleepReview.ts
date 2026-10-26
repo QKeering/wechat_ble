@@ -1,6 +1,6 @@
 import { optionalNumber } from './preferences';
 
-export type SleepReviewRow = { date: string; minutes: number | null; start: string; end: string; failed?: boolean };
+export type SleepReviewRow = { date: string; minutes: number | null; start: string; end: string; failed?: boolean; intervalFailed?: boolean };
 export const reviewDates = (end: string): string[] => {
   const date = new Date(`${end}T12:00:00`);
   if (!Number.isFinite(date.getTime())) return [];

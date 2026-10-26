@@ -47,7 +47,7 @@ import {ref} from 'vue';
 export const localDate=()=> '2026-10-25';
 export const useBodyRecords=()=>{
  const empty=new URLSearchParams(location.search).has('empty');
- return {date:ref(localDate()),sleep:ref(empty?{}:{sleepDuration:380,awakeCount:0}),vital:ref(empty?{}:{heartRateAvg:62,hrvAvg:45,spo2Avg:98,temperatureAvg:36.4}),activity:ref(empty?{}:{step:3200,motionTime:22}),goal:ref(480),loading:ref(false),error:ref(''),load:async()=>{}};
+ return {date:ref(localDate()),sleep:ref(empty?{}:{sleepDuration:380,awakeCount:0}),vital:ref(empty?{}:{heartRateAvg:62,hrvAvg:45,spo2Avg:98,temperatureAvg:36.4}),activity:ref(empty?{}:{step:3200,motionTime:22}),goal:ref(480),failed:ref({sleep:false,vital:false,activity:false,goal:false}),loading:ref(false),error:ref(''),load:async()=>{}};
 };`;
 const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>V13 离线组件预览（演示数据）</title>
 <script>window.getCurrentPages=()=>[{route:'pages/mine/mine'}];window.uni={getSystemInfoSync:()=>({statusBarHeight:24,windowWidth:innerWidth}),getMenuButtonBoundingClientRect:()=>({left:innerWidth-100}),getStorageSync:key=>localStorage.getItem(key),setStorageSync:(key,value)=>localStorage.setItem(key,value),removeStorageSync:key=>localStorage.removeItem(key),hideTabBar:()=>{},showTabBar:()=>{},setTabBarItem:()=>{},setTabBarStyle:()=>{},setNavigationBarColor:()=>{},navigateBack:()=>dispatchEvent(new Event('preview-back')),navigateTo:({url})=>{window.__lastRoute=url;dispatchEvent(new CustomEvent('preview-route',{detail:url}));},showToast:({title})=>console.log(title)};</script>

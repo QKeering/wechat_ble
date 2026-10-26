@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { getCurrentScope, onScopeDispose, ref, watch } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { getSleepOverview, getMotionOverview, getVitalSign } from '@/common/api/homeDetail';
 import { getGoalInfo } from '@/common/api/user';
@@ -11,7 +11,7 @@ export const localDate = () => {
 };
 const unwrap = (response: any) => response?.data ?? response?.result ?? response ?? {};
 
-/** Read existing production APIs. No demo values and no cross-account cache. */
+/** Session/date-owned snapshots; never persist credentials or health records here. */
 export const useBodyRecords = () => {
   const user = useUserStore();
   const date = ref(localDate());
@@ -21,39 +21,62 @@ export const useBodyRecords = () => {
   const goal = ref<number | null>(null);
   const loading = ref(false);
   const error = ref('');
+  const failed = ref({ sleep: false, vital: false, activity: false, goal: false });
+  const session = () => JSON.stringify([user.userInfo?.id, user.token]);
+  const key = () => `${session()}:${date.value}`;
   let version = 0;
-  let account = '';
-  let pendingKey = '';
-  const load = async () => {
-    const currentAccount = String(user.userInfo?.id || user.token || '');
-    const key = `${currentAccount}:${date.value}`;
-    if (loading.value && pendingKey === key) return;
-    pendingKey = key;
-    if (account !== currentAccount) {
-      sleep.value = {}; vital.value = {}; activity.value = {}; goal.value = null;
+  let owner = '';
+  let disposed = false;
+  let pending: { key: string; promise: Promise<void> } | null = null;
+  const clear = () => {
+    sleep.value = {}; vital.value = {}; activity.value = {}; goal.value = null;
+    failed.value = { sleep: false, vital: false, activity: false, goal: false };
+  };
+  const load = (): Promise<void> => {
+    if (disposed) return Promise.resolve();
+    const requestKey = key();
+    if (!user.token) {
+      version += 1; pending = null; owner = ''; clear();
+      loading.value = false; error.value = '登录后查看你的身体记录';
+      return Promise.resolve();
     }
-    account = currentAccount;
+    if (pending?.key === requestKey) return pending.promise;
+    if (owner !== requestKey) { clear(); owner = requestKey; }
+    const requestedDate = date.value;
     const request = ++version;
-    if (!user.token) { loading.value = false; error.value = '登录后查看你的身体记录'; return; }
     loading.value = true; error.value = '';
     const config = { custom: { toast: false, catch: true } };
-    const results = await Promise.allSettled([
-      getSleepOverview({ date: date.value }, config), getVitalSign({ date: date.value }, config),
-      getMotionOverview({ date: date.value }, config), getGoalInfo({}, config)
-    ]);
-    if (request !== version) return;
-    if (String(user.userInfo?.id || user.token || '') !== currentAccount) {
-      sleep.value = {}; vital.value = {}; activity.value = {}; goal.value = null;
-      loading.value = false;
-      return;
-    }
-    // Clear failed sections instead of showing yesterday's data under a new date.
-    const value = (index: number) => results[index].status === 'fulfilled' ? unwrap((results[index] as PromiseFulfilledResult<any>).value) : {};
-    sleep.value = value(0); vital.value = value(1); activity.value = value(2);
-    goal.value = results[3].status === 'fulfilled' ? getSleepGoalMinutes((results[3] as PromiseFulfilledResult<any>).value) : null;
-    if (results.slice(0, 3).some(result => result.status === 'rejected')) error.value = '部分记录暂未加载，点击重试';
-    loading.value = false;
+    const promise = Promise.allSettled([
+      Promise.resolve().then(() => getSleepOverview({ date: requestedDate }, config)),
+      Promise.resolve().then(() => getVitalSign({ date: requestedDate }, config)),
+      Promise.resolve().then(() => getMotionOverview({ date: requestedDate }, config)),
+      Promise.resolve().then(() => getGoalInfo({}, config))
+    ]).then(results => {
+      if (disposed || request !== version || key() !== requestKey) return;
+      const targets = [sleep, vital, activity];
+      results.slice(0, 3).forEach((result, index) => {
+        // A transient refresh failure may retain only this same session/date's
+        // last successful section. Fulfilled empty data still clears that section.
+        if (result.status === 'fulfilled') targets[index].value = unwrap(result.value);
+      });
+      if (results[3].status === 'fulfilled') goal.value = getSleepGoalMinutes(results[3].value);
+      failed.value = { sleep: results[0].status === 'rejected', vital: results[1].status === 'rejected', activity: results[2].status === 'rejected', goal: results[3].status === 'rejected' };
+      if (results.some(result => result.status === 'rejected')) {
+        error.value = '部分记录更新失败；已加载的数据保留，点击重试';
+      }
+    }).finally(() => {
+      if (request === version) { loading.value = false; pending = null; }
+    });
+    pending = { key: requestKey, promise };
+    return promise;
   };
+  // Invalidate synchronously: even a promise that resolves in this tick cannot
+  // commit the previous date/account under the newly selected heading.
+  watch([date, session], () => {
+    version += 1; pending = null; owner = ''; clear(); error.value = '';
+    void load();
+  }, { flush: 'sync' });
+  if (getCurrentScope()) onScopeDispose(() => { disposed = true; version += 1; pending = null; });
   onShow(load);
-  return { date, sleep, vital, activity, goal, loading, error, load };
+  return { date, sleep, vital, activity, goal, loading, error, failed, load };
 };

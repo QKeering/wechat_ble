@@ -10,7 +10,7 @@ import { useRingStore } from '@/stores';
 import { resolveRingProtocol } from '@/sdk/ring-ble';
 
 const emit = defineEmits<{ (event: 'report'): void; (event: 'measure'): void }>();
-const { date, sleep, vital, activity, goal, loading, error, load } = useBodyRecords();
+const { date, sleep, vital, activity, goal, loading, error, failed, load } = useBodyRecords();
 const mode = ref<'records' | 'trends'>('records');
 const trendsVisited = ref(false);
 const review = ref<any>(null);
@@ -59,7 +59,7 @@ defineExpose({ refresh: () => mode.value === 'trends' ? review.value?.refresh() 
       <view class="v13-body__tabs"><button :class="{ selected: mode === 'records' }" @tap="mode = 'records'">记录</button><button :class="{ selected: mode === 'trends' }" @tap="showTrends">趋势</button></view>
       <V13SleepReview v-if="trendsVisited" v-show="mode === 'trends'" id="v13-review" ref="review" :date="date" @select="day => detail('/homeDetail/sleepPage/sleepPage', day)" />
       <view v-show="mode === 'records'">
-      <text class="v13-heading">从昨晚，到今天</text>
+      <text class="v13-heading">{{ date === localDate() ? '从昨晚，到今天' : '这一天的身体记录' }}</text>
       <text v-if="error" class="v13-body__error" role="button" @tap="load">{{ error }}</text>
       <view v-if="loading" class="v13-body__loading" aria-label="正在加载记录"><view /><view /></view>
       <template v-else>
@@ -67,7 +67,7 @@ defineExpose({ refresh: () => mode.value === 'trends' ? review.value?.refresh() 
           <view class="v13-body__section-line"><text>睡眠</text><uv-icon name="arrow-right" size="18" color="#102640" /></view>
           <view v-if="sleepMinutes" class="v13-body__sleep-value"><text>{{ Math.floor(sleepMinutes / 60) }}</text><text class="v13-body__sleep-unit">小时</text><text>{{ Math.round(sleepMinutes) % 60 }}</text><text class="v13-body__sleep-unit">分</text></view>
           <text v-else class="v13-body__sleep-value v13-body__sleep-value--empty">暂无睡眠记录</text>
-          <text class="v13-copy">{{ goal ? `睡眠目标 ${durationText(goal)}` : '尚未设置睡眠目标' }}</text>
+          <text class="v13-copy">{{ goal ? `睡眠目标 ${durationText(goal)}` : failed.goal ? '睡眠目标暂未加载，可重试' : '尚未设置睡眠目标' }}</text>
           <text class="v13-body__link">查看这晚的记录与睡眠分期</text>
         </view>
         <view class="v13-body__metrics">
@@ -77,7 +77,7 @@ defineExpose({ refresh: () => mode.value === 'trends' ? review.value?.refresh() 
             <text class="v13-body__metric-caption">{{ item.value == null ? '暂无有效记录' : '来自当日同步记录' }}</text>
           </view>
         </view>
-        <view class="v13-row" role="button" @tap="detail('/homeDetail/exercise/exercise')"><view><text>今天的活动</text><text class="v13-row__caption">{{ optionalNumber(activity.step) == null ? '暂无活动记录' : `${activity.step}步` }}{{ optionalNumber(activity.motionTime) == null ? '' : ` · 活动${activity.motionTime}分钟` }}</text></view><uv-icon name="arrow-right" color="#102640" size="15" /></view>
+        <view class="v13-row" role="button" @tap="detail('/homeDetail/exercise/exercise')"><view><text>{{ date === localDate() ? '今天的活动' : '当天的活动' }}</text><text class="v13-row__caption">{{ optionalNumber(activity.step) == null ? '暂无活动记录' : `${activity.step}步` }}{{ optionalNumber(activity.motionTime) == null ? '' : ` · 活动${activity.motionTime}分钟` }}</text></view><uv-icon name="arrow-right" color="#102640" size="15" /></view>
         <view class="v13-row" role="button" @tap="detail('/homeDetail/relaxStatus/relaxStatus')"><view><text>压力与放松</text><text class="v13-row__caption">看看一天里的状态变化</text></view><uv-icon name="arrow-right" color="#102640" size="15" /></view>
         <view class="v13-row" role="button" @tap="emit('report')"><view><text>生活习惯报告</text><text class="v13-row__caption">了解近期的生活节奏</text></view><uv-icon name="arrow-right" color="#102640" size="15" /></view>
         <view class="v13-row" role="button" @tap="emit('measure')"><view><text>全面测量</text><text class="v13-row__caption">沿用戒指当前支持的测量项目</text></view><uv-icon name="arrow-right" color="#102640" size="15" /></view>

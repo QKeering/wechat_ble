@@ -37,6 +37,7 @@ assert.match(records.error.value, /重试/);
 let resolve;
 api.getSleepOverview = () => new Promise(done => { resolve = done; });
 const pending = records.load();
+await Promise.resolve(); // Requests are scheduled after their session/date snapshot is captured.
 // The production Pinia object stays stable while login fields change.
 globalThis.__bodyUser.userInfo.id = 'account-b';
 resolve({ sleepDuration: 400 }); await pending;

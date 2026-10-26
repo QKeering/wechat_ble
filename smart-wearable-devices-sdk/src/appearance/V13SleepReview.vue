@@ -1,55 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { getSleepOverview, getSleepSegment } from '@/common/api/homeDetail';
-import { useUserStore } from '@/stores/user';
-import { resolveRingProtocol } from '@/sdk/ring-ble';
-import { isSuspiciousRwSleepRecord } from '@/utils/sleepDataQuality';
+import { computed, onMounted } from 'vue';
 import { durationText } from './preferences';
-import { clock, intervalStyle, reviewDates, validReviewMinutes, type SleepReviewRow } from './sleepReview';
-
+import { clock, intervalStyle, reviewDates } from './sleepReview';
+import { useSleepReview } from './useSleepReview';
 const props = defineProps<{ date: string }>();
 const emit = defineEmits<{ (event: 'select', date: string): void }>();
-const user = useUserStore();
-const rows = ref<SleepReviewRow[]>([]);
-const loading = ref(false);
-const error = ref('');
-let version = 0;
+const { rows, loading, error, load } = useSleepReview(() => props.date);
 const average = computed(() => {
   const values = rows.value.filter(row => !row.failed && row.minutes != null).map(row => row.minutes!);
   return values.length ? { minutes: Math.round(values.reduce((a, b) => a + b, 0) / values.length), count: values.length } : null;
 });
-const unwrap = (response: any) => response?.data ?? response?.result ?? response ?? {};
-const load = async () => {
-  const id = ++version;
-  const account = String(user.userInfo?.id || user.token || '');
-  rows.value = []; error.value = '';
-  if (!user.token) { loading.value = false; error.value = '登录后查看睡眠趋势'; return; }
-  loading.value = true;
-  const dates = reviewDates(props.date);
-  const result: SleepReviewRow[] = [];
-  // Two nights at a time; no unbounded history scan or eager all-history preload.
-  for (let offset = 0; offset < dates.length; offset += 2) {
-    const chunk = await Promise.all(dates.slice(offset, offset + 2).map(async date => {
-      try {
-        const config = { custom: { toast: false, catch: true } };
-        const [overview, segment] = await Promise.all([getSleepOverview({ date }, config), getSleepSegment({ date }, config)]);
-        const data = unwrap(segment), record = unwrap(overview);
-        const suspect = isSuspiciousRwSleepRecord({ protocol: resolveRingProtocol(user.deviceInfo || {}), durationMinutes: record.sleepDuration, awakeCount: record.awakeCount });
-        return { date, minutes: suspect ? null : validReviewMinutes(record.sleepDuration), start: String(data.startTime || ''), end: String(data.endTime || '') };
-      } catch { return { date, minutes: null, start: '', end: '', failed: true }; }
-    }));
-    if (id !== version) return;
-    if (String(user.userInfo?.id || user.token || '') !== account) { rows.value = []; loading.value = false; return; }
-    result.push(...chunk);
-  }
-  if (id !== version) return;
-  rows.value = result;
-  if (result.some(row => row.failed)) error.value = '部分日期加载失败，点击重试';
-  loading.value = false;
-};
-watch(() => props.date, load);
 onMounted(load);
-onUnmounted(() => { version += 1; });
 defineExpose({ refresh: load });
 </script>
 
@@ -65,7 +26,7 @@ defineExpose({ refresh: load });
       <view class="v13-review__axis"><text>20:00</text><text>00:00</text><text>04:00</text><text>08:00</text><text>12:00</text></view>
       <view v-for="row in rows" :key="row.date" class="v13-review__row" role="button" :aria-label="`${row.date} ${durationText(row.minutes)}`" @tap="emit('select', row.date)">
         <text class="v13-review__day">{{ row.date.slice(5).replace('-', '/') }}</text>
-        <view class="v13-review__track"><view v-if="intervalStyle(row)" class="v13-review__interval" :style="intervalStyle(row)!" /><text v-else class="v13-review__missing">{{ row.failed ? '加载失败' : '暂无完整时段' }}</text></view>
+        <view class="v13-review__track"><view v-if="intervalStyle(row)" class="v13-review__interval" :style="intervalStyle(row)!" /><text v-else class="v13-review__missing">{{ row.failed || row.intervalFailed ? '加载失败' : '暂无完整时段' }}</text></view>
         <text class="v13-review__duration">{{ row.minutes ? durationText(row.minutes) : '—' }}</text>
       </view>
       <text class="v13-copy">横条是已记录的起止时段，右侧单列实际睡眠量，两者并不等同。点击一晚查看详情。</text>
