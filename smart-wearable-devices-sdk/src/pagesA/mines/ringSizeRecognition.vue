@@ -3,6 +3,7 @@ import { useAppearancePage } from '@/appearance/useAppearance';
 const { isV13 } = useAppearancePage();
 import { computed, nextTick, ref } from 'vue';
 import { recognizeRingSizePhoto, submitRingSizeCorrection, type RingSizeRecognitionResult } from '@/api/ringSizeRecognition';
+import { appendRingDiagnosticLog } from '@/utils/ringDiagnosticLog';
 
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
 type HandSide = 'left' | 'right';
@@ -23,6 +24,7 @@ const RING_SIZE_OPTIONS = [6, 7, 8, 9, 10, 11, 12, 13];
 
 const imagePath = ref('');
 const isRecognizing = ref(false);
+const isChoosingPhoto = ref(false);
 const result = ref<RingSizeRecognitionResult | null>(null);
 const recognitionMessage = ref('拍摄后将自动识别，无需点击照片标点。');
 const showExample = ref(false);
@@ -183,12 +185,56 @@ const submitCorrection = async () => {
 };
 
 const chooseImage = () => {
-  if (isRecognizing.value) return;
+  if (isRecognizing.value || isChoosingPhoto.value) return;
   if (!targetFinger.value) {
     uni.showToast({ title: '请先选择待测手指', icon: 'none' });
     return;
   }
-  uni.chooseImage({
+  const fail = (error: unknown) => {
+    isChoosingPhoto.value = false;
+    const detail = error as { errMsg?: string; message?: string; errno?: number; errCode?: number };
+    const message = String(detail?.errMsg || detail?.message || error || '');
+    appendRingDiagnosticLog('RING SIZE', 'photo-picker-failed', { message: message.slice(0, 300), errno: detail?.errno, errCode: detail?.errCode });
+    if (/cancel/i.test(message) && !/auth|privacy|permission/i.test(message)) return;
+    const declaration = /not.*declared|privacy agreement/i.test(message) || detail?.errno === 112;
+    const denied = /auth|permission|deny|denied|privacy/i.test(message);
+    const content = declaration
+      ? '小程序拍照权限配置尚未完善，请反馈客服处理后重试。'
+      : denied ? '请检查微信中的小程序权限，以及 iPhone「设置 → 微信」中的相机和照片权限，再返回重试。'
+      : '未能打开相机或相册，请重新尝试；若仍失败，请更新微信后再试。';
+    recognitionMessage.value = content;
+    uni.showModal({ title: '无法选择照片', content, showCancel: false });
+  };
+  const acceptPhoto = (path: string, size?: number) => {
+    isChoosingPhoto.value = false;
+    if (!path) { fail(new Error('选择结果没有可用照片')); return; }
+    if (size && size > MAX_IMAGE_SIZE) {
+      uni.showToast({ title: '图片不能超过10MB', icon: 'none' });
+      return;
+    }
+    imagePath.value = path;
+    void recognizePhoto(path);
+  };
+  isChoosingPhoto.value = true;
+  appendRingDiagnosticLog('RING SIZE', 'photo-picker-start', {});
+  try {
+    // #ifdef MP-WEIXIN
+    const mediaApi = (globalThis as typeof globalThis & { wx?: { chooseMedia?: (options: {
+      count: number; mediaType: string[]; sourceType: string[]; sizeType: string[];
+      success: (res: { tempFiles?: Array<{ tempFilePath?: string; size?: number }> }) => void;
+      fail: (error: unknown) => void; complete: () => void;
+    }) => void } }).wx;
+    if (typeof mediaApi?.chooseMedia === 'function') {
+      mediaApi.chooseMedia({
+        count: 1, mediaType: ['image'], sourceType: ['camera', 'album'], sizeType: ['original'],
+        success: res => acceptPhoto(res.tempFiles?.[0]?.tempFilePath || '', res.tempFiles?.[0]?.size),
+        fail,
+        complete: () => { isChoosingPhoto.value = false; }
+      });
+      return;
+    }
+    // #endif
+    uni.chooseImage({
     count: 1,
     sizeType: ['original'],
     sourceType: ['camera', 'album'],
@@ -196,15 +242,12 @@ const chooseImage = () => {
       const path = res.tempFilePaths?.[0] || '';
       const tempFiles = Array.isArray(res.tempFiles) ? res.tempFiles : [];
       const file = tempFiles[0] as { size?: number } | undefined;
-      if (!path) return;
-      if (file?.size && file.size > MAX_IMAGE_SIZE) {
-        uni.showToast({ title: '图片不能超过10MB', icon: 'none' });
-        return;
-      }
-      imagePath.value = path;
-      void recognizePhoto(path);
-    }
-  });
+      acceptPhoto(path, file?.size);
+    },
+    fail,
+    complete: () => { isChoosingPhoto.value = false; }
+    });
+  } catch (error) { fail(error); }
 };
 </script>
 
