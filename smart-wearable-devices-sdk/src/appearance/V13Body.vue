@@ -66,18 +66,21 @@ defineExpose({ refresh: () => mode.value === 'trends' ? review.value?.refresh() 
         <view class="v13-body__sleep" role="button" @tap="detail('/homeDetail/sleepPage/sleepPage')">
           <view class="v13-body__section-line"><text>睡眠</text><uv-icon name="arrow-right" size="18" color="#102640" /></view>
           <view v-if="sleepMinutes" class="v13-body__sleep-value"><text>{{ Math.floor(sleepMinutes / 60) }}</text><text class="v13-body__sleep-unit">小时</text><text>{{ Math.round(sleepMinutes) % 60 }}</text><text class="v13-body__sleep-unit">分</text></view>
-          <text v-else class="v13-body__sleep-value v13-body__sleep-value--empty">暂无睡眠记录</text>
+          <text v-else class="v13-body__sleep-value v13-body__sleep-value--empty">{{ failed.sleep ? '睡眠记录暂未加载' : '暂无睡眠记录' }}</text>
+          <text v-if="failed.sleep && sleepMinutes" class="v13-copy">刷新失败，显示本次日期已加载的睡眠记录</text>
           <text class="v13-copy">{{ goal ? `睡眠目标 ${durationText(goal)}` : failed.goal ? '睡眠目标暂未加载，可重试' : '尚未设置睡眠目标' }}</text>
+          <text v-if="failed.goal && goal" class="v13-copy">目标读取失败，保留已加载目标</text>
           <text class="v13-body__link">查看这晚的记录与睡眠分期</text>
         </view>
         <view class="v13-body__metrics">
           <view v-for="item in measurements" :key="item.label" class="v13-body__metric" role="button" @tap="detail('/homeDetail/vitalSigns/vitalSigns')">
             <text class="v13-copy">{{ item.label }}</text>
             <view class="v13-body__metric-value">{{ item.value ?? '—' }}<text v-if="item.value != null">{{ item.unit }}</text></view>
-            <text class="v13-body__metric-caption">{{ item.value == null ? '暂无有效记录' : '来自当日同步记录' }}</text>
+            <text class="v13-body__metric-caption">{{ failed.vital ? (item.value == null ? '暂未加载，请重试' : '已加载记录，刷新失败') : item.value == null ? '暂无有效记录' : '来自当日同步记录' }}</text>
           </view>
         </view>
-        <view class="v13-row" role="button" @tap="detail('/homeDetail/exercise/exercise')"><view><text>{{ date === localDate() ? '今天的活动' : '当天的活动' }}</text><text class="v13-row__caption">{{ optionalNumber(activity.step) == null ? '暂无活动记录' : `${activity.step}步` }}{{ optionalNumber(activity.motionTime) == null ? '' : ` · 活动${activity.motionTime}分钟` }}</text></view><uv-icon name="arrow-right" color="#102640" size="15" /></view>
+        <view class="v13-row" role="button" @tap="detail('/homeDetail/exercise/exercise')"><view><text>{{ date === localDate() ? '今天的活动' : '当天的活动' }}</text><text class="v13-row__caption">{{ optionalNumber(activity.step) == null ? (failed.activity ? '活动记录暂未加载' : '暂无活动记录') : `${activity.step}步` }}{{ optionalNumber(activity.motionTime) == null ? '' : ` · 活动${activity.motionTime}分钟` }}</text></view><uv-icon name="arrow-right" color="#102640" size="15" /></view>
+        <text v-if="failed.activity" class="v13-copy">{{ optionalNumber(activity.step) == null ? '活动记录暂未加载，请重试' : '活动刷新失败，显示本次日期已加载记录' }}</text>
         <view class="v13-row" role="button" @tap="detail('/homeDetail/relaxStatus/relaxStatus')"><view><text>压力与放松</text><text class="v13-row__caption">看看一天里的状态变化</text></view><uv-icon name="arrow-right" color="#102640" size="15" /></view>
         <view class="v13-row" role="button" @tap="emit('report')"><view><text>生活习惯报告</text><text class="v13-row__caption">了解近期的生活节奏</text></view><uv-icon name="arrow-right" color="#102640" size="15" /></view>
         <view class="v13-row" role="button" @tap="emit('measure')"><view><text>全面测量</text><text class="v13-row__caption">沿用戒指当前支持的测量项目</text></view><uv-icon name="arrow-right" color="#102640" size="15" /></view>
