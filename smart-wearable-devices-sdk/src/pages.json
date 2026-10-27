@@ -288,6 +288,9 @@
             "enablePullDownRefresh": true
           }
         },
+        { "path": "metabolic/consent", "style": { "navigationBarTitleText": "代谢资料与授权", "navigationBarBackgroundColor": "#faf8f4" } },
+        { "path": "metabolic/history", "style": { "navigationBarTitleText": "代谢评估历史", "navigationBarBackgroundColor": "#faf8f4" } },
+        { "path": "metabolic/report", "style": { "navigationBarTitleText": "指定代谢报告", "navigationBarBackgroundColor": "#faf8f4" } },
         {
           "path": "deviceData",
           "style": {

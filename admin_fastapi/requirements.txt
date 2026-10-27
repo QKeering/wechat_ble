@@ -12,3 +12,4 @@ cryptography==44.0.0
 qrcode[pil]==8.2
 psutil==7.0.0
 dashscope==1.26.2
+tzdata==2026.5

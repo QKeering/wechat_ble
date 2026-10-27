@@ -12,7 +12,7 @@ export const METABOLIC_TARGETS = [
 export const hasMetabolicAccess = (cap: MetabolicCapabilities | null) =>
   cap?.featureAccess === true || cap?.featureAccess === 'allowed' || cap?.featureAccess === 'enabled';
 export const canReadMetabolic = (cap: MetabolicCapabilities | null) =>
-  hasMetabolicAccess(cap) && cap?.consentState === 'granted';
+  hasMetabolicAccess(cap) && cap?.consentState === 'granted' && Array.isArray(cap.allowedActions) && cap.allowedActions.includes('read');
 export const isMetabolicReportReadable = (overview: MetabolicOverview | null, cap: MetabolicCapabilities | null) =>
   overview?.state === 'ready' && Boolean(overview.report?.assessmentId) &&
   (!cap?.dataKind || cap.dataKind === overview.report?.dataKind) &&
@@ -51,6 +51,8 @@ export const metabolicCards = (report: MetabolicReport | null, cap: MetabolicCap
     sampledAt: readable ? measurement?.sampledAt || '' : '',
     matrix: readable ? measurement?.matrix || '' : '',
     method: readable ? measurement?.method || '' : '',
+    ldlMethod: readable ? measurement?.ldlMethod || '' : '',
+    fastingText: readable && typeof measurement?.fasting === 'boolean' ? (measurement.fasting ? '空腹' : '非空腹') : '',
     qcText: readable && measurement ? measurement.qcPass === false ? '质控未通过，不作健康评价' : measurement.qcPass === true ? '质控通过' : '未提供质控信息' : '',
     estimateText: readable ? estimateText : '授权后查看状态',
     reasons: readable && Array.isArray(estimate?.reasonCodes) ? estimate.reasonCodes.map(code => REASONS[code] || '当前条件暂不满足，请联系服务支持核查') : []

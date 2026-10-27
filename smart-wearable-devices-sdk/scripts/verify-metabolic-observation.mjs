@@ -5,8 +5,8 @@ await build({entryPoints:['src/composables/useMetabolicObservation.ts'],bundle:t
 await build({entryPoints:['src/utils/metabolicDisplay.ts'],bundle:true,platform:'node',format:'esm',outfile:'node_modules/.cache/metabolic-display-test.mjs'});
 const {useMetabolicObservation}=await import('../node_modules/.cache/metabolic-observation-test.mjs');
 const {metabolicCards,hasMetabolicAccess,isMetabolicReportReadable}=await import('../node_modules/.cache/metabolic-display-test.mjs');
-const cap={featureAccess:true,consentState:'granted',dataKind:'real'};
-const synthetic={...cap,dataKind:'synthetic',allowedActions:['view_synthetic']};
+const cap={featureAccess:true,consentState:'granted',dataKind:'real',allowedActions:['read']};
+const synthetic={...cap,dataKind:'synthetic',allowedActions:['read','view_synthetic']};
 const target={key:'interstitial_glucose',lastMeasurement:{value:5.6,unit:'mg/dL',qualifier:'>',qcPass:false,sampledAt:'sample-time',matrix:'interstitial_fluid'},estimate:{value:5.9,unit:'mmol/L',status:'model_not_ready',displayable:true}};
 const report={assessmentId:'fixture-only',dataKind:'real',targets:[target]};
 assert.equal(hasMetabolicAccess({consumerRelease:true}),false);

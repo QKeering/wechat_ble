@@ -1,10 +1,10 @@
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useUserStore } from '@/stores/user';
-import { getMetabolicCapabilities, getMetabolicOverview, MetabolicApiError, type MetabolicCapabilities, type MetabolicOverview } from '@/api/metabolic';
+import { getMetabolicCapabilities, getMetabolicOverview, getMetabolicReport, MetabolicApiError, type MetabolicCapabilities, type MetabolicOverview } from '@/api/metabolic';
 import { canReadMetabolic, hasMetabolicAccess, isMetabolicReportReadable } from '@/utils/metabolicDisplay';
 
 /** Memory-only, session-owned results; capabilities must precede health reads. */
-export const useMetabolicObservation = (includeReport = true) => {
+export const useMetabolicObservation = (includeReport = true, selectedId: () => string = () => '') => {
   const user = useUserStore();
   const capabilities = ref<MetabolicCapabilities | null>(null);
   const overview = ref<MetabolicOverview | null>(null);
@@ -13,7 +13,7 @@ export const useMetabolicObservation = (includeReport = true) => {
   const requestId = ref('');
   let version = 0, disposed = false;
   let pending: { owner: string; promise: Promise<void> } | null = null;
-  const session = () => JSON.stringify([user.userInfo?.id, user.token]);
+  const session = () => JSON.stringify([user.userInfo?.id, user.token, selectedId()]);
   const clear = () => { capabilities.value = null; overview.value = null; error.value = ''; requestId.value = ''; };
   const load = () => {
     if (disposed) return Promise.resolve();
@@ -27,7 +27,7 @@ export const useMetabolicObservation = (includeReport = true) => {
       if (!valid() || !cap) return;
       capabilities.value = cap;
       if (!includeReport || !canReadMetabolic(cap)) return;
-      const result = await getMetabolicOverview();
+      const result = selectedId() ? await getMetabolicReport(selectedId()) : await getMetabolicOverview();
       if (!valid()) return;
       requestId.value = result.requestId || '';
       // Fail closed for revoked/unknown states even if a stale report is attached.

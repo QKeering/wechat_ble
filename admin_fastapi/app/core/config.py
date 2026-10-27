@@ -55,6 +55,16 @@ class Settings(BaseSettings):
     ringfm_timeout_seconds: int = 12
     ringfm_bridge_debug: bool = False
 
+    # Metabolic business rollout and server-only service settings.
+    metabolic_enabled_user_ids: str = ""
+    metabolic_synthetic_user_ids: str = ""
+    metabolic_timeout_seconds: int = 60
+    metabolic_real_pdf_enabled: bool = False
+    metabolic_base_url: str = "https://www.qkeering.com/research"
+    metabolic_basic_username: str = ""
+    metabolic_basic_password: str = ""
+    metabolic_user_hash_secret: str = ""
+
     token_header: str = "Authorization"
     token_prefix: str = "Bearer "
     token_secret: str = "change-me"
