@@ -6,14 +6,16 @@ const {useMetabolicActions}=await import('../node_modules/.cache/metabolic-actio
 const user=globalThis.__metabolicUser=reactive({token:'session-a',userInfo:{id:'a'}});
 const storage=new Map(),requests=[],downloads=[],deleted=[],opened=[];let refreshes=0,clears=0;
 globalThis.uni={request:o=>requests.push(o),getStorageSync:k=>storage.get(k),setStorageSync:(k,v)=>storage.set(k,JSON.parse(JSON.stringify(v))),removeStorageSync:k=>storage.delete(k),downloadFile:o=>downloads.push(o),getFileSystemManager:()=>({unlink:o=>deleted.push(o.filePath),readFile:o=>o.success({data:'%PDF-'})}),openDocument:o=>{opened.push(o);o.success();},showModal:o=>o.success({confirm:true})};
-const cap=ref({featureAccess:true,consentState:'granted',allowedActions:['read','prepare','assess','pdf','revoke']});
+const cap=ref({featureAccess:true,dataKind:'real',consentState:'granted',allowedActions:['read','prepare','assess','pdf','revoke']});
 const scope=effectScope();const model=scope.run(()=>useMetabolicActions(cap,async()=>{refreshes++},()=>clears++));
 const flush=async()=>{for(let i=0;i<8;i++)await nextTick();};const reply=(data,statusCode=200)=>requests.shift().success({statusCode,data:{code:200,data}});
 let p=model.assess();await p;assert.equal(requests.length,0);
 p=model.prepare();await flush();reply({canAssess:true});await p;assert.equal(model.canAssess.value,true);
 p=model.assess();await flush();const first=requests.shift();const operationKey=first.data.operationKey;const duplicate=model.assess();await duplicate;assert.equal(requests.length,0);first.fail({errMsg:'timeout'});await p;assert.equal(model.pending.value.operationKey,operationKey);assert.equal(storage.size,1);
+cap.value.dataKind='synthetic';await flush();assert.equal(model.pending.value,null);assert.equal(model.preparation.value,null);cap.value.dataKind='real';await flush();assert.equal(model.pending.value.operationKey,operationKey);
 p=model.assess(true);await flush();assert.equal(requests[0].data.operationKey,operationKey);reply({state:'unknown',requestId:'metreq-'+'a'.repeat(48),retryable:true});await p;
 p=model.recover();await flush();assert.ok(requests[0].url.includes('/requests/metreq-'));reply({state:'succeeded',requestId:'metreq-'+'a'.repeat(48),result:{assessmentId:'fixture'}});await p;assert.equal(model.pending.value,null);assert.equal(storage.size,0);
+p=model.prepare();await flush();reply({canAssess:true});await p;
 p=model.assess();await flush();const old=requests.shift();const before=refreshes;user.token='session-b';user.userInfo.id='b';await flush();old.success({statusCode:200,data:{code:200,data:{state:'succeeded'}}});await p;assert.equal(refreshes,before);assert.equal(model.pending.value,null);
 p=model.download('fixture');await flush();const oldDownload=downloads.shift();user.token='session-c';user.userInfo.id='c';await flush();oldDownload.success({statusCode:200,tempFilePath:'old-private.pdf'});await p;assert.ok(deleted.includes('old-private.pdf'));assert.equal(opened.length,0);
 p=model.download('fixture');await flush();downloads.shift().success({statusCode:200,tempFilePath:'current-private.pdf'});await p;assert.equal(opened.length,1);assert.equal(opened[0].showMenu,false);

@@ -10,8 +10,10 @@ export const useMetabolicActions = (cap: Ref<MetabolicCapabilities | null>, refr
   const busy = ref(false), message = ref('');
   const preparation = ref<MetabolicPreparation | null>(null);
   const pending = ref<{ operationKey: string; requestId?: string; retryable?: boolean } | null>(null);
-  const session = () => JSON.stringify([user.userInfo?.id, user.token]);
-  const storageKey = () => `qkeer:metabolic-operation:${user.userInfo?.id || 'anonymous'}`;
+  let activeKind = String(cap.value?.dataKind || '');
+  const session = () => JSON.stringify([user.userInfo?.id, user.token, activeKind]);
+  const storageKey = () => user.userInfo?.id && ['real', 'synthetic'].includes(String(cap.value?.dataKind))
+    ? `qkeer:metabolic-operation:${user.userInfo.id}:${cap.value?.dataKind}` : '';
   let disposed = false;
   const files = new Set<string>();
   const removeFile = (filePath: string) => { files.delete(filePath); try { uni.getFileSystemManager().unlink({ filePath, fail: () => {} }); } catch {} };
@@ -20,13 +22,13 @@ export const useMetabolicActions = (cap: Ref<MetabolicCapabilities | null>, refr
     files.clear();
   };
   const restore = () => {
-    if (!user.token) return;
+    if (!user.token || !storageKey()) { pending.value = null; return; }
     const item = uni.getStorageSync(storageKey());
     pending.value = item && typeof item.operationKey === 'string' && /^[A-Za-z0-9_-]{8,100}$/.test(item.operationKey)
       ? { operationKey: item.operationKey, requestId: typeof item.requestId === 'string' ? item.requestId : undefined, retryable: typeof item.retryable === 'boolean' ? item.retryable : undefined } : null;
   };
   const allowed = (action: string) => hasMetabolicAccess(cap.value) && cap.value?.consentState === 'granted' && Array.isArray(cap.value.allowedActions) && cap.value.allowedActions.includes(action);
-  const store = () => { if (pending.value) uni.setStorageSync(storageKey(), pending.value); else uni.removeStorageSync(storageKey()); };
+  const store = () => { const key = storageKey(); if (!key) return; if (pending.value) uni.setStorageSync(key, pending.value); else uni.removeStorageSync(key); };
   const run = async (action: () => Promise<void>) => {
     if (busy.value || disposed) return;
     const owner = session(); busy.value = true; message.value = '';
@@ -108,6 +110,11 @@ export const useMetabolicActions = (cap: Ref<MetabolicCapabilities | null>, refr
       success: () => resolve(), fail: () => reject(new Error('无法打开PDF，请更新微信后重试')) }));
   });
   watch(session, () => { pending.value = null; preparation.value = null; busy.value = false; message.value = ''; removeFiles(); restore(); }, { flush: 'sync' });
+  watch(() => cap.value?.dataKind, kind => {
+    if (!kind) return;
+    if (kind !== activeKind) { activeKind = kind; preparation.value = null; pending.value = null; busy.value = false; message.value = ''; removeFiles(); }
+    restore();
+  }, { flush: 'sync' });
   onScopeDispose(() => { disposed = true; removeFiles(); });
   return { busy, message, preparation, pending, restore, prepare, assess, recover, revoke, download,
     canAssess: computed(() => allowed('assess') && preparation.value?.canAssess === true && !pending.value),
