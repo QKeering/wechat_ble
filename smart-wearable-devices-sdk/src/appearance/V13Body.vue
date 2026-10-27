@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { onHide, onShow } from '@dcloudio/uni-app';
 import V13Header from './V13Header.vue';
 import V13SleepReview from './V13SleepReview.vue';
+import MetabolicEntry from '@/components/MetabolicEntry.vue';
 import { localDate, useBodyRecords } from './useBodyRecords';
 import { durationText, optionalNumber } from './preferences';
 import { isSuspiciousRwSleepRecord } from '@/utils/sleepDataQuality';
@@ -84,6 +85,7 @@ defineExpose({ refresh: () => mode.value === 'trends' ? review.value?.refresh() 
         <view class="v13-row" role="button" @tap="detail('/homeDetail/relaxStatus/relaxStatus')"><view><text>压力与放松</text><text class="v13-row__caption">看看一天里的状态变化</text></view><uv-icon name="arrow-right" color="#102640" size="15" /></view>
         <view class="v13-row" role="button" @tap="emit('report')"><view><text>生活习惯报告</text><text class="v13-row__caption">了解近期的生活节奏</text></view><uv-icon name="arrow-right" color="#102640" size="15" /></view>
         <view class="v13-row" role="button" @tap="emit('measure')"><view><text>全面测量</text><text class="v13-row__caption">沿用戒指当前支持的测量项目</text></view><uv-icon name="arrow-right" color="#102640" size="15" /></view>
+        <MetabolicEntry />
       </template>
       <text class="v13-copy v13-body__note">缺失的指标保留为空。记录帮助了解自身状态，不用于医疗诊断。</text>
       </view>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import V13Body from '@/appearance/V13Body.vue';
+import MetabolicEntry from '@/components/MetabolicEntry.vue';
 import V13HabitReport from '@/appearance/V13HabitReport.vue';
 import { useAppearancePage } from '@/appearance/useAppearance';
 const { isV13 } = useAppearancePage();
@@ -354,6 +355,7 @@ onPullDownRefresh(async () => {
         />
       </view>
 
+      <MetabolicEntry />
       <view class="measure-guide mt-30 r-50 bg-white p-40">
         <view class="guide-title fs-36">全面测量</view>
         <view class="guide-desc mt-40 fs-32" style="color: #3d3d3d">我将从运动、皮肤温度、睡眠、心率、心率变异性、血氧、压力各项指标全面开始测量。</view>

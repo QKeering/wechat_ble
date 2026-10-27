@@ -280,6 +280,15 @@
       "root": "pagesA/healths",
       "pages": [
         {
+          "path": "metabolic/index",
+          "style": {
+            "navigationBarTitleText": "代谢观察",
+            "navigationBarBackgroundColor": "#faf8f4",
+            "navigationBarTextStyle": "black",
+            "enablePullDownRefresh": true
+          }
+        },
+        {
           "path": "deviceData",
           "style": {
             "navigationBarTitleText": "设备测量数据",
