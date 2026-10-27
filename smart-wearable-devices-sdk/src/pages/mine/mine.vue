@@ -2908,17 +2908,10 @@ const batteryPercent = computed(() => {
 });
 // Whether cached battery info can be shown.
 const shouldShowBatteryInfo = computed(() => {
-  // A legacy L19 may emit the charging notification immediately before some
-  // phone stacks report a transient GATT disconnect. Charging is a real device
-  // state and must remain visible while background recovery runs; otherwise
-  // the UI incorrectly replaces "充电中" with a reconnect button.
-  if (isMineBatteryCharging.value) {
-    return true;
-  }
-  if (isConnectedStatus.value) {
-    return true;
-  }
-  return false;
+  // Match home: while transport is reconnecting, the previous battery packet
+  // cannot confirm the current charger state. Keep the shared observation,
+  // but do not present its cached "charging" label as a live device status.
+  return isConnectedStatus.value;
 });
 const shouldShowLowBatteryHint = computed(() =>
   shouldShowBatteryInfo.value &&
