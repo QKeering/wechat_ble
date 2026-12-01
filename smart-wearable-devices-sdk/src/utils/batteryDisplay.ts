@@ -1,5 +1,5 @@
 export const getRawBatteryPercent = (value: unknown) => {
-  if (value == null || value === '') return null;
+  if ((typeof value !== 'number' && typeof value !== 'string') || value === '') return null;
   const normalized = String(value).replace('%', '').trim();
   if (!normalized) return null;
   const numeric = Number(normalized);
@@ -14,9 +14,11 @@ export const getRawBatteryPercent = (value: unknown) => {
 export const mapBatteryPercentForDisplay = (value: unknown) => {
   const raw = getRawBatteryPercent(value);
   if (raw == null) return null;
-  // The value from the device is already a percentage. Do not recalibrate it
-  // for display; a UI-only remap made the shown value differ from the RW data.
-  return Math.round(raw);
+  const ranges = [[0,7,0,4],[8,19,5,19],[20,39,20,44],[40,64,45,74],[65,84,75,91],[85,100,92,100]];
+  const rounded = Math.round(raw);
+  const range = ranges.find(([lo,hi]) => rounded >= lo && rounded <= hi)!;
+  const [lo,hi,min,max] = range;
+  return Math.round(min + (rounded-lo)/(hi-lo)*(max-min));
 };
 
 export const formatBatteryPercentForDisplay = (value: unknown, emptyText = '-') => {

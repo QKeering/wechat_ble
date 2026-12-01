@@ -1,0 +1,37 @@
+{
+  "complete": false,
+  "purpose": "P072 personal reference contract verification following user sleep-score document clarification",
+  "authoritativeLocalDocument": "E:\\qkeer\\code\\wechatAdmin_java后台 不改只做参考\\openapi.json",
+  "sha256": "66521d682c1b77e3590e8325a59fbb2168c2e14e7212ca1a8763e6d2ad84e9d3",
+  "documentVersion": "0.1.0",
+  "documentLocationStatus": "legacy reference directory; read only, no transfer or edits",
+  "currentBackendCaller": "E:/qkeer/code/wechat_ble/admin_fastapi/app/api/app.py:algorithm_report",
+  "currentAlgorithmPath": "/physicalHealth/sleepScore",
+  "openapiPath": "/api/physicalHealth/sleepScore",
+  "requestFields": [
+    "ts",
+    "hrv",
+    "activity",
+    "sleepType"
+  ],
+  "operationDescription": "睡眠得分（v2：HRV 真正纳入评分 + OSA 筛查）。响应对齐协议 {score, level}。",
+  "responseSchema": {
+    "additionalProperties": true,
+    "type": "object",
+    "title": "Response Sleep Score Api Physicalhealth Sleepscore Post"
+  },
+  "personalReferenceContract": {
+    "referenceWindow": "not defined",
+    "minimumValidDays": "not defined",
+    "referenceStatistic": "not defined",
+    "qualityEligibility": "not defined",
+    "HRVSourceCondition": "not defined"
+  },
+  "separateAnalyzeEndpoint": {
+    "path": "/v1/users/{user_id}/health/analyze",
+    "description": "临时测试分析端点：传入样本数组，立即运行 L3-L5 算法，返回完整报告。\n默认不写入数据库（persist_baseline=false），适合前端测试台使用。",
+    "eligibleAsProductionBaseline": false
+  },
+  "conclusion": "Sleep score input/output contract does not prove HRV personal baseline policy. Do not convert sample night-count requirements or temporary test analysis to production reference rules. Current P072 no-reference state retained.",
+  "deployment": false
+}

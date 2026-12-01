@@ -2,6 +2,8 @@
 import { useAppearancePage } from '@/appearance/useAppearance';
 import V13Header from '@/appearance/V13Header.vue';
 const { isV13 } = useAppearancePage();
+import {useDisplayPreferences} from '@/appearance/displayPreferences';
+const {displayStyle,motionClass}=useDisplayPreferences();
 import { computed, ref } from 'vue'
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app'
 import {
@@ -240,9 +242,7 @@ async function loadDetail(showLoading = true) {
   }
 }
 
-function goBack() {
-  uni.navigateBack()
-}
+function goBack(){const fallback=()=>uni.redirectTo({url:'/pages/family/family',fail:()=>uni.switchTab({url:'/pages/mine/mine'})});try{if(getCurrentPages().length<=1){fallback();return;}uni.navigateBack({fail:fallback});}catch{fallback();}}
 
 onLoad((query?: AnyRecord) => {
   memberId.value = Number(query?.memberId || 0)
@@ -259,7 +259,7 @@ onPullDownRefresh(async () => {
 </script>
 
 <template>
-  <view class="page" :class="{ 'v13-page v13-subpage v13-family': isV13 }">
+  <view class="page" :class="[{ 'v13-page v13-subpage v13-family': isV13 },isV13?motionClass:'']" :style="isV13?displayStyle:undefined">
     <V13Header v-if="isV13" title="亲友健康明细" back :back-action="goBack" />
     <view v-else class="nav">
       <view class="back" @tap="goBack">‹</view>

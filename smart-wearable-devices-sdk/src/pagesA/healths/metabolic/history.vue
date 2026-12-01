@@ -37,7 +37,7 @@ const open = (id?: string) => { if (id) uni.navigateTo({ url: `/pagesA/healths/m
 </script>
 <template><view class="history-page"><text class="title">评估历史</text><text>按评估时间从早到晚排列，每项对应独立快照。</text>
   <text v-if="error || message">{{ error || message }}</text>
-  <view v-for="item in items" :key="item.assessmentId" class="record" role="button" @tap="open(item.assessmentId)"><text>{{ item.assessmentAt || '未提供评估时间' }}</text><text>{{ item.dataKind === 'synthetic' ? '模拟联调' : '真实记录' }}</text><text>{{ item.assessmentId }}</text><text>查看此评估 ›</text></view>
+  <view v-for="item in items" :key="item.assessmentId" class="record" role="button" @tap="open(item.assessmentId)"><text>{{ item.assessmentAt || '未提供评估时间' }}</text><text>{{ item.resultKind === 'public_reference_ppg' ? '人群参考与PPG研究估计' : item.resultKind === 'formula_simulation' ? '公式模拟 · 非健康检测报告' : item.dataKind === 'synthetic' ? '模拟联调' : '真实记录' }}</text><text>{{ item.assessmentId }}</text><text>查看此评估 ›</text></view>
   <text v-if="readable && !busy && !items.length && !message">暂无评估记录</text>
   <button v-if="nextCursor != null && readable && !message" :disabled="busy" @tap="fetchPage(false)">{{ busy ? '读取中…' : '加载更多' }}</button>
   <button :disabled="busy" @tap="fetchPage(true)">重新加载</button>

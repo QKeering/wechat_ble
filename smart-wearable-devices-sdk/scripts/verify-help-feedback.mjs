@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import ts from 'typescript';
+import {transform} from 'esbuild';
+const source=fs.readFileSync('src/pagesA/mines/components/V2HelpFeedback.vue','utf8').split('<script setup lang="ts">')[1].split('</script>')[0];
+const ast=ts.createSourceFile('help.ts',source,ts.ScriptTarget.Latest,true);
+const declarations=ast.statements.filter(ts.isVariableStatement).flatMap(n=>[...n.declarationList.declarations]);
+const decl=name=>'const '+declarations.find(n=>n.name.getText(ast)===name).getText(ast)+';';
+const searchCode=(await transform(decl('questions')+decl('visibleQuestions'),{loader:'ts'})).code;
+const query={value:''},computed=fn=>({get value(){return fn();}});
+const search=new Function('query','computed',searchCode+';return visibleQuestions;')(query,computed);
+assert.equal(search.value.length,2);query.value='连接 同步';assert.equal(search.value[0].id,'sync');query.value='评分';assert.equal(search.value[0].id,'score');query.value='no-match';assert.equal(search.value.length,0);
+const handler=(await transform(ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='previewFeedback').getText(ast),{loader:'ts'})).code;
+let session='A',options,calls=0,emitted=[];
+const description={value:'不足'},opening={value:false},message={value:''};
+const uni={navigateTo:value=>{options=value;calls++;},showToast:()=>{}};
+const preview=new Function('owner','description','opening','message','uni',`let live=true,generation=0;${handler};return previewFeedback;`)(()=>session,description,opening,message,uni);
+preview();assert.equal(calls,0);assert.ok(message.value);
+description.value='本地测试：同步结束后仍无记录';preview();preview();assert.equal(calls,1,'single navigation');options.fail();options.complete();assert.equal(opening.value,false);assert.equal(description.value,'本地测试：同步结束后仍无记录');
+preview();description.value='已改动输入';options.success({eventChannel:{emit:(event,value)=>emitted.push(value)}});options.complete();assert.equal(emitted[0].description,'本地测试：同步结束后仍无记录','preview uses the tap-time text');
+preview();session='B';options.success({eventChannel:{emit:()=>{throw Error('must not emit old-account text');}}});
+console.log('PASS actual help search and preview: filtering, empty result, minimum text, single navigation, failed-open draft retention, frozen text and account isolation; no feedback sent');
+
+session='A';opening.value=false;description.value='本地测试：缺失预览通道时保留原文';preview();assert.doesNotThrow(()=>options.success({}));options.complete();assert.match(message.value,/原文已保留/);assert.equal(description.value,'本地测试：缺失预览通道时保留原文');
+opening.value=false;preview();assert.doesNotThrow(()=>options.success({eventChannel:{emit:()=>{throw Error('unavailable')}}}));assert.match(message.value,/未传递/);
+console.log('PASS missing or failing preview channel is recoverable and preserves original text');

@@ -21,5 +21,11 @@ assert.throws(() => check({ ...valid, state: 'report_ready' }));
 assert.ok(check({ ...valid, state: 'report_ready', report: { ...valid.report, safeToDisplay: true, biologicalAge: 39 } }).message.includes('39.0'));
 const page = fs.readFileSync('src/pagesA/mines/ppgCollection.vue', 'utf8');
 assert.ok(page.includes('.post(PPG_ASSESS_PATH,'));
-assert.ok(page.indexOf('validatePpgAssessmentResponse(response)') < page.indexOf("state.value = 'done'"));
+const checkedAt = page.indexOf('validatePpgAssessmentResponse(response)');
+assert.ok(checkedAt < page.indexOf("state.value = 'done'", checkedAt));
 console.log('PPG route and assessment receipt checks passed.');
+
+assert.equal(check({code:200,data:{code:200,data:valid}}).assessmentId, valid.report.assessmentId);
+assert.throws(()=>check({code:200,data:{...valid,report:{dataKind:"real"}}}), /assessmentId缺失/);
+
+assert.throws(() => check({detail:{code:"report_user_id_not_found",requestId:"r-4"}}), /r-4/);

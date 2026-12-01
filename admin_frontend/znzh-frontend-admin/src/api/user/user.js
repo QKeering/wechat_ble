@@ -115,3 +115,36 @@ export function getUserMeasurementAnomalyList(query) {
     params: query
   })
 }
+
+export function importL19Inventory(data) {
+  return request({
+    url: '/admin/l19Usage/importInventory',
+    method: 'post',
+    data,
+    headers: { 'Content-Type': 'multipart/form-data' }
+  })
+}
+
+export function getL19UsageSummary(query) {
+  return request({
+    url: '/admin/l19Usage/summary',
+    method: 'get',
+    params: query
+  })
+}
+
+export function getL19UsageDaily(query) {
+  return request({
+    url: '/admin/l19Usage/daily',
+    method: 'get',
+    params: query
+  })
+}
+
+export function getL19UsageDevices(query) {
+  return request({
+    url: '/admin/l19Usage/devices',
+    method: 'get',
+    params: query
+  })
+}

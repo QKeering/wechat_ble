@@ -1,0 +1,17 @@
+{
+  "complete": false,
+  "product": "XiaoQing V3",
+  "page": "P082",
+  "source": "P082.png",
+  "checks": [
+    "Source image and actual 150% text layout reviewed; report, detection, skip and age choices separately reachable.",
+    "Header incorrectly returned to chat while bottom returned topic home; fixed header to same-topic home, or home with no topic.",
+    "Actual browser header return after HMR preserved synthetic topic and current sleep snapshot.",
+    "Actual handler regression and production build passed; 28 protected runtime hashes intact."
+  ],
+  "limits": [
+    "Local synthetic session only; no detection or service submission, sharing confirmation or settings save.",
+    "Inline screenshots only; native/full visual acceptance incomplete."
+  ],
+  "deployed": false
+}

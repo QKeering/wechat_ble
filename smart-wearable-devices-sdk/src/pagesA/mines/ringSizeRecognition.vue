@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useAppearancePage } from '@/appearance/useAppearance';
 const { isV13 } = useAppearancePage();
+import {useDisplayPreferences} from '@/appearance/displayPreferences';
+const {displayStyle,motionClass}=useDisplayPreferences();
 import { computed, nextTick, ref } from 'vue';
 import { recognizeRingSizePhoto, submitRingSizeCorrection, type RingSizeRecognitionResult } from '@/api/ringSizeRecognition';
 import { appendRingDiagnosticLog } from '@/utils/ringDiagnosticLog';
@@ -26,6 +28,7 @@ const imagePath = ref('');
 const isRecognizing = ref(false);
 const isChoosingPhoto = ref(false);
 const result = ref<RingSizeRecognitionResult | null>(null);
+const lastRecognitionDetails = ref<RingSizeRecognitionResult | null>(null);
 const recognitionMessage = ref('拍摄后将自动识别，无需点击照片标点。');
 const showExample = ref(false);
 const selectedHand = ref<HandSide | ''>('');
@@ -52,10 +55,15 @@ const correctionPickerIndex = computed(() => {
 });
 const correctionPickerText = computed(() => correctionRingSize.value ? `实际合适：${correctionRingSize.value} 号` : '请选择实际合适的戒号');
 
+const hasSingleJointMeasurement = (recognized: RingSizeRecognitionResult) =>
+  recognized.calculationVersion === 'local-card-v2' || recognized.calculationVersion === 'local-card-v3';
 const hasKnuckleBasedResult = (recognized: RingSizeRecognitionResult) =>
-  (recognized.calculationVersion === 'knuckle-v2' || recognized.calculationVersion === 'local-card-v1')
+  (hasSingleJointMeasurement(recognized)
+    && typeof recognized.knuckleDiameterMm === 'number'
+    && typeof recognized.ringSize === 'number')
+  || ((recognized.calculationVersion === 'knuckle-v2' || recognized.calculationVersion === 'local-card-v1')
   && typeof recognized.wearingPositionDiameterMm === 'number'
-  && typeof recognized.knuckleDiameterMm === 'number';
+  && typeof recognized.knuckleDiameterMm === 'number');
 
 const toPublicRecognitionMessage = (message: string | undefined, fallback: string) => {
   const text = String(message || '').trim();
@@ -94,6 +102,7 @@ const toggleExample = () => {
 
 const rerunForSelectedFinger = () => {
   result.value = null;
+  lastRecognitionDetails.value = null;
   correctionRingSize.value = null;
   correctionNote.value = '';
   correctionSubmitted.value = false;
@@ -120,6 +129,7 @@ const recognizePhoto = async (path: string) => {
   }
   isRecognizing.value = true;
   result.value = null;
+  lastRecognitionDetails.value = null;
   correctionRingSize.value = null;
   correctionNote.value = '';
   correctionSubmitted.value = false;
@@ -127,7 +137,14 @@ const recognizePhoto = async (path: string) => {
   uni.showLoading({ title: '正在自动识别', mask: true });
   try {
     const recognized = await recognizeRingSizePhoto(path, targetFinger.value);
+    lastRecognitionDetails.value = recognized;
     if (recognized.status === 'ok') {
+      if (recognized.calculationVersion === 'local-card-v3'
+        && (recognized.recognitionRelease !== 'ring-size-20261028.3'
+          || recognized.measurementRelease !== 'ring-outline-20261028.3')) {
+        recognitionMessage.value = '识别服务正在更新，本次结果暂不可用，请稍后重试。';
+        return;
+      }
       if (!hasKnuckleBasedResult(recognized)) {
         recognitionMessage.value = '识别服务正在更新，请稍后重新识别。';
         return;
@@ -148,6 +165,29 @@ const recognizePhoto = async (path: string) => {
     isRecognizing.value = false;
     uni.hideLoading();
   }
+};
+
+const copyRecognitionDetails = () => {
+  const value = lastRecognitionDetails.value;
+  if (!value) return;
+  // Deliberately exclude photo paths, image bytes, account IDs and tokens.
+  uni.setClipboardData({ data: JSON.stringify({
+    recognitionRelease: value.recognitionRelease,
+    recognitionFingerprint: value.recognitionFingerprint,
+    measurementRelease: value.measurementRelease,
+    measurementFingerprint: value.measurementFingerprint,
+    measurementRuntime: value.measurementRuntime,
+    inputBytes: value.inputBytes,
+    inputFingerprint: value.inputFingerprint,
+    calculationVersion: value.calculationVersion,
+    status: value.status,
+    failureCode: value.failureCode,
+    targetFinger: value.targetFinger,
+    ringSize: value.ringSize,
+    widthMm: value.measuredFingerWidthMm,
+    estimatedDiameterMm: value.measuredFingerDiameterMm,
+    conversionRatio: value.fittingConversionRatio,
+  }, null, 2) });
 };
 
 const selectCorrectionRingSize = (event: { detail?: { value?: string | number } }) => {
@@ -252,7 +292,7 @@ const chooseImage = () => {
 </script>
 
 <template>
-  <view class="ring-size-page" :class="{ 'v13-page v13-subpage v13-mine-detail': isV13 }">
+  <view class="ring-size-page" :class="[{ 'v13-page v13-subpage v13-mine-detail': isV13 },isV13?motionClass:'']" :style="isV13?displayStyle:undefined">
     <view class="section-card finger-card">
       <view class="section-title">选择待测手指</view>
       <view class="section-subtitle">仅测量你选择的手指，避免多根手指同时入镜时识别错误。</view>
@@ -285,8 +325,9 @@ const chooseImage = () => {
       <view class="section-title">拍摄要求</view>
       <view class="composition-rule"><text>拍摄范围：画面只能保留待测手和一张完整标准卡片。</text> 请移开键盘、纸张格线、其他卡片和杂物。</view>
       <view class="guide-row"><text class="guide-number">1</text><text>选择{{ targetFingerLabel || '待测手指' }}后，把手背和标准信用卡的完整长边一起拍入镜头。</text></view>
-      <view class="guide-row"><text class="guide-number">2</text><text>取下{{ targetFingerLabel || '待测手指' }}上的现有戒指；手指和卡片平放在纯色桌面，完整可见。</text></view>
+      <view class="guide-row"><text class="guide-number">2</text><text>取下戒指，五指自然分开；手和卡片平放桌面，卡片靠近待测手指，四个角完整可见。</text></view>
       <view class="guide-row"><text class="guide-number">3</text><text>从正上方拍摄，光线均匀。请拍卡片背面或遮挡卡号，避免个人信息入镜。</text></view>
+      <view class="reference-note">只需拍照，无需手动描线。系统会自动检查卡片和手指边缘，不合格时提示具体重拍原因。</view>
       <view class="privacy-tip">照片仅用于本次服务端本地识别；后端不保存原图，也不会上传给第三方识别平台。</view>
       <view class="example-heading" @tap="toggleExample">
         <view class="example-title">拍摄示范</view>
@@ -332,28 +373,32 @@ const chooseImage = () => {
     </view>
 
     <view v-if="imagePath && !isRecognizing && !result" class="error-card">{{ recognitionMessage }}</view>
+    <view v-if="lastRecognitionDetails && !isRecognizing" class="reference-note">
+      <text>识别版本：{{ lastRecognitionDetails.recognitionRelease || '未提供' }}</text>
+      <view class="text-action" @tap="copyRecognitionDetails">复制识别详情</view>
+    </view>
 
       <view v-if="result" class="result-card">
         <view class="result-heading">
           <view>
             <view class="result-overline">自动识别结果</view>
-            <view class="result-title">建议戒号 <text>{{ result.ringSize }}</text> 号</view>
+            <view class="result-title">估算戒号 <text>{{ result.ringSize }}</text> 号</view>
             <view class="result-target">测量手指：{{ result.targetFingerLabel || targetFingerLabel }}</view>
-            <view class="result-rule">已按佩戴处与指关节较宽位置推荐</view>
+            <view class="result-rule">照片估算仅供参考，请以实际试戴为准</view>
         </view>
         <view class="quality-badge" :class="{ medium: result.qualityLabel === '中' }">
-          {{ result.calculationVersion === 'local-card-v1' ? '本地卡片标定' : '已通过两次自动测量复核' }}
+          {{ result.provider === 'local' ? '待试戴确认' : '自动测量参考' }}
         </view>
       </view>
-      <view class="result-data">
-        <view><text>佩戴处宽度</text><strong>{{ result.wearingPositionDiameterMm || result.measuredFingerWidthMm || result.measuredFingerDiameterMm }} mm</strong></view>
+      <view class="result-data" :class="{ compact: hasSingleJointMeasurement(result) }">
+        <view v-if="!hasSingleJointMeasurement(result)"><text>佩戴处宽度</text><strong>{{ result.wearingPositionDiameterMm || result.measuredFingerWidthMm || result.measuredFingerDiameterMm }} mm</strong></view>
         <view><text>指关节通行宽度</text><strong>{{ result.knuckleDiameterMm || result.measuredFingerWidthMm || result.measuredFingerDiameterMm }} mm</strong></view>
-        <view><text>推荐戒指内径</text><strong>{{ result.innerDiameterMm }} mm</strong></view>
+        <view><text>对应尺码内径</text><strong>{{ result.innerDiameterMm }} mm</strong></view>
       </view>
       <view v-if="result.referenceKind === 'ruler'" class="reference-note">已自动按直尺 0–5cm 刻度（50mm）换算。</view>
       <view v-else class="reference-note">已自动按标准卡片长边（85.6mm）换算。</view>
       <view v-for="warning in result.warnings || []" :key="warning" class="result-warning">{{ warning }}</view>
-      <view class="result-note">结果用于试戴前推荐；若处于相邻尺码、指关节较宽或天气炎热，请优先选择可顺利经过指关节的尺码。</view>
+      <view class="result-note">单张照片无法测得完整手指周长，请勿仅凭估算结果购买。建议用试戴套件确认舒适且能顺利经过关节的尺码。</view>
       <view class="correction-card">
         <view class="correction-title">结果不准确？提交试戴后的实际戒号</view>
         <view class="correction-desc">仅当自动推荐不合适时提交。该数据会作为后续校准的参考，不保存本次照片。</view>
@@ -421,6 +466,7 @@ const chooseImage = () => {
 .result-rule { margin-top: 6rpx; color: #718096; font-size: 22rpx; }
 .quality-badge.medium { background: #fff5dd; color: #c37a08; }
 .result-data { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14rpx; margin-top: 30rpx; }
+.result-data.compact { grid-template-columns: repeat(2, 1fr); }
 .result-data view { padding: 18rpx 12rpx; border-radius: 18rpx; background: rgba(255, 255, 255, 0.78); }
 .result-data text, .result-data strong { display: block; }
 .result-data text { color: #7f899a; font-size: 21rpx; }

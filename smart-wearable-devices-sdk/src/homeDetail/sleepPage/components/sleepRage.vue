@@ -14,6 +14,14 @@ const props = defineProps({
   }
 });
 
+// Render the recorded wall clock without exposing the ISO date separator.
+const clockLabel = (value: unknown): string => {
+  if (typeof value !== 'string') return '--:--';
+  const match = value.trim().match(/^(?:\d{4}-\d{2}-\d{2}[T ])?(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/);
+  if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) return '--:--';
+  return `${match[1]}:${match[2]}`;
+};
+
 const STAGE_NAME_MAP: Record<string, SleepStageName> = {
   '1': '清醒',
   awake: '清醒',
@@ -83,7 +91,7 @@ const stageTotals = computed(() => {
 });
 
 const stageStats = computed(() => {
-  const values = SLEEP_STAGE_ORDER.map((name) => ({
+  const values = SLEEP_STAGE_ORDER.filter((name) => name !== '小睡').map((name) => ({
     name,
     minutes: stageTotals.value[name] || 0,
     color: SLEEP_STAGE_COLORS[name]
@@ -182,12 +190,10 @@ watch(
         <slot></slot>
       </view>
     </view>
-    <view class="mt-20">
-      <view class="ta-l fs-48">
-        <text>{{ sleepSegmentObj.startTime || '00:00' }}</text>
-        <text>-</text>
-        <text>{{ sleepSegmentObj.endTime || '00:00' }}</text>
-      </view>
+    <view class="mt-20 ta-l fs-48">
+      <text>{{ clockLabel(sleepSegmentObj.startTime) }}</text>
+      <text>－</text>
+      <text>{{ clockLabel(sleepSegmentObj.endTime) }}</text>
     </view>
     <view class="sleep-range-content">
       <view class="sleep-range-chart">

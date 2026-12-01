@@ -8,7 +8,7 @@ export const appearanceTabs = (template: AppearanceTemplate) => template === 'v1
 
 /** Null stays missing: a missing measurement must never become a zero. */
 export const optionalNumber = (value: unknown): number | null => {
-  if (value == null || typeof value === 'boolean' || String(value).trim() === '') return null;
+  if ((typeof value!=='number'&&typeof value!=='string') || String(value).trim() === '') return null;
   const number = Number(value);
   return Number.isFinite(number) && number >= 0 ? number : null;
 };
@@ -19,3 +19,15 @@ export const durationText = (minutes: unknown) => {
   const total = Math.round(value);
   return `${Math.floor(total / 60)}小时${total % 60}分`;
 };
+
+/** Round the total once, so 59.7 minutes becomes 1h00 instead of 0h00. */
+export const durationParts=(value:unknown)=>{
+ const minutes=optionalNumber(value);if(minutes==null||minutes<=0)return null;
+ const total=Math.round(minutes);return {hours:Math.floor(total/60),minutes:total%60};
+};
+
+/** A daily sleep total cannot exceed a full day. Zero is absence, not an observed night. */
+export const dailySleepMinutes=(value:unknown):number|null=>{
+ const minutes=optionalNumber(value);return minutes!=null&&minutes>0&&minutes<=1440?minutes:null;
+};
+export const invalidDailySleepMinutes=(value:unknown)=>value!=null&&String(value).trim()!==''&&(optionalNumber(value)==null||Number(value)>1440);

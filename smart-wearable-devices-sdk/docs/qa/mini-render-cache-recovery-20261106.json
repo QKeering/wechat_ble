@@ -1,0 +1,18 @@
+{
+  "complete": false,
+  "symptom": "User screenshot shows boolean values/event identifiers rendered in Today text fields",
+  "finding": "Current generated V13Today.js and WXML field mappings inspected and consistent; screenshot consistent with stale mixed-generation render artifacts, not yet proven",
+  "actions": [
+    "Closed project via official CLI",
+    "Rebuilt mp-weixin successfully",
+    "Artifact verification passed: source package 2085548 bytes",
+    "Cleaned only compile cache via official CLI",
+    "Reopened project successfully"
+  ],
+  "notChanged": [
+    "No source UI redesign",
+    "No storage/auth/session cache cleared",
+    "No upload or release"
+  ],
+  "verificationLimit": "New window located; screenshot capture still timed out, visual recovery not confirmed"
+}

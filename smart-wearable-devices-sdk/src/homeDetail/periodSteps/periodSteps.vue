@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useAppearance } from "@/appearance/useAppearance";
+const {isV13}=useAppearance();
 import { ref, computed } from 'vue';
 import { onLoad , onShow} from '@dcloudio/uni-app';
 import { addGirlHealth } from '@/common/api/homeDetail';
@@ -333,7 +335,7 @@ onLoad(async () => {
 </script>
 
 <template>
-  <view class="page-wrap">
+  <view class="page-wrap" :class="{'v2-cycle':isV13}">
     <!-- 顶部导航 -->
     <uv-navbar placeholder leftIcon="" bgColor="#eef0f5">
       <template #left>
@@ -1001,3 +1003,5 @@ onLoad(async () => {
   }
 }
 </style>
+
+<style scoped>.v2-cycle{background:#f5f9fb!important;color:#24485c}.v2-cycle :deep(.uv-navbar__content){background:#f5f9fb!important}.v2-cycle .period-week-card{box-shadow:none;border:0}.v2-cycle .period-intro-text{font-family:inherit}</style>

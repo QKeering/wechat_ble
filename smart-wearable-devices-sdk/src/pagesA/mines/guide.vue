@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useAppearancePage } from '@/appearance/useAppearance';
 const { isV13 } = useAppearancePage();
+import {useDisplayPreferences} from '@/appearance/displayPreferences';
+const {displayStyle,motionClass}=useDisplayPreferences();
 import { computed, ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { getfqaGuidList } from '@/common/api/userGuide';
@@ -103,7 +105,7 @@ onLoad(async () => {
 });
 </script>
 <template>
-  <view class="mine-list-page p-30" :class="{ 'v13-page v13-subpage v13-mine-detail': isV13 }">
+  <view class="mine-list-page p-30" :class="[{ 'v13-page v13-subpage v13-mine-detail': isV13 },isV13?motionClass:'']" :style="isV13?displayStyle:undefined">
     <view class="page-title">使用指南</view>
     <view
       v-for="item in displayedGuideItems"

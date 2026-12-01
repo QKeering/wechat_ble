@@ -1,0 +1,23 @@
+{
+  "page": "P063 family subpages",
+  "date": "2026-11-06",
+  "changes": "11 subpages bind local display preferences and reduced-motion class; shared family text/control reading styles",
+  "runtime": "CUA actual acceptInvite at390px with150% preference",
+  "observed": {
+    "labelFontPx": 20.28,
+    "buttonFontPx": 24.96,
+    "buttonHeightPx": 59.03125,
+    "horizontalOverflow": false
+  },
+  "restored": [
+    "standard100%",
+    "classic appearance",
+    "default browser viewport"
+  ],
+  "limitations": [
+    "Only empty invitation layout observed",
+    "Other10 subpage all-state layout pending",
+    "No invitation lookup/acceptance or account data transmission performed"
+  ],
+  "fullAcceptance": false
+}

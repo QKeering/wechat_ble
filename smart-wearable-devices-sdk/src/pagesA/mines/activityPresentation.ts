@@ -1,0 +1,3 @@
+export const activityLabels:Record<string,string>={ongoing:'进行中',upcoming:'即将开始',ended:'已结束',withdrawn:'已下架'};
+function parts(value:string){const n=Date.parse(value);if(!Number.isFinite(n))return null;const d=new Date(n+8*3600000);return {year:d.getUTCFullYear(),month:d.getUTCMonth()+1,day:d.getUTCDate(),hour:String(d.getUTCHours()).padStart(2,'0'),minute:String(d.getUTCMinutes()).padStart(2,'0')};}
+export function activityTime(start:string,end:string){const a=parts(start),b=parts(end);if(!a||!b)return '时间待确认';const day=(p:any)=>`${p.year}年${p.month}月${p.day}日`;const time=(p:any)=>`${p.hour}:${p.minute}`;return day(a)===day(b)?`${day(a)} ${time(a)}—${time(b)}`:`${day(a)} ${time(a)} 至 ${day(b)} ${time(b)}`;}

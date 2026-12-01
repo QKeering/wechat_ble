@@ -1,5 +1,5 @@
 <template>
-  <view class="period-detail-page">
+  <view class="period-detail-page" :class="{'v2-cycle':isV13}">
     <!-- 编辑经期弹窗：置于根节点下，脱离 canvas 层叠上下文 -->
     <EditPeriodModal ref="editModalRef" @save="onSaveEdit" />
 
@@ -92,6 +92,8 @@
 </template>
 
 <script setup lang="ts">
+import { useAppearance } from "@/appearance/useAppearance";
+const {isV13}=useAppearance();
 import { computed, ref, watch } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { getGirlHealth, getHealthTempStats, getUserGirlHealthAll } from '@/common/api/homeDetail';
@@ -1674,3 +1676,5 @@ function onCloseIntro() {
   line-height: 1.5;
 }
 </style>
+
+<style scoped>.v2-cycle{background:#f5f9fb!important;color:#24485c}.v2-cycle :deep(.uv-navbar__content){background:#f5f9fb!important}.v2-cycle .period-week-card{box-shadow:none;border:0}.v2-cycle .period-intro-text{font-family:inherit}</style>

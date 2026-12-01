@@ -1246,6 +1246,7 @@ export const useRingBLE = (options: UseRingBLEOptions = {}) => {
       deviceName: sourceDevice?.displayName || sourceDevice?.deviceName || sourceDevice?.name || sourceDevice?.localName || preferredName,
       uniMacId: protocol === 'rw' ? connectionMac : sourceDevice?.uniMacId || connectionMac,
       fromScan: fromScan || Boolean(sourceDevice),
+      allowScanIdentityFallback: (inputDevice as any)?.allowScanIdentityFallback === true,
       protocol,
       sourceDevice: connectSourceDevice,
       bindAfterConnected: true

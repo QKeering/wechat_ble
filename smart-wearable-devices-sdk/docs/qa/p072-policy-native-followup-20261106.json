@@ -1,0 +1,18 @@
+{
+  "complete": false,
+  "scope": "P072 confirmed policy lookup and approved-account native observation attempt",
+  "policySource": "E:/qkeer/PM/轻刻小程序与小轻_V13/轻刻小程序与小轻_V13/数据解读到行动_内容与交互规范_V13.md:32",
+  "finding": "Source explicitly requires data-team supplied and reviewed HRV computation, quality threshold and personal reference conditions. Demonstration values are not a confirmed production algorithm.",
+  "searchScope": "PM text/md/rst/html/json plus backend docs; sleep-service baseline lookup",
+  "nativeObservation": {
+    "userSetup": "User reported approved account V3 opened",
+    "windowPresent": true,
+    "screenshot": "capture timeout",
+    "accessibility": "Outer panes only, no page text/controls",
+    "acceptance": "Not verified"
+  },
+  "nextRequiredEvidence": [
+    "Readable native WebView surface for approved-account branch",
+    "Confirmed sleep scoring interface personal-HRV reference contract"
+  ]
+}

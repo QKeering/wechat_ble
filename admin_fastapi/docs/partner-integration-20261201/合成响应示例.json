@@ -1,0 +1,76 @@
+{
+  "note": "全部为合成示例，字段以真实返回为准；不包含客户数据或真实游标",
+  "verify_request": {
+    "request_id": "demo_verify_0001",
+    "device_id": "sn:DEMO_RING_0001"
+  },
+  "verify_success": {
+    "status": "matched",
+    "authorized": true,
+    "user_id": "ts_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "request_id": "demo_verify_0001",
+    "match_method": "device",
+    "access_basis": "record_consistency_identity_link",
+    "verification_id": "cv_synthetic",
+    "verification_kind": "record_consistency",
+    "verification_at": "2026-12-01T00:00:00+00:00"
+  },
+  "samples_response": {
+    "status": "ok",
+    "schema_version": "tiansui_ring_data_v1",
+    "user_id": "ts_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "dataset": "samples",
+    "items": [
+      {
+        "record_id": "health_raw:1001",
+        "revision": "synthetic-revision-not-live",
+        "dataset": "samples",
+        "source": "health_raw",
+        "record_time": "2026-12-01T08:00:00+08:00",
+        "timezone": "Asia/Shanghai",
+        "updated_at": "2026-12-01T08:10:00+08:00",
+        "uploaded_at": "2026-12-01T08:10:00+08:00",
+        "device": {
+          "mac": "020000000001",
+          "serial": null,
+          "binding_valid_from": null,
+          "binding_valid_to": null,
+          "attribution": "persisted_record_owner_not_historical_binding"
+        },
+        "algorithm_version": null,
+        "protocol": null,
+        "source_type": null,
+        "firmware_version": null,
+        "origin": "source_provenance_unconfirmed",
+        "deleted": false,
+        "values": {
+          "heart_rate": {
+            "value": 68,
+            "unit": "bpm",
+            "kind": "stored_source",
+            "quality": "source_quality_unconfirmed"
+          },
+          "hrv": {
+            "value": null,
+            "unit": "ms",
+            "kind": "device_reported_or_derived_unconfirmed",
+            "quality": "missing"
+          }
+        },
+        "quality": [
+          "HRV_DEFINITION_AND_QUALITY_UNCONFIRMED"
+        ]
+      }
+    ],
+    "has_more": false,
+    "next_cursor": null,
+    "scanned_records": 1,
+    "excluded_records": 0,
+    "exclusion_reasons": {},
+    "empty_reason": null,
+    "incremental_mode": "updates_and_inserts",
+    "sync_watermark": "2026-12-01T08:12:00+08:00",
+    "request_id": "hd_synthetic_example"
+  },
+  "品牌": "轻刻"
+}

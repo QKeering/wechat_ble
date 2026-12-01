@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
 
@@ -87,9 +88,26 @@ def initialize_schema(db: Session) -> None:
           create_time datetime not null, update_time datetime not null,
           unique(user_id, fortune_date)
         )""",
+        f"""create table if not exists h5_ringfm_result_feedback (
+          id {pk}, feedback_id varchar(64) not null unique, feedback_key varchar(64) not null,
+          user_id bigint not null, disease_id varchar(128) not null, disease_name varchar(128) null,
+          observation_days integer not null, data_cutoff varchar(64) null,
+          research_index varchar(32) null, result_display varchar(128) null,
+          feedback_value varchar(16) not null, reason_code varchar(64) null, comment text null,
+          result_snapshot_json {json_type} not null,
+          create_time datetime not null, update_time datetime not null,
+          unique(user_id, feedback_key)
+        )""",
     ]
     for ddl in tables:
         db.execute(text(ddl))
+    feedback_columns = {
+        column["name"] for column in inspect(db.get_bind()).get_columns("h5_ringfm_result_feedback")
+    }
+    if "reason_code" not in feedback_columns:
+        db.execute(text("alter table h5_ringfm_result_feedback add column reason_code varchar(64) null"))
+    if "comment" not in feedback_columns:
+        db.execute(text("alter table h5_ringfm_result_feedback add column comment text null"))
     now = datetime.now()
     for order, (content_id, title, category, reason, duration, tags) in enumerate(DEFAULT_CONTENT, 1):
         exists = db.execute(text("select id from h5_intervention_content where content_id=:content_id"), {"content_id": content_id}).scalar()
@@ -171,6 +189,94 @@ def save_daily_fortune(
     return {**payload, "provider": provider, "model": model, "cached": False}
 
 
+def _ringfm_feedback_key(
+    disease_id: str, observation_days: int, data_cutoff: str | None,
+    research_index: Any,
+) -> str:
+    canonical = "|".join((
+        disease_id.strip(), str(observation_days), (data_cutoff or "").strip(),
+        "" if research_index is None else str(research_index).strip(),
+    ))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def get_ringfm_feedback(
+    db: Session, user_id: int, disease_id: str, observation_days: int,
+    data_cutoff: str | None, research_index: Any,
+) -> dict[str, Any] | None:
+    feedback_key = _ringfm_feedback_key(disease_id, observation_days, data_cutoff, research_index)
+    row = db.execute(text("""select feedback_id,feedback_value,reason_code,comment,update_time
+      from h5_ringfm_result_feedback where user_id=:uid and feedback_key=:fkey limit 1"""),
+      {"uid": user_id, "fkey": feedback_key}).mappings().first()
+    if not row:
+        return None
+    return {
+        "feedbackId": row.get("feedback_id"),
+        "feedback": row.get("feedback_value"),
+        "reasonCode": row.get("reason_code"),
+        "comment": row.get("comment") or "",
+        "updatedAt": str(row.get("update_time") or ""),
+    }
+
+
+def save_ringfm_feedback(
+    db: Session, user_id: int, disease_id: str, payload: dict[str, Any],
+) -> dict[str, Any]:
+    feedback_value = str(payload.get("feedback") or "").strip().lower()
+    if feedback_value not in {"accurate", "inaccurate"}:
+        raise ValueError("反馈只能是 accurate 或 inaccurate")
+    allowed_reasons = {
+        "too_high", "too_low", "feeling_mismatch", "data_issue", "unclear", "other",
+    }
+    reason_code = str(payload.get("reasonCode") or "").strip().lower()
+    if feedback_value == "inaccurate" and reason_code not in allowed_reasons:
+        raise ValueError("请选择不符合的原因")
+    if feedback_value == "accurate":
+        reason_code = ""
+    comment = str(payload.get("comment") or "").strip()[:500]
+    observation_days = int(payload.get("days") or 30)
+    if observation_days not in {7, 15, 30, 90}:
+        raise ValueError("观察窗口不可用")
+    disease_id = disease_id.strip()[:128]
+    if not disease_id:
+        raise ValueError("研究信号不能为空")
+    data_cutoff = str(payload.get("dataCutoff") or "").strip()[:64] or None
+    research_index = payload.get("researchIndex")
+    feedback_key = _ringfm_feedback_key(disease_id, observation_days, data_cutoff, research_index)
+    now = datetime.now()
+    params = {
+        "fid": uuid4().hex, "fkey": feedback_key, "uid": user_id, "did": disease_id,
+        "name": str(payload.get("diseaseName") or "").strip()[:128] or None,
+        "days": observation_days, "cutoff": data_cutoff,
+        "idx": None if research_index is None else str(research_index)[:32],
+        "display": str(payload.get("resultDisplay") or "").strip()[:128] or None,
+        "feedback": feedback_value,
+        "reason": reason_code or None,
+        "comment": comment or None,
+        "snapshot": _json(payload.get("resultSnapshot") if isinstance(payload.get("resultSnapshot"), dict) else {}),
+        "now": now,
+    }
+    existing = db.execute(text("""select id,feedback_id from h5_ringfm_result_feedback
+      where user_id=:uid and feedback_key=:fkey limit 1"""), params).mappings().first()
+    if existing:
+        db.execute(text("""update h5_ringfm_result_feedback set feedback_value=:feedback,
+          reason_code=:reason,comment=:comment,disease_name=:name,result_display=:display,
+          result_snapshot_json=:snapshot,update_time=:now
+          where id=:id"""), {**params, "id": existing["id"]})
+        feedback_id = existing["feedback_id"]
+    else:
+        db.execute(text("""insert into h5_ringfm_result_feedback
+          (feedback_id,feedback_key,user_id,disease_id,disease_name,observation_days,data_cutoff,
+           research_index,result_display,feedback_value,reason_code,comment,result_snapshot_json,create_time,update_time)
+          values(:fid,:fkey,:uid,:did,:name,:days,:cutoff,:idx,:display,:feedback,:reason,:comment,:snapshot,:now,:now)"""), params)
+        feedback_id = params["fid"]
+    db.commit()
+    return {
+        "feedbackId": feedback_id, "feedback": feedback_value,
+        "reasonCode": reason_code or None, "comment": comment, "updatedAt": now.isoformat(),
+    }
+
+
 def content_list(db: Session, user_id: int, category: str | None = None) -> list[dict[str, Any]]:
     rows = db.execute(text("""select c.*, coalesce(f.is_favorite,0) as favorite
       from h5_intervention_content c left join h5_intervention_favorite f
@@ -222,6 +328,51 @@ def save_action(db: Session, table: str, id_column: str, user_id: int, content_i
           {"iid":item_id,"uid":user_id,"cid":content_id,"typ":feedback_type,"reason":payload.get("reason"),"scene":payload.get("sceneId"),"idem":idem,"payload":_json(payload),"now":now})
     db.commit()
     return {"id": item_id, "duplicate": False}
+
+
+def action_hub_records(db: Session, user_id: int, day: date) -> list[dict[str, Any]]:
+    rows = db.execute(text("""select c.checkin_id,c.content_id,c.action,c.payload_json,c.create_time,i.title,i.category
+        from h5_intervention_checkin c left join h5_intervention_content i on i.content_id=c.content_id
+        where c.user_id=:uid and c.create_time>=:start and c.create_time<:end
+        order by c.id desc limit 5000"""), {"uid": user_id, "start": day - timedelta(days=1), "end": day + timedelta(days=2)}).mappings().all()
+    latest = {}
+    for row in rows:
+        try:
+            payload = json.loads(row["payload_json"] or "{}")
+        except (ValueError, TypeError):
+            payload = {}
+        record_day = str(payload.get("recordDate") or row["create_time"])[:10]
+        if record_day != day.isoformat() or row["content_id"] in latest:
+            continue
+        latest[row["content_id"]] = {"id": row["checkin_id"], "contentId": row["content_id"],
+            "title": row["title"] or "已归档行动", "category": row["category"], "action": row["action"],
+            "recordDate": record_day, "updatedAt": str(row["create_time"]), "source": "self_selected",
+            "note": str(payload.get("note") or "")[:500]}
+    return list(latest.values())
+
+
+def save_hub_checkin(db: Session, user_id: int, content_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    today = datetime.now(timezone(timedelta(hours=8))).date()
+    if payload.get("recordDate") != today.isoformat():
+        raise ValueError("目前只支持记录今天的行动，历史日期仅供查看。")
+    action = payload.get("action")
+    if action not in {"started", "completed", "skipped"}:
+        raise ValueError("不支持的行动状态。")
+    if action == "completed" and payload.get("confirmed") is not True:
+        raise ValueError("请先确认已完成本次行动。")
+    # Serialize updates for this authenticated user across MySQL workers.
+    suffix = " for update" if db.get_bind().dialect.name == "mysql" else ""
+    db.execute(text("select id from app_user where id=:uid" + suffix), {"uid": user_id}).first()
+    current = next((r for r in action_hub_records(db, user_id, today) if r["contentId"] == content_id), None)
+    if current and current["action"] in {"completed", "skipped"}:
+        db.commit()
+        return {"id": current["id"], "duplicate": True, "action": current["action"]}
+    if action in {"completed", "skipped"} and not current:
+        raise ValueError("请先开始这项行动。")
+    canonical = f"hub-{user_id}-{today.isoformat()}-{content_id}-{action}"
+    clean = {"action": action, "recordDate": today.isoformat(), "sceneId": "action-hub",
+             "confirmed": payload.get("confirmed") is True, "note": str(payload.get("note") or "").strip()[:500]}
+    return dict(save_action(db, "h5_intervention_checkin", "checkin_id", user_id, content_id, clean, canonical), action=action)
 
 
 def save_events(db: Session, user_id: int, events: list[dict[str, Any]], idem: str | None) -> dict[str, Any]:

@@ -5,7 +5,15 @@ const API_BASE = (((import.meta as any).env?.VITE_API_BASE as string | undefined
 export type RingSizeRecognitionResult = {
   status: 'ok' | 'needs_retry' | 'pending_key' | 'error';
   message: string;
-  calculationVersion?: 'knuckle-v2' | 'local-card-v1';
+  calculationVersion?: 'knuckle-v2' | 'local-card-v1' | 'local-card-v2' | 'local-card-v3';
+  requiresTryOn?: boolean;
+  recognitionRelease?: string;
+  recognitionFingerprint?: string;
+  measurementRelease?: string;
+  measurementFingerprint?: string;
+  measurementRuntime?: Record<string, string>;
+  inputBytes?: number;
+  inputFingerprint?: string;
   provider?: string;
   model?: string;
   referenceKind?: 'ruler' | 'card';

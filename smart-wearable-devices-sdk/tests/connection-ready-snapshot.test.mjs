@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import {ref,computed} from 'vue';
+const source=fs.readFileSync('src/composables/useRingBleSdk.ts','utf8');
+const start=source.indexOf('const connectedRaw = await connectLegacyRing');
+const end=source.indexOf('lastCommunicationReadyAt = Date.now()',start);
+const commit=source.slice(start,end).match(/deviceInfo\.value = \{ \.\.\.connected \};/)[0];
+const scan={deviceId:'ios-uuid',mac:'B0:06:02:25:12:26'};
+const deviceInfo=ref(scan);
+const ready=computed(()=>Boolean(deviceInfo.value.deviceId&&deviceInfo.value.serviceId&&deviceInfo.value.cmdCharId&&deviceInfo.value.dataCharId));
+assert.equal(ready.value,false);
+Object.assign(scan,{serviceId:'service',cmdCharId:'write',dataCharId:'notify',notifyEnabled:true});
+assert.equal(ready.value,false,'raw adapter mutation leaves the cached scan-only result unchanged');
+vm.runInNewContext(commit,{deviceInfo,connected:scan});
+assert.equal(ready.value,true,'connection result must publish a fresh reactive snapshot before business check');
+assert.equal(deviceInfo.value.mac,'B0:06:02:25:12:26');
+console.log('PASS scan-only cached readiness is invalidated by connection result publication');

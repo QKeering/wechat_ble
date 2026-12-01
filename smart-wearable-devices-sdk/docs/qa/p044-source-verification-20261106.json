@@ -1,0 +1,33 @@
+{
+  "page": "P044",
+  "complete": false,
+  "directory": "E:/qkeer/code/wechat_ble/smart-wearable-devices-sdk",
+  "sourceReviewed": [
+    "src/pagesA/mines/planReminder.vue",
+    "src/appearance/reminderState.ts"
+  ],
+  "commands": [
+    {
+      "command": "node scripts/verify-reminder-choice.mjs",
+      "exitCode": 0
+    },
+    {
+      "command": "node scripts/verify-reminder-list.mjs",
+      "exitCode": 0
+    }
+  ],
+  "verified": [
+    "Explicit no-reminder confirmation separate from saving plan",
+    "Frozen retry and exact versioned receipt",
+    "Cancelled choice and conflict guard",
+    "Failed read does not show old confirmed state",
+    "Return to original task or saved plan fallback",
+    "Owner isolation and logged-out list makes no account request"
+  ],
+  "notVerified": [
+    "Actual subscription/provider integration",
+    "Native visual appearance",
+    "Real account state transitions"
+  ],
+  "productCodeChanged": false
+}

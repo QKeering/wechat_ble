@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useAppearance } from "@/appearance/useAppearance";
+const {isV13}=useAppearance();
 import { onLoad } from '@dcloudio/uni-app';
 import { useUserStore } from '@/stores/user';
 import { useRingStore } from '@/stores';
@@ -28,7 +30,7 @@ const startQuestionnaire = () => {
 </script>
 
 <template>
-  <view class="page-wrap">
+  <view class="page-wrap" :class="{'v2-cycle':isV13}">
     <!-- 顶部导航 -->
     <uv-navbar placeholder leftIcon="" bgColor="#f5f0ee">
       <template #left>
@@ -207,3 +209,5 @@ const startQuestionnaire = () => {
   }
 }
 </style>
+
+<style scoped>.v2-cycle{background:#f5f9fb!important;color:#24485c}.v2-cycle :deep(.uv-navbar__content){background:#f5f9fb!important}.v2-cycle .period-week-card{box-shadow:none;border:0}.v2-cycle .period-intro-text{font-family:inherit}</style>

@@ -34,3 +34,15 @@ assert.equal(buildSleepFactors({}, segment, {}, {}, { avgValue: 35.7, metricSour
 assert.equal(buildSleepFactors({}, segment, {}, {}, { avgValue: 35.7, metricSource: 'daily-summary-fallback' })[4].value, '未采集到睡眠期温度');
 assert.equal(buildSleepFactors({}, segment, {}, {}, {}, true)[4].value, '此型号不支持体温');
 console.log('Sleep factor data checks passed.');
+
+for(const bad of [false,true,[],[0],{},'']){
+ const result=buildSleepFactors({awakeCount:bad}, {chartDataSection:[null,false,[],{time:'浅睡',value:380},{time:'清醒',value:bad}]}, {avgValue:bad,metricSource:'sleep-window-raw'});
+ assert.equal(result[2].progress,null,'Malformed awake duration must not imply 100% efficiency');
+ assert.equal(result[6].progress,null,'Malformed awake duration must not imply 0% awake');
+ assert.equal(result[7].value,'缺少夜间清醒记录');
+ assert.equal(result[0].value,'未采集到有效数据');
+}
+assert.equal(buildSleepFactors({awakeCount:1.5},segment)[7].value,'缺少夜间清醒记录');
+assert.equal(buildSleepFactors({awakeCount:0},{chartDataSection:[{time:'浅睡',value:119.6},{time:'清醒',value:0}]})[1].value,'2小时0分钟');
+assert.equal(buildSleepFactors({awakeCount:0},{chartDataSection:[{time:'浅睡',value:380},{time:'清醒',value:0}]})[6].value,'0%（按已记录分期）');
+console.log('PASS malformed stages and numeric types remain missing; explicit zero retained; duration rounds once');

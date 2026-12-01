@@ -1,0 +1,26 @@
+{
+  "page": "P031",
+  "product": "XiaoQing 3.0",
+  "directory": "E:/qkeer/code/xiaoqing3",
+  "date": "2026-11-05",
+  "environment": "Existing local QA frontend 5193, synthetic QA topic only",
+  "browserEvidence": [
+    "Selected existing synthetic topic through visible UI",
+    "Opened scope page; sleep checked and feeling unchecked reflected existing scope, not altered",
+    "Verified report disclosure default collapsed and expansion exposes retry/source checkbox/record-entry",
+    "Collapsed report disclosure and scrolled; primary confirmation, no-data alternative, source and memory links visible"
+  ],
+  "screenshotEvidence": "Inline CUA screenshots inspected; no durable screenshot file path was returned",
+  "notPerformed": [
+    "No new authorization confirmed",
+    "No chat submitted",
+    "No production deployment",
+    "Expiry/revocation/full-state visual acceptance"
+  ],
+  "verification": [
+    "35 V3 scripts passed",
+    "build:xiaoqing3 passed",
+    "28 protected runtime files unchanged"
+  ],
+  "complete": false
+}

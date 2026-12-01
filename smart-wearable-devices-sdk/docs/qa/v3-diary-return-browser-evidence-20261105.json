@@ -1,0 +1,23 @@
+{
+  "product": "XiaoQing V3",
+  "environment": "localhost5193 frontend + isolated synthetic QA backend5194",
+  "scope": "P013/P019 date return and unsaved diary navigation",
+  "verified": [
+    "Date input onInput updates selected day; observed native onChange-only path did not update state",
+    "Historical 2026-11-02 diary shows matching heading/date",
+    "Unsaved explicitly QA-labeled feeling and text restored after footer return and reentry",
+    "Inline reread confirmation canceled with keep input",
+    "Header return retains selected date; subsequent diary reentry restores same draft"
+  ],
+  "notVerified": [
+    "Production user data",
+    "Cloud save/write and version conflict via UI",
+    "All state matrix rows",
+    "Full source-matched visual and true device acceptance"
+  ],
+  "limitations": [
+    "Original native JavaScript confirmation test did not prove cancellation; replaced with inline confirmation and reverified",
+    "Screenshots only tool-inline, no saved screenshot artifact"
+  ],
+  "complete": false
+}

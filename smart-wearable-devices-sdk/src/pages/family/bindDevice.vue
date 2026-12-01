@@ -2,6 +2,8 @@
 import { useAppearancePage } from '@/appearance/useAppearance';
 import V13Header from '@/appearance/V13Header.vue';
 const { isV13 } = useAppearancePage();
+import {useDisplayPreferences} from '@/appearance/displayPreferences';
+const {displayStyle,motionClass}=useDisplayPreferences();
 import { computed, ref } from 'vue';
 import { onLoad, onUnload } from '@dcloudio/uni-app';
 import { bindFamilyDevice, bindFamilyRelationDevice, type FamilyDeviceBindPayload } from '@/common/api/family';
@@ -193,7 +195,7 @@ onUnload(() => {
 </script>
 
 <template>
-  <view class="page" :class="{ 'v13-page v13-subpage v13-family': isV13 }">
+  <view class="page" :class="[{ 'v13-page v13-subpage v13-family': isV13 },isV13?motionClass:'']" :style="isV13?displayStyle:undefined">
     <V13Header v-if="isV13" title="绑定父母设备" back />
     <uv-navbar v-else placeholder title="绑定父母设备" bgColor="#f1f3f6"></uv-navbar>
 

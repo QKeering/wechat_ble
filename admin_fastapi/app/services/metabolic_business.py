@@ -190,6 +190,9 @@ def _run(db: Session, user_id: int, request_id: str, invoke: Callable[[dict, str
         if job["operation"] == "revoke":
             if result.get("state") != "revoked":
                 fail("撤回结果暂未确认", 502, "metabolic_invalid_revoke_response")
+            reference_snapshots = metadata.tables.get("app_metabolic_reference_snapshot")
+            if reference_snapshots is not None:
+                db.execute(reference_snapshots.delete().where(reference_snapshots.c.scope == scope))
             evidence = json.loads(row["payload_json"])
             evidence["profile"] = {}  # Retain consent time/version/purposes, not its personal profile cache.
             db.execute(consents.update().where(consents.c.scope == scope).values(state="revoked", revoked_at=now(), payload_json=frozen(evidence)))
@@ -312,6 +315,26 @@ def assess(db: Session, user_id: int, operation_key: str) -> dict:
         if raw.get("data_kind") != expected_kind or not raw.get("assessment_id"):
             fail("评估快照不一致", 502, "metabolic_snapshot_mismatch")
         return client.normalize_assessment(raw, user_id=user_id)
+    return _run(db, user_id, request_id, invoke)
+
+
+def assess_formula(db: Session, user_id: int, operation_key: str, ppg: dict) -> dict:
+    row, kind = _active(db, user_id)
+    body = {"app_user_id": gateway.user_key(user_id), "data_kind": kind,
+            "idempotency_key": "met-formula-" + hashlib.sha256(frozen([row["epoch"], operation_key]).encode()).hexdigest(),
+            "calculation_mode": "ppg_formula_simulation", "ppg": ppg}
+    request_id = _job(db, row, "assessment", operation_key, body)
+    def invoke(original, expected_kind):
+        raw = gateway.json_request("/assessments", method="POST", payload=original)
+        if (raw.get("data_kind") != expected_kind or not raw.get("assessment_id") or
+            raw.get("status") != "simulated" or raw.get("result_kind") != "formula_simulation" or
+            raw.get("is_simulated") is not True or raw.get("calculation_mode") != "ppg_formula_simulation" or
+            not raw.get("display_notice")):
+            fail("公式模拟来源暂未确认", 502, "metabolic_formula_source_invalid")
+        report = client.normalize_assessment(raw, user_id=user_id)
+        if report.get("isSimulated") is not True or not report.get("displayNotice"):
+            fail("公式模拟来源暂未确认", 502, "metabolic_formula_source_invalid")
+        return report
     return _run(db, user_id, request_id, invoke)
 
 

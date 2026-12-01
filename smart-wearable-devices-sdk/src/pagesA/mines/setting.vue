@@ -2,6 +2,8 @@
 <script setup lang="ts">
 import { useAppearancePage } from '@/appearance/useAppearance';
 const { isV13 } = useAppearancePage();
+import {useDisplayPreferences} from '@/appearance/displayPreferences';
+const {displayStyle,motionClass}=useDisplayPreferences();
 import { computed, onUnmounted, ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { getBindInfo } from '@/common/api/device';
@@ -301,7 +303,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <view class="p-30" :style="{ paddingBottom: paddingBottomVal + 'rpx' }" :class="{ 'v13-page v13-subpage v13-mine-detail': isV13 }">
+  <view class="p-30" :style="[{ paddingBottom: paddingBottomVal + 'rpx' },isV13?displayStyle:undefined]" :class="[{ 'v13-page v13-subpage v13-mine-detail': isV13 },isV13?motionClass:'']">
     <view>
       <view class="mb-50 fs-36 pl-40 pr-40 mb-50">设置目标</view>
       <view>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onBeforeUnmount } from 'vue';
 import { ref, computed, watch, nextTick } from 'vue';
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import { applyVitalSignsLineStyle, baseOption } from '@/homeDetail/vitalSigns/echartOptions';
@@ -489,13 +490,14 @@ const cancelMeasurement = async () => {
   uni.showToast({ title: '已结束测量', icon: 'none' });
 };
 // 开始测量
+const reopenActiveMeasurement = () => {
+  if (isVitalMeasurementLocked.value && vitalMeasurementLockKind.value === 'heart_rate') { void showMeasureWaitingPopup(); }
+};
+uni.$on('qkeer:reopen-vital-measurement', reopenActiveMeasurement);
+onBeforeUnmount(() => uni.$off('qkeer:reopen-vital-measurement', reopenActiveMeasurement));
 const handleMeasure = () => {
   if (isVitalMeasurementLocked.value) {
-    if (measureStatus.value === 'measuring' && vitalMeasurementLockKind.value === 'heart_rate') {
-      void showMeasureWaitingPopup();
-    } else {
-      showVitalMeasurementBusy();
-    }
+    uni.$emit('qkeer:reopen-vital-measurement');
     return;
   }
   // 如果勾选了不再提示，直接开始测量

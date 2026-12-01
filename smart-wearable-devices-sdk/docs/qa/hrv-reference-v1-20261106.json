@@ -1,0 +1,30 @@
+{
+  "complete": false,
+  "ruleVersion": "hrv-personal-reference-v1",
+  "implemented": [
+    "28-day historical-only baseline",
+    "14 nights and recent-7-day gate",
+    "quality/provenance and device/algorithm isolation",
+    "median and linear P25/P75",
+    "7-day trend with 4 nights",
+    "owner-scoped versioned nightly evidence store and read API",
+    "Mini HRV and reference page display",
+    "V3 scoped HRV definition display"
+  ],
+  "verification": {
+    "backendTests": 11,
+    "backendTestsPassed": true,
+    "apiImport": true,
+    "miniBuild": true,
+    "miniSourceBytes": 2089717,
+    "v3Build": true,
+    "protectedRuntimeFiles": 28,
+    "hrvAndPersonalReferenceChecks": true
+  },
+  "remaining": [
+    "No production quality source provides the required metric/algorithm/main-sleep coverage provenance yet; historical unqualified values not promoted",
+    "Actual native and production endpoint acceptance not performed"
+  ],
+  "deployed": false,
+  "documentation": "E:/qkeer/code/wechat_ble/admin_fastapi/docs/HRV_PERSONAL_REFERENCE_V1_20261106.md"
+}

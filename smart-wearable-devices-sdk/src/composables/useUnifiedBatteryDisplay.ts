@@ -42,6 +42,7 @@ const getBatteryStatus = (item: Record<string, any> | null | undefined) => {
   if (textStatus != null && String(textStatus).trim() !== '') return textStatus;
 
   const statusCode = item?.metrics?.chargingStatus ?? item?.chargingStatus;
+  if((typeof statusCode!=='number'&&typeof statusCode!=='string')||String(statusCode).trim()==='')return undefined;
   if (Number(statusCode) === 1) return '充电中';
   if (Number(statusCode) === 2) return '已充满';
   if (Number(statusCode) === 0) return '未充电';
@@ -132,6 +133,13 @@ const findLatestBatteryPacket = (userStore: StoreLike, ringStore: StoreLike) => 
       const rawItem = source[itemIndex];
       const item = rawItem as Record<string, any>;
       const type = item?.type || item?.dataType || item?.sourceType;
+      // A generic measurement `value` (for example heart rate 72) is not a
+      // battery percentage. Only battery packets or explicit battery fields
+      // can participate in battery source selection.
+      const hasExplicitBattery = [item, item?.metrics].some(fields => fields &&
+        ['battery', 'batteryLevel', 'battery_level', 'batteryValue', 'batteryPercent', 'battery_percent']
+          .some(key => fields[key] != null && fields[key] !== ''));
+      if (type !== 'battery' && !hasExplicitBattery) continue;
       const value = getBatteryValue(item);
       const status = getBatteryStatus(item);
       const isBatteryState = isBatteryChargingLike(value, status) || isBatteryChargedLike(value, status);

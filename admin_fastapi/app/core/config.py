@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./qkeer_admin.db"
     redis_url: str = "redis://127.0.0.1:6379/0"
     other_api_base_url: str = ""
+    sleep_score_independent_metrics_enabled: bool = False  # legacy flag; no longer sends unapproved hrvRecords
+    sleep_score_base_url: str = "https://www.qkeering.com/api"
     wx_miniapp_appid: str = ""
     wx_miniapp_secret: str = ""
     sms_provider: str = ""
@@ -34,6 +36,10 @@ class Settings(BaseSettings):
     dashscope_api_key: str = ""
     dashscope_chat_model: str = "qwen3.7-plus"
     dashscope_compatible_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    ring_size_vision_api_key: str = ""
+    ring_size_vision_model: str = "qwen3-vl-plus"
+    ring_size_vision_base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    ring_size_vision_timeout_seconds: int = 90
     volcengine_ark_api_key: str = ""
     volcengine_ark_base_url: str = "https://ark.cn-beijing.volces.com/api/v3"
     doubao_chat_model: str = ""
@@ -54,9 +60,28 @@ class Settings(BaseSettings):
     ringfm_bridge_secret: str = ""
     ringfm_timeout_seconds: int = 12
     ringfm_bridge_debug: bool = False
-
-    # Metabolic business rollout and server-only service settings.
-    metabolic_enabled_user_ids: str = ""
+    # Partner OpenAPI is disabled until the two independent HMAC secrets are
+    # configured.  Do not reuse the App login secret for this surface.
+    openapi_token_hash_secret: str = ""
+    openapi_cursor_secret: str = ""
+    openapi_token_ttl_seconds: int = 900
+    openapi_max_data_window_days: int = 31
+    openapi_ringfm_rate_per_minute: int = 6
+    openapi_ringfm_max_concurrent: int = 1
+    # Temporary partner integration guard: public routes are fixed to this
+    # external/internal user pair and never accept a caller-selected user ID.
+    openapi_fixed_external_user_id: str = "231"
+    openapi_fixed_internal_user_id: int = 231
+    # JSON array or comma-separated dot paths approved by RingFM maintenance.
+    # An empty value fails closed and exposes no upstream response fields.
+    openapi_ringfm_allowed_fields: str = ""
+    bioage_base_url: str = "https://www.qkeering.com/research"
+    bioage_basic_username: str = ""
+    bioage_basic_password: str = ""
+    bioage_user_hash_secret: str = ""
+    bioage_timeout_seconds: int = 20
+    # Explicit business rollout; independent of research model publication.
+    metabolic_enabled_user_ids: str = "*"
     metabolic_synthetic_user_ids: str = ""
     metabolic_timeout_seconds: int = 60
     metabolic_real_pdf_enabled: bool = False
@@ -64,8 +89,20 @@ class Settings(BaseSettings):
     metabolic_basic_username: str = ""
     metabolic_basic_password: str = ""
     metabolic_user_hash_secret: str = ""
+    bioage_synthetic_test_user_ids: str = ""
+
+    tiansui_identity_token_sha256: str = ""
+    tiansui_identity_scope: str = ""
+    tiansui_activities_enabled: bool = False
+    tiansui_report_ocr_enabled: bool = False
+    tiansui_report_ocr_endpoint: str = ""
+    tiansui_report_ocr_token: str = ""
+    partner_identity_hash_secret: str = ""
 
     token_header: str = "Authorization"
+    # Public enterprise/customer-service identifiers; not a personal WeChat account.
+    xiaoqing_wechat_corp_id: str = ""
+    xiaoqing_wechat_kf_url: str = ""
     token_prefix: str = "Bearer "
     token_secret: str = "change-me"
     admin_token_expire_minutes: int = 30

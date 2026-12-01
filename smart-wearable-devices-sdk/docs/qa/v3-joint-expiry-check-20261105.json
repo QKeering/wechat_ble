@@ -1,0 +1,17 @@
+{
+  "complete": false,
+  "product": "XiaoQing V3",
+  "page": "P086",
+  "reference": "P086.png",
+  "evidence": [
+    "Inspected original P086 screenshot against current JointExplanation component structure; genuine scoped response replaces reference sample content.",
+    "Actual component effect schedules expiry rerender, clears prior timer, and hides response and source labels after time advances past expiry without navigation.",
+    "Existing actual component cases verify matching scope version, revoked and expired scope, no completed response, memory-only vs text-only, follow-up retention without send."
+  ],
+  "verification": "node scripts/verify-joint-explanation.mjs passed",
+  "limits": [
+    "Lifecycle test uses controlled time; native visual and real production-service acceptance unverified.",
+    "No production changes in this checkpoint; regression added only."
+  ],
+  "deployed": false
+}

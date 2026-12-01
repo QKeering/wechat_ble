@@ -1,3 +1,5 @@
+import { bleConnectionTraceContext } from '@/utils/bleConnectionTrace';
+import { rememberScanIdentityPair, matchesScanIdentityPair, restoreCompactScanIdentityPair } from '@/utils/scanIdentityCompatibility';
 import { computed, ref, shallowRef } from 'vue';
 import { reportReceivedBatteryLog } from '@/utils/deviceBatteryLog';
 import {
@@ -105,6 +107,7 @@ export interface UseRingBleSdkOptions {
 }
 
 export interface ConnectRingDeviceOptions {
+  allowScanIdentityFallback?: boolean;
   deviceId: string;
   deviceName: string;
   uniMacId?: string;
@@ -385,6 +388,7 @@ const getScannedAdvertisedMac = (device?: RingDeviceInfo | null) => {
 
 const getTrustedScannedAdvertisedMac = (device?: RingDeviceInfo | null) => {
   const rawMac = getRawScannedAdvertisedMac(device);
+  if (matchesScanIdentityPair(device?.deviceId, getExplicitMacFromDevice(device), rawMac)) return getExplicitMacFromDevice(device);
   if (rawMac) return rawMac;
   return getFreshRuntimeScanMatchedMac(device);
 };
@@ -394,6 +398,17 @@ const isStrictBoundScanCandidate = (target: RingDeviceInfo, candidate?: RingDevi
   if (hasConflictingProtocols(target, candidate) && !canRecoverBoundRwScanProtocol(target, candidate)) return false;
 
   const targetMacKey = normalizeFullBleMacKey(getBoundReconnectMac(target));
+  if (resolveRingProtocol(target) === 'legacy' && resolveRingProtocol(candidate) === 'legacy') {
+    const restored = restoreCompactScanIdentityPair(candidate.deviceId, targetMacKey,
+      getExplicitMacFromDevice(candidate), getRawScannedAdvertisedMac(candidate), candidate.advertisHex,
+      Number(candidate.lastSeenAt || 0), Date.now(), SCAN_MATCH_CONTEXT_TTL_MS);
+    if (restored && !(candidate as Record<string, unknown>).__compactIdentityReported) {
+      (candidate as Record<string, unknown>).__compactIdentityReported = true;
+      appendRingDiagnosticLog('RW CONNECT', 'reconnect-compact-scan-identity-restored', {
+        deviceId: candidate.deviceId, boundMac: getBoundReconnectMac(target)
+      });
+    }
+  }
   const candidateMacKey = normalizeFullBleMacKey(getTrustedScannedAdvertisedMac(candidate));
   // Protocol recovery still requires the exact stable MAC from scan evidence.
   return Boolean(targetMacKey && candidateMacKey && targetMacKey === candidateMacKey);
@@ -409,7 +424,7 @@ const isFreshStrictBoundRuntimeScanDevice = (target: RingDeviceInfo, candidate?:
   const runtimeMatchedKey = normalizeFullBleMacKey(getFreshRuntimeScanMatchedMac(candidate));
   if (runtimeMatchedKey) return runtimeMatchedKey === targetMacKey;
 
-  const rawMacKey = normalizeFullBleMacKey(getRawScannedAdvertisedMac(candidate));
+  const rawMacKey = normalizeFullBleMacKey(getTrustedScannedAdvertisedMac(candidate));
   const lastSeenAt = Number(candidate.lastSeenAt || 0);
   const rawScanIsFresh = Boolean(lastSeenAt && Date.now() - lastSeenAt <= SCAN_MATCH_CONTEXT_TTL_MS);
   return Boolean(rawScanIsFresh && rawMacKey && rawMacKey === targetMacKey);
@@ -1676,7 +1691,34 @@ export const useRingBleSdk = (options: UseRingBleSdkOptions = {}) => {
       const sourceIsStrictScanMatch = payload.fromScan
         ? isStrictBoundScanCandidate(strictTarget, sourceDevice)
         : isFreshStrictBoundRuntimeScanDevice(strictTarget, sourceDevice);
-      if (!sourceIsStrictScanMatch) {
+      const fallbackMac = getRawScannedAdvertisedMac(sourceDevice);
+      const scanAge = Date.now() - Number(sourceDevice?.lastSeenAt || 0);
+      const scanIdentityFallback = !sourceIsStrictScanMatch && payload.allowScanIdentityFallback === true &&
+        payload.fromScan === true && protocol === 'legacy' && sourceDevice?.deviceId === payload.deviceId &&
+        scanAge >= 0 && scanAge <= SCAN_MATCH_CONTEXT_TTL_MS &&
+        Boolean(fallbackMac && normalizeFullBleMacKey(fallbackMac) === normalizeFullBleMacKey(payload.deviceId)) &&
+        !hasConflictingProtocols(strictTarget, sourceDevice);
+      if (scanIdentityFallback) rememberScanIdentityPair(payload.deviceId, strictTargetMac);
+      if (scanIdentityFallback) appendRingDiagnosticLog('RW CONNECT', 'connect-scan-identity-fallback', {
+        deviceId: payload.deviceId, targetMac: strictTargetMac, rawMac: fallbackMac, scanAge
+      });
+      if (!sourceIsStrictScanMatch && !scanIdentityFallback) {
+        // Compact, explicitly uploaded evidence: store-only logs do not reach backend.
+        appendRingDiagnosticLog('RW CONNECT', 'connect-block-no-scan-mac-match', {
+          diagnosticVersion: 'identity-gate-v1', deviceId: payload.deviceId,
+          targetMac: strictTargetMac, protocol, fromScan: Boolean(payload.fromScan),
+          sourceId: sourceDevice?.deviceId || '',
+          rawMac: getRawScannedAdvertisedMac(sourceDevice),
+          scanMac: sourceScanMac,
+          runtimeMac: getFreshRuntimeScanMatchedMac(sourceDevice),
+          explicitMac: getExplicitMacFromDevice(sourceDevice),
+          lastSeenAt: sourceDevice?.lastSeenAt || 0,
+          ageMs: sourceDevice?.lastSeenAt ? Date.now() - Number(sourceDevice.lastSeenAt) : null,
+          rawEvidence: hasRawScanAdvertisEvidence(sourceDevice),
+          protocolConflict: Boolean(sourceDevice && hasConflictingProtocols(strictTarget, sourceDevice)),
+          knownCount: devices.value.length,
+          sourcePresent: Boolean(sourceDevice)
+        });
         writeRwStoreLog('connect-block-no-scan-mac-match', {
           targetMac: strictTargetMac,
           sourceScanMac,
@@ -1842,6 +1884,9 @@ export const useRingBleSdk = (options: UseRingBleSdkOptions = {}) => {
         }
         throw new Error('Ring BLE connection attempt was cancelled.');
       }
+      // Publish a new object: adapters may complete fields on a shared raw object,
+      // which does not invalidate Vue consumers that cached the scan-only shape.
+      deviceInfo.value = { ...connected };
       lastCommunicationReadyAt = Date.now();
       if (isCommunicationReadyDevice(connected)) {
         reconnectStatus.value = 'success';
@@ -1970,8 +2015,9 @@ export const useRingBleSdk = (options: UseRingBleSdkOptions = {}) => {
     cancelLegacyDisconnectIdleWait?.();
     cancelLegacyDisconnectIdleWait = null;
     expirePendingConnectionAttempt();
-    const result = await disconnectLegacyRing(adapter, runtime, currentDeviceId);
-    resetRingRuntimeState(bridgeTarget);
+    const disconnectToken = connectionLifecycleToken;
+    const result = await disconnectLegacyRing(adapter, runtime, currentDeviceId,()=>connectionLifecycleToken===disconnectToken);
+    if(connectionLifecycleToken===disconnectToken) resetRingRuntimeState(bridgeTarget);
     return result;
   };
 
@@ -2265,6 +2311,13 @@ export const useRingBleSdk = (options: UseRingBleSdkOptions = {}) => {
       connectInFlightKey,
       elapsedMs: connectInFlightStartedAt ? Date.now() - connectInFlightStartedAt : 0
     });
+    appendRingDiagnosticLog('RW CONNECT', 'connection-cancel-before-disconnect', {
+      ...bleConnectionTraceContext('sdk.cancelPendingConnection'),
+      deviceId: pendingDeviceId, connectInFlightKey,
+      elapsedMs: connectInFlightStartedAt ? Date.now() - connectInFlightStartedAt : 0,
+      lifecycleToken: connectionLifecycleToken,
+      ready: isCommunicationReadyDevice(deviceInfo.value)
+    });
     expirePendingConnectionAttempt();
     if (!pendingDeviceId || pendingDeviceId === '__cancelled_connection__') return Promise.resolve();
     return adapter.disconnect(pendingDeviceId).catch(() => undefined);
@@ -2491,7 +2544,7 @@ export const useRingBleSdk = (options: UseRingBleSdkOptions = {}) => {
       await stopScan();
       scanStarted = false;
       const protocol = resolveRingProtocol(candidate);
-      const candidateStableMac = getScannedAdvertisedMac(candidate) || strictBoundMac;
+      const candidateStableMac = getTrustedScannedAdvertisedMac(candidate) || strictBoundMac;
       let candidateSourceDevice = buildRuntimeDeviceFromScanCandidate(candidate, target, protocol, candidateStableMac);
       if (candidateStableMac && candidate.deviceId) {
         const cacheRecord = markDeviceIdentityCacheConnected({

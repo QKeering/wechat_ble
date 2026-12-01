@@ -1,6 +1,8 @@
 <script setup>
 import { useAppearancePage } from '@/appearance/useAppearance';
 const { isV13 } = useAppearancePage();
+import {useDisplayPreferences} from '@/appearance/displayPreferences';
+const {displayStyle,motionClass}=useDisplayPreferences();
 import { ref, computed } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { uploadImage } from '@/common/api/upload';
@@ -12,6 +14,7 @@ const { disconnect } = useRingBLE();
 const userStore = useUserStore();
 const DEFAULT_AVATAR = '/static/images/mine/logo3.png';
 const avatarLoadFailed = ref(false);
+const avatarUploading = ref(false);
 
 const userInfo = ref({
   id: '',
@@ -20,6 +23,7 @@ const userInfo = ref({
   birthday: '',
   sex: '',
   height: 0,
+  waist: null,
   weight: 0
 });
 const IP = ref('');
@@ -33,6 +37,7 @@ onShow(() => {
     birthday: userStore.userInfo.birthday,
     sex: userStore.userInfo.sex,
     height: userStore.userInfo.height,
+    waist: userStore.userInfo.waist,
     weight: userStore.userInfo.weight
   });
   IP.value = userStore.userInfo.lastIp;
@@ -83,6 +88,17 @@ const profileFields = computed(() => [
     key: 'weight'
   },
   {
+    label: '腰围',
+    value: userInfo.value.waist ? `${userInfo.value.waist}厘米` : '未填写',
+    editable: true,
+    key: 'waist'
+  },
+  {
+    label: '身体测量时间',
+    value: userStore.userInfo.profileMeasuredAt ? String(userStore.userInfo.profileMeasuredAt).slice(0, 16).replace('T', ' ') : '未填写',
+    key: 'profileMeasuredAt', editable: true
+  },
+  {
     label: 'ID',
     value: IP.value || '未分配',
     editable: false,
@@ -99,11 +115,11 @@ const uploadFilePromise = (url) => {
 
     uploadImage({
       filePath: url,
-      custom: { auth: true },
+      custom: { auth: true, catch: true, returnAll: true },
       name: 'file'
     })
       .then((res) => {
-        resolve(res);
+        resolve(res?.originalResponse?.data?.url ?? res?.data?.url ?? res?.data ?? res?.url ?? res);
       })
       .catch((error) => {
         reject(error.result);
@@ -115,33 +131,67 @@ const uploadFilePromise = (url) => {
 };
 
 const onChooseAvatar = async (e) => {
-  const { avatarUrl } = e.detail;
-  avatarLoadFailed.value = false;
-  userInfo.value.avatar = await uploadFilePromise(avatarUrl);
-  if (userInfo.value.avatar) {
-    await userStore.refreshUserInfo({ avatar: userInfo.value.avatar });
-  }
+  if(avatarUploading.value||!e?.detail?.avatarUrl)return;
+  const identity=JSON.stringify([userStore.userInfo?.id,userStore.token]);
+  const current=()=>identity===JSON.stringify([userStore.userInfo?.id,userStore.token]);
+  avatarUploading.value=true;
+  try {
+    const uploaded=await uploadFilePromise(e.detail.avatarUrl);
+    if(!current())return;
+    const avatarUrl=typeof uploaded==='string'?uploaded:uploaded?.url;
+    if(typeof avatarUrl!=='string'||!avatarUrl.trim())throw Error('头像上传结果未确认');
+    await userStore.refreshUserInfo({avatar:avatarUrl});
+    if(!current())return;
+    userInfo.value.avatar=avatarUrl;avatarLoadFailed.value=false;
+  }catch{
+    if(current())uni.showToast({title:'头像保存失败，原头像已保留，请重试',icon:'none'});
+  }finally{avatarUploading.value=false;}
 };
 
+const logoutPending = ref(false);
 const handleLogout = () => {
+  if(logoutPending.value)return;
+  const identity=JSON.stringify([userStore.userInfo?.id,userStore.token]);
+  const current=()=>identity===JSON.stringify([userStore.userInfo?.id,userStore.token]);
+  logoutPending.value=true;
   uni.showModal({
-    title: '提示',
-    content: '确定要退出登录吗？',
-    confirmColor: '#2E70FC',
+    title: '提示', content: '确定要退出登录吗？', confirmColor: '#2E70FC',
     success: async (res) => {
-      if (res.confirm) {
-        await disconnect();
+      try {
+        if(!res.confirm||!current())return;
+        try { await disconnect(); } catch { /* 蓝牙断开失败不阻断当前账号退出。 */ }
+        if(!current())return;
         userStore.logout();
-        uni.navigateTo({
-          url: '/pages/login/login'
-        });
-      }
-    }
+        uni.navigateTo({url:'/pages/login/login'});
+      } finally { logoutPending.value=false; }
+    },
+    fail:()=>{logoutPending.value=false;}
   });
 };
 
 const handleClick = (item) => {
   if (item.editable === false) return;
+  if (item.key === 'profileMeasuredAt') { measurementDatePicker.value.open(); return; }
+  if (item.key === 'waist') {
+    uni.showModal({
+      title: '腰围（厘米）', editable: true,
+      content: userInfo.value.waist ? String(userInfo.value.waist) : '',
+      placeholderText: '40—200，最多一位小数',
+      success: async (res) => {
+        if (!res.confirm) return;
+        const raw = String(res.content || '').trim();
+        const waist = Number(raw);
+        if (!/^\d+(\.\d)?$/.test(raw) || waist < 40 || waist > 200) {
+          uni.showToast({ title: '请输入40—200厘米，最多一位小数', icon: 'none' }); return;
+        }
+        try {
+          await userStore.refreshUserInfo({ waist });
+          userInfo.value.waist = waist;
+        } catch (_) { uni.showToast({ title: '腰围保存失败，请重试', icon: 'none' }); }
+      }
+    });
+    return;
+  }
   if (item.label == '昵称') {
     uni.$uv.route('/pagesA/mines/editNickname?nickName=' + item.value);
     return;
@@ -181,6 +231,11 @@ const handleClick = (item) => {
   }
 };
 
+const measurementDatePicker = ref(null);
+const confirmMeasurementDate = async (e) => {
+  try { await userStore.refreshUserInfo({ profileMeasuredAt: new Date(e.value).toISOString() }); }
+  catch (_) { uni.showToast({ title: '测量日期保存失败', icon: 'none' }); }
+};
 const datetimePicker = ref(null);
 const value = ref(new Date());
 const today = new Date();
@@ -209,7 +264,7 @@ const confirm = async (e) => {
 </script>
 
 <template>
-  <view class="p-30 bg-white min-h-screen" :class="{ 'v13-page v13-subpage v13-mine-detail': isV13 }">
+  <view class="p-30 bg-white min-h-screen" :class="[{ 'v13-page v13-subpage v13-mine-detail': isV13 },isV13?motionClass:'']" :style="isV13?displayStyle:undefined">
     <!-- 头像区域 -->
     <view class="avatar-section flex jc-center ai-center mb-60">
       <button class="uv-reset-button" open-type="chooseAvatar" :disabled="avatarUploading" @chooseavatar="onChooseAvatar">
@@ -237,7 +292,7 @@ const confirm = async (e) => {
         </view>
       </view>
       <view class="info-note fs-24 t-979797">
-        注: 性别、身高、体重和出生日期将用于个性化计算您的卡消耗量和运动时的心率范围等指标。我们尊重您的隐私和数据安全，这些信息仅用于为您提供更加准确的数据。
+        注: 性别、身高、体重、腰围和出生日期将用于个性化计算您的卡消耗量和运动时的心率范围等指标。我们尊重您的隐私和数据安全，这些信息仅用于为您提供更加准确的数据。
       </view>
     </view>
 
@@ -256,6 +311,7 @@ const confirm = async (e) => {
       <uv-safe-bottom></uv-safe-bottom>
     </view>
 
+    <uv-datetime-picker ref="measurementDatePicker" :minDate="minDate" :maxDate="maxDate" v-model="value" mode="datetime" @confirm="confirmMeasurementDate" title="实际身体测量时间" confirmColor="#2e70fc"></uv-datetime-picker>
     <uv-datetime-picker ref="datetimePicker" :minDate="minDate" :maxDate="maxDate" v-model="value" mode="date" @confirm="confirmDate" confirmColor="#2e70fc"></uv-datetime-picker>
     <uv-picker ref="picker" :columns="columns" @confirm="confirm" :title="type == 'height' ? '请选择身高(厘米)' : '请选择体重(公斤)'" confirmColor="#2e70fc"></uv-picker>
   </view>

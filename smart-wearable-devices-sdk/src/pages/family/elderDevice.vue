@@ -2,171 +2,50 @@
 import { useAppearancePage } from '@/appearance/useAppearance';
 import V13Header from '@/appearance/V13Header.vue';
 const { isV13 } = useAppearancePage();
-import { computed, ref } from 'vue';
-import { onPullDownRefresh, onShow } from '@dcloudio/uni-app';
+import {useDisplayPreferences} from '@/appearance/displayPreferences';
+const {displayStyle,motionClass}=useDisplayPreferences();
+import { computed, ref,watch } from 'vue';
+import {validFamilyRows} from './familyContract';
+import {elderBoundSnapshot,elderBatteryText,elderSyncText} from './elderSummary';
+import { onPullDownRefresh, onShow,onUnload } from '@dcloudio/uni-app';
 import { getBindInfo } from '@/common/api/device';
 import { getFamilyGuardians, type FamilyGuardian } from '@/common/api/family';
 import { getBoundRingIdentity, hasBoundRingIdentity } from '@/utils/ringBinding';
-import { formatBatteryPercentForDisplay } from '@/utils/batteryDisplay';
 import { useRingBusinessData } from '@/composables/useRingBusinessData';
-import { useRingStore } from '@/stores';
 import { useUserStore } from '@/stores/user';
 
 const loading = ref(false);
 const boundDevice = ref<any>(null);
 const guardians = ref<FamilyGuardian[]>([]);
 const ring = useRingBusinessData();
-const ringStore = useRingStore();
 const userStore = useUserStore();
 
-const pickFirstValue = (...values: unknown[]) => {
-  for (const value of values) {
-    if (value === undefined || value === null) continue;
-    if (typeof value === 'string' && !value.trim()) continue;
-    return value;
-  }
-  return undefined;
+const bindingReady=ref(false),guardiansReady=ref(false);let readRevision=0,active=true;
+const owner=()=>JSON.stringify([userStore.userInfo?.id,userStore.token]);
+const device=computed(()=>elderBoundSnapshot(bindingReady.value?boundDevice.value:null,ring.deviceInfo.value,ring.metrics.value,ring.isConnected.value&&ring.businessDataAgeMs.value!==null&&!ring.isBusinessDataStale.value));
+const deviceIdentity=computed(()=>getBoundRingIdentity(device.value)||'');
+const hasDevice=computed(()=>bindingReady.value&&hasBoundRingIdentity(device.value));
+const deviceName=computed(()=>typeof device.value?.deviceName==='string'&&device.value.deviceName||typeof device.value?.name==='string'&&device.value.name||'智能穿戴设备');
+const lastSyncText=computed(()=>elderSyncText(device.value));
+const batteryValue=computed(()=>{const value=device.value?.battery??device.value?.electricity??device.value?.power;if(typeof value!=='number'&&(typeof value!=='string'||!value.trim()))return null;const parsed=Number(value);return Number.isFinite(parsed)&&parsed>=0&&parsed<=100?parsed:null;});
+const batteryText=computed(()=>elderBatteryText(device.value));
+const statusText=computed(()=>!userStore.token?'登录后查看设备':!bindingReady.value?'设备绑定状态待核对':!hasDevice.value?'当前未读取到绑定设备':batteryValue.value!==null&&batteryValue.value<=20?'记录电量较低，请核对设备':'已读取绑定记录，连接与同步另行核对');
+const statusClass=computed(()=>batteryValue.value!==null&&batteryValue.value<=20?'danger':'warn');
+const helperText=computed(()=>!guardiansReady.value?'共享关系尚未核对，请到共享管理页查看。':guardians.value.length?`已关联${guardians.value.length}位家人，可查看项目以当前共享授权为准。`:'当前没有已确认的共享关系。');
+const fetchData=async()=>{
+ const id=++readRevision,session=owner();loading.value=true;bindingReady.value=false;guardiansReady.value=false;
+ if(!userStore.token){boundDevice.value=null;guardians.value=[];loading.value=false;return;}
+ try{const [binding,shared]=await Promise.allSettled([getBindInfo(),getFamilyGuardians()]);if(!active||id!==readRevision||session!==owner())return;
+ boundDevice.value=binding.status==='fulfilled'?binding.value:null;bindingReady.value=binding.status==='fulfilled'&&!!boundDevice.value&&typeof boundDevice.value==='object'&&!Array.isArray(boundDevice.value);
+ guardiansReady.value=shared.status==='fulfilled'&&validFamilyRows(shared.value,'guardians');guardians.value=guardiansReady.value&&shared.status==='fulfilled'?shared.value:[];
+ }finally{if(active&&id===readRevision)loading.value=false;}
 };
-
-const formatSyncTime = (value: unknown) => {
-  if (value === undefined || value === null || value === '') return '';
-  const text = String(value).trim();
-  if (!text || text === '0') return '';
-  const numeric = Number(text);
-  if (Number.isFinite(numeric) && numeric > 0) {
-    const timestamp = numeric > 1e12 ? numeric : numeric > 1e9 ? numeric * 1000 : 0;
-    if (timestamp > 0) {
-      const date = new Date(timestamp);
-      const pad = (item: number) => String(item).padStart(2, '0');
-      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-    }
-  }
-  return text.replace('T', ' ').slice(0, 16);
-};
-
-const getDeviceMac = (device?: Record<string, any> | null) =>
-  pickFirstValue(device?.mac, device?.deviceMac, device?.advertis?.macInfo, device?.uniMacId, device?.deviceId);
-
-const device = computed(() => {
-  const backend = boundDevice.value || {};
-  const currentDevice = (ring.deviceInfo.value || {}) as Record<string, any>;
-  const storeDevice = (ringStore.deviceInfo || {}) as Record<string, any>;
-  const userDevice = (userStore.deviceInfo || {}) as Record<string, any>;
-  const metrics = (ring.metrics.value || {}) as Record<string, any>;
-  const healthData = (ring.healthData.value || {}) as Record<string, any>;
-  const latestSyncAt =
-    ring.lastMetricUpdateAt.value ||
-    ringStore.lastMetricUpdateAt ||
-    userStore.lastMetricUpdateAt ||
-    healthData.lastMetricUpdateAt ||
-    metrics.lastMetricUpdateAt ||
-    0;
-
-  return {
-    ...storeDevice,
-    ...userDevice,
-    ...currentDevice,
-    ...backend,
-    deviceName:
-      pickFirstValue(
-        backend.deviceName,
-        backend.name,
-        currentDevice.displayName,
-        currentDevice.deviceName,
-        currentDevice.name,
-        storeDevice.displayName,
-        storeDevice.deviceName,
-        storeDevice.name,
-        userDevice.displayName,
-        userDevice.deviceName,
-        userDevice.name
-      ) || '',
-    name:
-      pickFirstValue(
-        backend.name,
-        backend.deviceName,
-        currentDevice.name,
-        currentDevice.displayName,
-        storeDevice.name,
-        storeDevice.displayName,
-        userDevice.name,
-        userDevice.displayName
-      ) || '',
-    mac: pickFirstValue(getDeviceMac(backend), getDeviceMac(currentDevice), getDeviceMac(storeDevice), getDeviceMac(userDevice), ring.normalMac.value, ring.iosMacId.value),
-    battery: pickFirstValue(
-      backend.battery,
-      backend.electricity,
-      backend.power,
-      metrics.battery,
-      healthData.battery,
-      healthData.batteryValue,
-      userStore.latestMetrics?.battery,
-      userStore.healthData?.battery
-    ),
-    lastSyncTime:
-      pickFirstValue(
-        backend.lastSyncTime,
-        backend.lastSyncAt,
-        backend.syncTime,
-        backend.updateTime,
-        backend.lastUploadTime,
-        formatSyncTime(latestSyncAt)
-      ) || ''
-  };
-});
-const deviceIdentity = computed(() => getBoundRingIdentity(device.value) || device.value?.sn || device.value?.mac || '');
-const hasDevice = computed(() => hasBoundRingIdentity(device.value) || Boolean(deviceIdentity.value));
-const deviceName = computed(() => device.value?.deviceName || device.value?.name || '智能穿戴设备');
-const lastSyncValue = computed(() =>
-  formatSyncTime(pickFirstValue(device.value?.lastSyncTime, device.value?.lastSyncAt, device.value?.syncTime, device.value?.updateTime))
-);
-const lastSyncText = computed(() => {
-  if (!lastSyncValue.value) return '还没有同步记录';
-  return `最近同步：${lastSyncValue.value}`;
-});
-const batteryValue = computed(() => {
-  const value = device.value?.battery ?? device.value?.electricity ?? device.value?.power;
-  if (value === undefined || value === null || value === '') return null;
-  const matched = String(value).match(/-?\d+(?:\.\d+)?/);
-  const number = Math.round(Number(matched?.[0] ?? value));
-  return Number.isNaN(number) ? null : number;
-});
-const batteryText = computed(() => {
-  if (batteryValue.value == null) return '电量暂时未知';
-  const displayValue = formatBatteryPercentForDisplay(batteryValue.value);
-  if (batteryValue.value <= 20) return `电量 ${displayValue}，建议现在充电`;
-  return `电量 ${displayValue}，可以继续使用`;
-});
-const statusText = computed(() => {
-  if (!hasDevice.value) return '等待子女帮您绑定设备';
-  if (batteryValue.value != null && batteryValue.value <= 20) return '设备电量偏低';
-  if (!lastSyncValue.value) return '设备已绑定，等待同步';
-  return '设备状态正常';
-});
-const statusClass = computed(() => {
-  if (!hasDevice.value) return 'warn';
-  if (batteryValue.value != null && batteryValue.value <= 20) return 'danger';
-  if (!lastSyncValue.value) return 'warn';
-  return 'good';
-});
-const helperText = computed(() => {
-  if (!guardians.value.length) return '您还没有添加家人。可以先邀请子女，之后由子女帮您绑定和查看设备状态。';
-  const names = guardians.value.map((item) => item.guardianName || item.guardianPhoneMasked || '家人').slice(0, 2).join('、');
-  return `${names} 可以在授权范围内帮您查看设备是否同步、电量是否充足。`;
-});
-
-const fetchData = async () => {
-  loading.value = true;
-  try {
-    const [deviceRes, guardiansRes] = await Promise.allSettled([getBindInfo(), getFamilyGuardians()]);
-    boundDevice.value = deviceRes.status === 'fulfilled' ? deviceRes.value : null;
-    guardians.value = guardiansRes.status === 'fulfilled' ? guardiansRes.value : [];
-  } finally {
-    loading.value = false;
-  }
-};
+watch(owner,()=>{readRevision++;boundDevice.value=null;guardians.value=[];bindingReady.value=false;guardiansReady.value=false;void fetchData();},{flush:'sync'});
+onUnload(()=>{active=false;readRevision++;});
 
 const syncDevice = () => {
+  if(!userStore.token){uni.navigateTo({url:'/pages/login/login'});return;}
+  if(!bindingReady.value){void fetchData();return;}
   if (!hasDevice.value) {
     uni.showModal({
       title: '还没有绑定设备',
@@ -200,21 +79,21 @@ onPullDownRefresh(async () => {
 </script>
 
 <template>
-  <view class="page" :class="{ 'v13-page v13-subpage v13-family': isV13 }">
+  <view class="page" :class="[{ 'v13-page v13-subpage v13-family': isV13 },isV13?motionClass:'']" :style="isV13?displayStyle:undefined">
     <V13Header v-if="isV13" title="我的设备" back />
     <uv-navbar v-else placeholder title="我的设备" bgColor="#f1f3f6"></uv-navbar>
 
     <view class="status-card" :class="statusClass">
       <view class="eyebrow">设备状态</view>
-      <view class="status-title">{{ loading ? '正在查看设备' : statusText }}</view>
-      <view class="status-desc">{{ hasDevice ? '请保持佩戴，打开小程序后可同步最新数据。' : '设备可以由子女先绑定好，您不用自己操作复杂流程。' }}</view>
+      <view class="status-title">{{ loading ? '正在读取绑定记录' : statusText }}</view>
+      <view class="status-desc">{{ !bindingReady ? '绑定、连接和完整同步状态需分别核对。' : '绑定记录不代表已连接，请到设备页核对读取和上传状态。' }}</view>
     </view>
 
     <view class="device-card">
-      <view class="device-name">{{ hasDevice ? deviceName : '暂未绑定设备' }}</view>
-          <view class="device-id">{{ hasDevice ? deviceIdentity : '请让子女在亲友共享中完成绑定' }}</view>
+      <view class="device-name">{{ !bindingReady ? '设备状态待核对' : hasDevice ? deviceName : '未读取到绑定设备' }}</view>
+          <view class="device-id">{{ !bindingReady ? '登录并读取绑定信息后再核对设备' : hasDevice ? deviceIdentity : '可在亲友共享中核对设备绑定' }}</view>
       <view class="info-row">
-        <view class="info-label">最近同步</view>
+        <view class="info-label">同步记录</view>
         <view class="info-value">{{ lastSyncText }}</view>
       </view>
       <view class="info-row">
@@ -226,20 +105,20 @@ onPullDownRefresh(async () => {
     <view class="guide-card">
       <view class="guide-title">怎么使用</view>
       <view class="guide-line">1. 每天佩戴设备。</view>
-      <view class="guide-line">2. 打开小程序，点“同步设备数据”。</view>
-      <view class="guide-line">3. 子女就能看到最新的健康和设备状态。</view>
+      <view class="guide-line">2. 进入设备页，核对连接后再选择同步。</view>
+      <view class="guide-line">3. 读取、上传和共享状态分别核对。</view>
       <view class="guide-note">健康提醒只作日常照护参考，不作为医疗诊断。</view>
     </view>
 
     <view class="family-card" @click="openShareManage">
       <view class="family-title">家人协助</view>
       <view class="family-desc">{{ helperText }}</view>
-      <view class="family-action">查看谁在看我的数据</view>
+      <view class="family-action">查看共享对象与项目</view>
     </view>
 
     <view class="bottom-action">
       <uv-button
-        :text="hasDevice ? '同步设备数据' : '联系家人绑定设备'"
+        :text="!userStore.token ? '登录后查看设备' : !bindingReady ? '重新读取设备状态' : hasDevice ? '核对设备与同步' : '查看设备绑定说明'"
         :color="hasDevice ? '#2E70FC' : '#16A34A'"
         :customStyle="{ height: '116rpx' }"
         :customTextStyle="{ fontSize: '40rpx', fontWeight: 800 }"

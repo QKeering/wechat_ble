@@ -1,0 +1,107 @@
+{
+  "schema_version": "tiansui_ring_data_v1",
+  "note": "Supported field allowlists, not a claim that production contains every column or customer value. Unknown units/quality remain explicit.",
+  "datasets": {
+    "samples": {
+      "table": "health_raw",
+      "id": "id",
+      "time": "record_time",
+      "scope": "health:samples",
+      "fields": {
+        "heart_rate": "bpm",
+        "spo2": "%",
+        "hrv": "ms",
+        "temperature": "degC",
+        "step_count": "steps",
+        "stress": "source_scale_unconfirmed",
+        "sleep_state": "source_code",
+        "motion_intensity": "source_scale_unconfirmed",
+        "perfusion_index": "source_unit_unconfirmed",
+        "rr_intervals": "ms_unconfirmed"
+      }
+    },
+    "daily": {
+      "table": "health_daily_summary",
+      "id": "id",
+      "time": "record_date",
+      "scope": "health:daily",
+      "fields": {
+        "heart_rate_avg": "bpm",
+        "heart_rate_min": "bpm",
+        "heart_rate_max": "bpm",
+        "hrv_avg": "ms",
+        "hrv_min": "ms",
+        "hrv_max": "ms",
+        "spo2_avg": "%",
+        "spo2_min": "%",
+        "spo2_max": "%",
+        "temperature_avg": "degC",
+        "temperature_min": "degC",
+        "temperature_max": "degC",
+        "total_steps": "steps",
+        "total_distance": "km",
+        "total_calorie": "kcal",
+        "active_time": "minutes",
+        "sleep_total_time": "minutes",
+        "sleep_awake_time": "minutes",
+        "sleep_awake_count": "count",
+        "sleep_deep_time": "minutes",
+        "sleep_light_time": "minutes",
+        "sleep_rem_time": "minutes",
+        "stress_avg": "source_scale_unconfirmed",
+        "stress_min": "source_scale_unconfirmed",
+        "stress_max": "source_scale_unconfirmed",
+        "stress_relaxed_time": "source_duration_unit_unconfirmed",
+        "stress_normal_time": "source_duration_unit_unconfirmed",
+        "stress_medium_time": "source_duration_unit_unconfirmed",
+        "stress_high_time": "source_duration_unit_unconfirmed",
+        "sleep_start_time": "Asia/Shanghai",
+        "sleep_end_time": "Asia/Shanghai",
+        "sleep_efficiency": "%",
+        "motion_score": "algorithm_score",
+        "heart_rate_score": "algorithm_score",
+        "hrv_score": "algorithm_score",
+        "spo2_score": "algorithm_score",
+        "temperature_score": "algorithm_score",
+        "stress_score": "algorithm_score",
+        "sleep_score": "algorithm_score",
+        "health_score": "algorithm_score"
+      }
+    },
+    "sleep": {
+      "table": "sleep_record",
+      "id": "id",
+      "time": "start_time",
+      "scope": "health:sleep",
+      "fields": {
+        "type": "source_stage_code",
+        "start_time": "Asia/Shanghai",
+        "end_time": "Asia/Shanghai",
+        "sleep_time": "minutes",
+        "date_ref": "date"
+      }
+    },
+    "raw_frames": {
+      "table": "ring_history_raw_frame",
+      "id": "id",
+      "time": "record_time_start",
+      "scope": "health:raw",
+      "fields": {
+        "raw_hex": "hex_bytes",
+        "raw_byte_length": "bytes",
+        "parse_status": "state",
+        "parsed_record_count": "count"
+      }
+    },
+    "ppg": {
+      "table": "h5_ppg_source_capture",
+      "id": "capture_id",
+      "time": "created_at",
+      "scope": "health:ppg",
+      "fields": {
+        "infrared_samples": "source_adc_units",
+        "source_hz": "Hz"
+      }
+    }
+  }
+}

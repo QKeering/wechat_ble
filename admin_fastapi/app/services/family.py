@@ -9,17 +9,17 @@ from typing import Any
 from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
-from app.services import app_auth
+from app.services import app_auth, family_invite_scope
 from app.services.crud import camelize_dict
 
 
 DEFAULT_PERMISSIONS = {
-    "vitalSigns": True,
-    "sleep": True,
-    "motion": True,
-    "alerts": True,
-    "aiSummary": True,
-    "deviceStatus": True,
+    "vitalSigns": False,
+    "sleep": False,
+    "motion": False,
+    "alerts": False,
+    "aiSummary": False,
+    "deviceStatus": False,
 }
 
 RELATION_STATUS = {
@@ -56,14 +56,14 @@ INVITE_STATUS = {
 
 
 def has_permission(member: dict[str, Any], key: str) -> bool:
-    if str(member.get("status") or "active") != "active":
+    if member.get("status") != "active":
         return False
     permissions = _parse_permissions(member.get("permissions"))
-    return bool(permissions.get(key))
+    return permissions.get(key) is True
 
 
 def require_permission(member: dict[str, Any], key: str) -> None:
-    if str(member.get("status") or "active") != "active":
+    if member.get("status") != "active":
         raise ValueError("该共享关系已暂停或取消")
     if not has_permission(member, key):
         raise ValueError("当前亲情账号未开启该数据共享权限")
@@ -486,23 +486,21 @@ def _backfill_member_devices_from_health(db: Session) -> None:
 
 
 def _permissions_payload(value: Any = None) -> str:
-    payload = DEFAULT_PERMISSIONS.copy()
-    if isinstance(value, dict):
-        payload.update(value)
-    return json.dumps(payload, ensure_ascii=False)
+    return json.dumps(_parse_permissions(value), ensure_ascii=False)
 
 
-def _parse_permissions(value: Any) -> dict[str, Any]:
-    if isinstance(value, dict):
-        return {**DEFAULT_PERMISSIONS, **value}
-    if isinstance(value, str) and value:
+def _parse_permissions(value: Any) -> dict[str, bool]:
+    # Missing, partial or malformed historical data is not evidence of consent.
+    # Explicitly saved boolean grants remain usable; no stored rows are rewritten.
+    if isinstance(value, str):
         try:
-            parsed = json.loads(value)
-            if isinstance(parsed, dict):
-                return {**DEFAULT_PERMISSIONS, **parsed}
-        except json.JSONDecodeError:
-            pass
-    return DEFAULT_PERMISSIONS.copy()
+            value = json.loads(value)
+        except (json.JSONDecodeError, ValueError):
+            value = None
+    if not isinstance(value, dict):
+        return DEFAULT_PERMISSIONS.copy()
+    return {key: value.get(key) is True for key in DEFAULT_PERMISSIONS}
+
 
 
 def _relation_type_from_member_relation(relation: str) -> str:
@@ -512,6 +510,8 @@ def _relation_type_from_member_relation(relation: str) -> str:
 
 
 def _status_from_relation_status(status: int | None) -> str:
+    if type(status) is not int:
+        return "unknown"
     if status == RELATION_STATUS["paused"]:
         return "paused"
     if status == RELATION_STATUS["cancelled"]:
@@ -520,17 +520,14 @@ def _status_from_relation_status(status: int | None) -> str:
         return "rejected"
     if status == RELATION_STATUS["pending"]:
         return "pending"
-    return "active"
+    return "active" if type(status) is int and status == RELATION_STATUS["active"] else "unknown"
 
 
 def _status_to_relation_status(status: str | None) -> int:
-    return {
-        "pending": RELATION_STATUS["pending"],
-        "active": RELATION_STATUS["active"],
-        "paused": RELATION_STATUS["paused"],
-        "cancelled": RELATION_STATUS["cancelled"],
-        "rejected": RELATION_STATUS["rejected"],
-    }.get(str(status or "active"), RELATION_STATUS["active"])
+    if not isinstance(status, str) or status not in RELATION_STATUS:
+        raise ValueError("共享关系状态无效，请重新核对")
+    return RELATION_STATUS[status]
+
 
 
 def _profile_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -669,7 +666,7 @@ def _relation_from_row(row: Any) -> dict[str, Any] | None:
     data = camelize_dict(dict(row._mapping))
     data["relationId"] = data.get("id")
     data["permissionScope"] = _parse_permissions(data.get("permissionScope"))
-    data["statusText"] = RELATION_STATUS_TEXT.get(int(data.get("status") or 1), "生效")
+    data["statusText"] = RELATION_STATUS_TEXT.get(data.get("status"), "状态待核对") if type(data.get("status")) is int else "状态待核对"
     data["memberId"] = data.get("memberId")
     _mask_response_phone_fields(data, ("phone", "elderPhone", "profilePhone"))
     return data
@@ -685,6 +682,16 @@ def _member_from_row(row: Any) -> dict[str, Any] | None:
     data["permissions"] = _parse_permissions(data.get("permissions"))
     _mask_response_phone_fields(data, ("phone",))
     return data
+
+
+def public_member(member: dict[str, Any]) -> dict[str, Any]:
+    """Mask outgoing device metadata without changing internal binding records."""
+    result = dict(member)
+    if not has_permission(member, "deviceStatus"):
+        for key in ("deviceMac", "mac", "serviceId", "deviceName", "battery",
+                    "deviceBattery", "lastSyncTime", "connected", "isConnected", "online"):
+            result.pop(key, None)
+    return result
 
 
 def _create_shadow_user(db: Session, owner: dict[str, Any], name: str, phone: str | None) -> int:
@@ -752,6 +759,8 @@ def list_members(db: Session, owner_user_id: int) -> list[dict[str, Any]]:
 
 
 def _attention_level(member: dict[str, Any]) -> str:
+    if not has_permission(member,"deviceStatus"):
+        return "unknown"
     device = device_status(member)
     if not device.get("mac"):
         return "unbound"
@@ -782,13 +791,14 @@ def _today_summary_for_member(db: Session, member: dict[str, Any]) -> dict[str, 
 
 
 def _member_card_payload(db: Session, member: dict[str, Any], level: str) -> dict[str, Any]:
-    device = device_status(member)
-    summary = _today_summary_for_member(db, member)
+    device = device_status(member) if has_permission(member,"deviceStatus") else {}
+    if not has_permission(member,"deviceStatus"):level="unknown"
+    summary = filter_summary_by_permissions(_today_summary_for_member(db, member),member)
     metrics = {
         "heartRate": round(_safe_float(summary.get("heartRateAvg")) or 0) or None,
         "spo2": round(_safe_float(summary.get("spo2Avg")) or 0) or None,
         "sleepScore": round(_safe_float(summary.get("sleepScore")) or 0) or None,
-        "steps": round(_safe_float(summary.get("totalSteps")) or 0) or None,
+        "steps": round(_safe_float(summary.get("totalSteps"))) if _safe_float(summary.get("totalSteps")) is not None else None,
         "battery": round(_safe_float(device.get("battery")) or 0) if device.get("battery") not in (None, "") else None,
     }
     priority = 0
@@ -820,12 +830,12 @@ def _member_card_payload(db: Session, member: dict[str, Any], level: str) -> dic
         reasons.append("睡眠质量偏低")
         suggestions.append("今晚可提醒家人早点休息。")
     if not reasons:
-        reasons.append("今日状态平稳")
+        reasons.append("已授权资料暂不足以判断状态")
     if not suggestions:
-        suggestions.append("继续保持佩戴和每日同步。")
+        suggestions.append("先核对已授权项目与记录来源。")
     card_summary = f"{member.get('name') or '家人'}：{reasons[0]}。"
     if priority == 0 and metrics["heartRate"] and metrics["spo2"]:
-        card_summary = f"{member.get('name') or '家人'}今天数据整体平稳，心率 {metrics['heartRate']}，血氧 {metrics['spo2']}%。"
+        card_summary = f"{member.get('name') or '家人'}的已共享记录：心率 {metrics['heartRate']}，血氧 {metrics['spo2']}%。"
     return {
         "carePriority": priority,
         "careReasons": reasons[:3],
@@ -849,7 +859,7 @@ def family_home(db: Session, user: dict[str, Any]) -> dict[str, Any]:
     today = date.today().isoformat()
     for member in members:
         level = _attention_level(member)
-        device = device_status(member)
+        device = device_status(member) if has_permission(member,"deviceStatus") else {}
         last_sync = str(device.get("lastSyncTime") or "")
         if last_sync.startswith(today):
             stats["syncedToday"] += 1
@@ -860,7 +870,7 @@ def family_home(db: Session, user: dict[str, Any]) -> dict[str, Any]:
         card_payload = _member_card_payload(db, member, level)
         enriched_members.append(
             {
-                **member,
+                **public_member(member),
                 "careStatus": level,
                 "careStatusText": _care_status_text(level),
                 **card_payload,
@@ -885,7 +895,7 @@ def care_reminders(db: Session, user: dict[str, Any]) -> dict[str, Any]:
     members = list_members(db, user_id)
     reminders: list[dict[str, Any]] = []
     for member in members:
-        if str(member.get("status") or "active") != "active":
+        if member.get("status") != "active":
             continue
         level = _attention_level(member)
         card = _member_card_payload(db, member, level)
@@ -1200,7 +1210,7 @@ def _home_summary_text(stats: dict[str, int]) -> str:
         return f"今天有 {stats['needAttention']} 位家人需要关注，请优先查看详情。"
     if stats["unbound"] > 0:
         return f"还有 {stats['unbound']} 位家人未绑定设备，绑定后即可开始守护。"
-    return f"今天已有 {stats['syncedToday']} 位家人完成同步，整体状态平稳。"
+    return f"已确认今日同步的亲友：{stats['syncedToday']} 位。其他状态以已授权记录为准。"
 
 
 def list_guardians(db: Session, data_user_id: int) -> list[dict[str, Any]]:
@@ -1527,7 +1537,7 @@ def remove_member(db: Session, owner_user_id: int, member_id: int) -> bool:
 def bind_device(db: Session, owner: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
     member_id = int(payload.get("memberId") or payload.get("member_id") or 0)
     member = require_member(db, int(owner["id"]), member_id)
-    if str(member.get("status") or "active") != "active":
+    if member.get("status") != "active":
         raise ValueError("该共享关系已暂停或取消，不能绑定设备")
     existing_device_mac = str(member.get("deviceMac") or member.get("mac") or "").strip()
     if existing_device_mac:
@@ -1782,7 +1792,7 @@ def monthly_ai_report(db: Session, member: dict[str, Any]) -> dict[str, Any]:
 
 
 def _period_ai_report(db: Session, member: dict[str, Any], *, days: int, title: str, period_name: str) -> dict[str, Any]:
-    if str(member.get("status") or "active") != "active":
+    if member.get("status") != "active":
         raise ValueError("该共享关系已暂停或取消")
     require_permission(member, "aiSummary")
     data_user_id = int(member["dataUserId"])
@@ -1855,7 +1865,9 @@ def filter_summary_by_permissions(summary: dict[str, Any], member: dict[str, Any
     if not summary:
         return {}
     summary = _normalize_elder_summary_metrics(summary)
-    allowed_keys = {"id", "userId", "recordDate", "healthScore", "healthLevel"}
+    allowed_keys = {"id", "userId", "recordDate"}
+    if all(has_permission(member,key) for key in ("vitalSigns","sleep","motion")):
+        allowed_keys.update({"healthScore","healthLevel"})
     if has_permission(member, "vitalSigns"):
         allowed_keys.update({
             "heartRateAvg",
@@ -1883,7 +1895,7 @@ def filter_health_payload_by_permissions(payload: dict[str, Any], member: dict[s
         return {}
     filtered = {
         "dateRange": payload.get("dateRange"),
-        "habitScore": payload.get("habitScore"),
+        "habitScore": payload.get("habitScore") if all(has_permission(member,key) for key in ("vitalSigns","sleep","motion")) else None,
     }
     if has_permission(member, "sleep"):
         filtered["sleep"] = payload.get("sleep")
@@ -1893,7 +1905,7 @@ def filter_health_payload_by_permissions(payload: dict[str, Any], member: dict[s
 
 
 def member_dashboard(db: Session, member: dict[str, Any], health_index_payload) -> dict[str, Any]:
-    if str(member.get("status") or "active") != "active":
+    if member.get("status") != "active":
         raise ValueError("该共享关系已暂停或取消")
     data_user_id = int(member["dataUserId"])
     payload = filter_health_payload_by_permissions(health_index_payload(db, data_user_id), member)
@@ -1905,7 +1917,7 @@ def member_dashboard(db: Session, member: dict[str, Any], health_index_payload) 
     summary = filter_summary_by_permissions(raw_summary, member)
     alerts = build_alerts(db, member, raw_summary) if has_permission(member, "alerts") else []
     return {
-        "member": member,
+        "member": public_member(member),
         "device": device_status(member) if has_permission(member, "deviceStatus") else {},
         "health": payload,
         "summary": summary,
@@ -1960,12 +1972,18 @@ def list_elder_relations(db: Session, guardian_user_id: int) -> list[dict[str, A
         data["displayName"] = data.get("displayName") or data.get("profileName") or "家人"
         data["lastSyncTime"] = data.get("lastSyncTime")
         data["deviceBattery"] = data.get("battery")
-        data["careStatus"] = _care_status_text(_attention_level({
+        scope_member = {
+            "status": "active" if data.get("status") == RELATION_STATUS["active"] else "inactive",
+            "permissions": data.get("permissionScope"),
             "deviceMac": data.get("deviceMac"),
             "battery": data.get("battery"),
             "lastSyncTime": data.get("lastSyncTime"),
-        }))
-        result.append(data)
+        }
+        data["careStatus"] = _care_status_text(_attention_level(scope_member))
+        sanitized = public_member({**data, "permissions": scope_member["permissions"], "status": scope_member["status"]})
+        sanitized.pop("permissions", None)
+        sanitized["status"] = data.get("status")
+        result.append(sanitized)
     return result
 
 
@@ -2033,6 +2051,9 @@ def _new_invite_code(db: Session) -> str:
 
 
 def create_invite(db: Session, inviter_user_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    explicit_scope = family_invite_scope.validate(payload)
+    if explicit_scope is not None:
+        family_invite_scope.prepare(db)
     active_device = db.execute(
         text(
             """
@@ -2094,8 +2115,10 @@ def create_invite(db: Session, inviter_user_id: int, payload: dict[str, Any]) ->
             "expire_time": expire.strftime("%Y-%m-%d %H:%M:%S"),
         },
     )
+    if explicit_scope is not None:
+        family_invite_scope.save(db, code, explicit_scope)
     db.commit()
-    return {"inviteCode": code, "expireTime": expire.strftime("%Y-%m-%d %H:%M:%S")}
+    return {"inviteCode": code, "expireTime": expire.strftime("%Y-%m-%d %H:%M:%S"), **({"scopeProtocol":family_invite_scope.PROTOCOL,"permissionScope":explicit_scope} if explicit_scope is not None else {})}
 
 
 def require_pending_invite(db: Session, invite_code: str) -> dict[str, Any]:
@@ -2122,13 +2145,21 @@ def get_invite_preview(db: Session, invite_code: str, current_user_id: int) -> d
     inviter = app_auth.user_by_id(db, int(invite["inviter_user_id"])) or {}
     nickname = str(inviter.get("nickName") or inviter.get("nick_name") or "亲友")
     is_self_invite = int(invite["inviter_user_id"]) == int(current_user_id)
+    explicit_scope = family_invite_scope.read(db, str(invite["invite_code"]))
+    disabled_reason = "邀请人与接收人不能相同" if is_self_invite else ""
+    if not disabled_reason:
+        try:
+            _assert_invite_target(db, current_user_id, invite)
+        except ValueError as exc:
+            disabled_reason = str(exc)
     return {
         "inviteCode": str(invite["invite_code"]),
         "inviterName": nickname[:1] + "*" if len(nickname) > 1 else nickname,
         "expireTime": str(invite.get("expire_time") or "")[:19],
-        "permissionSummary": "接受后可查看对方授权的健康概览，不能修改对方资料或设备设置。",
-        "canAccept": not is_self_invite,
-        "disabledReason": "邀请人与接收人不能相同" if is_self_invite else "",
+        "permissionSummary": family_invite_scope.summary(explicit_scope) if explicit_scope is not None else "接受后可查看对方授权的健康概览，不能修改对方资料或设备设置。",
+        **({"scopeProtocol":family_invite_scope.PROTOCOL,"permissionScope":explicit_scope} if explicit_scope is not None else {}),
+        "canAccept": not bool(disabled_reason),
+        "disabledReason": disabled_reason,
     }
 
 
@@ -2175,6 +2206,7 @@ def handle_invite(db: Session, current_user_id: int, invite_code: str, accept: b
         db.execute(text("update family_invite set status=2, invitee_user_id=:user_id where id=:id"), {"id": invite["id"], "user_id": current_user_id})
         db.commit()
         return {"inviteCode": invite_code, "status": "rejected"}
+    explicit_scope = family_invite_scope.read(db, str(invite["invite_code"]))
     relation_id = invite.get("relation_id")
     if not relation_id:
         if int(invite.get("invite_type") or 1) == 1:
@@ -2188,6 +2220,7 @@ def handle_invite(db: Session, current_user_id: int, invite_code: str, accept: b
                 status=RELATION_STATUS["active"],
                 source=2,
                 remark="accepted_invite",
+                permission_scope=explicit_scope,
             )
             _ensure_member_for_relation(db, int(relation_id))
         else:
@@ -2273,10 +2306,10 @@ def _ensure_member_for_relation(db: Session, relation_id: int) -> int | None:
             "name": str(name)[:64],
             "relation": "parent",
             "phone": phone,
-            "permissions": relation.get("permission_scope") or _permissions_payload(),
+            "permissions": _permissions_payload(relation.get("permission_scope")),
             "relation_id": relation_id,
             "elder_profile_id": relation.get("elder_profile_id"),
-            "status": _status_from_relation_status(int(relation.get("status") or RELATION_STATUS["active"])),
+            "status": _status_from_relation_status(relation.get("status")),
         },
     )
     return int(result.lastrowid)
@@ -2301,7 +2334,9 @@ def update_relation(db: Session, current_user_id: int, relation_id: int, payload
     if int(relation["guardian_user_id"]) != current_user_id and int(relation.get("elder_user_id") or 0) != current_user_id:
         raise ValueError("无权修改该共享关系")
     status = payload.get("status")
-    permissions = payload.get("permissionScope") or payload.get("permissions")
+    if "status" in payload and status is not None:
+        _status_to_relation_status(status)
+    permissions = payload["permissionScope"] if "permissionScope" in payload else payload.get("permissions")
     display_name = payload.get("displayName")
     elder_user_id = int(relation.get("elder_user_id") or 0)
     claim_status = int(relation.get("claim_status") or 0)
@@ -2330,7 +2365,7 @@ def update_relation(db: Session, current_user_id: int, relation_id: int, payload
             "permission_scope": _permissions_payload(permissions) if isinstance(permissions, dict) else None,
         },
     )
-    if permissions and isinstance(permissions, dict):
+    if isinstance(permissions, dict):
         db.execute(
             text("update family_member set permissions=:permissions, update_time=now() where relation_id=:relation_id"),
             {"permissions": _permissions_payload(permissions), "relation_id": relation_id},

@@ -1,0 +1,29 @@
+{
+  "product": "WeChat Mini Program",
+  "directory": "E:/qkeer/code/wechat_ble/smart-wearable-devices-sdk",
+  "pages": [
+    "P016",
+    "P039",
+    "P079"
+  ],
+  "method": "Actual production function extraction with mocked request, modal and refs; no device UI or real user writes",
+  "command": "node scripts/verify-ai-application.mjs",
+  "result": "passed",
+  "covered": [
+    "application single-flight",
+    "unknown submit requires status reconciliation",
+    "confirmed rejection retains invite",
+    "approved cannot reapply",
+    "cycle reload cancel preserves date",
+    "cycle delete modal single-flight",
+    "cancel causes no delete request",
+    "unknown delete requires reload",
+    "legacy cycle profile cannot be deleted through confirmed-date route"
+  ],
+  "notVerified": [
+    "Mini runtime visual fidelity",
+    "real server and device interaction",
+    "all source-matrix states",
+    "modal failure recovery on device"
+  ]
+}

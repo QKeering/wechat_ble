@@ -16,12 +16,12 @@ const props = defineProps({
 
 // ===== 阶段配置 =====
 const STAGE_CONFIG: Record<string, { level: number; color: string }> = {
-  // 产品展示口径：深睡在高位，快速眼动在低位。
-  快速眼动: { level: 3, color: SLEEP_STAGE_COLORS['快速眼动'] },
-  清醒: { level: 1, color: SLEEP_STAGE_COLORS['清醒'] },
-  浅睡: { level: 2, color: SLEEP_STAGE_COLORS['浅睡'] },
-  深睡: { level: 0, color: SLEEP_STAGE_COLORS['深睡'] },
-  小睡: { level: 0, color: SLEEP_STAGE_COLORS['小睡'] }
+  // 自上而下：清醒、快速眼动、小睡、浅睡、深睡。
+  清醒: { level: 0, color: SLEEP_STAGE_COLORS['清醒'] },
+  快速眼动: { level: 1, color: SLEEP_STAGE_COLORS['快速眼动'] },
+  小睡: { level: 2, color: SLEEP_STAGE_COLORS['小睡'] },
+  浅睡: { level: 3, color: SLEEP_STAGE_COLORS['浅睡'] },
+  深睡: { level: 4, color: SLEEP_STAGE_COLORS['深睡'] }
 };
 
 const STAGE_ALIASES: Record<string, string> = {
@@ -469,10 +469,10 @@ const timeRange = computed(() => {
 });
 
 // ===== 布局计算 =====
-// 4 行，每行 25%；色块高度 = 行高的一半（间距=色块高度）
-const ROW_COUNT = 4;
-const ROW_PCT = 100 / ROW_COUNT;          // 25%
-const BLOCK_PCT = ROW_PCT / 2;            // 12.5%
+// 每个阶段独立一行；色块高度为行高的一半。
+const ROW_COUNT = 5;
+const ROW_PCT = 100 / ROW_COUNT;
+const BLOCK_PCT = ROW_PCT / 2;
 const BLOCK_OFFSET = (ROW_PCT - BLOCK_PCT) / 2; // 6.25%
 
 const layoutList = computed(() => {

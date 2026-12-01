@@ -1,5 +1,10 @@
 <script setup lang="ts">
+import { onBeforeUnmount } from 'vue';
 import { ref, computed, watch, nextTick } from 'vue';
+import {useAppearance} from '@/appearance/useAppearance';
+import V2HrvContext from './V2HrvContext.vue';
+const {isV13}=useAppearance();
+const showRecordChart=ref(false);
 import { onLoad, onPageScroll, onShow, onUnload } from '@dcloudio/uni-app';
 import { applyVitalSignsLineStyle, baseOption } from '@/homeDetail/vitalSigns/echartOptions';
 import MetricYAxisLabels from './MetricYAxisLabels.vue';
@@ -390,13 +395,14 @@ const cancelMeasurement = async () => {
   uni.showToast({ title: '已结束测量', icon: 'none' });
 };
 // 开始测量
+const reopenActiveMeasurement = () => {
+  if (isVitalMeasurementLocked.value && vitalMeasurementLockKind.value === 'hrv') { void showMeasureWaitingPopup(); }
+};
+uni.$on('qkeer:reopen-vital-measurement', reopenActiveMeasurement);
+onBeforeUnmount(() => uni.$off('qkeer:reopen-vital-measurement', reopenActiveMeasurement));
 const handleMeasure = () => {
   if (isVitalMeasurementLocked.value) {
-    if (measureStatus.value === 'measuring' && vitalMeasurementLockKind.value === 'hrv') {
-      void showMeasureWaitingPopup();
-    } else {
-      showVitalMeasurementBusy();
-    }
+    uni.$emit('qkeer:reopen-vital-measurement');
     return;
   }
   // 如果勾选了不再提示，直接开始测量
@@ -589,7 +595,7 @@ onUnload(() => {
 });
 </script>
 <template>
-  <view class="score-card mb-30">
+  <view class="score-card mb-30" :class="{'v2-hrv':isV13&&isHeartTate}">
     <view class="metric-header">
       <view class="metric-title">
         心率变异性<slot></slot>
@@ -599,19 +605,21 @@ onUnload(() => {
         <text>{{ measureText }}</text>
       </view>
     </view>
+    <V2HrvContext v-if="isV13&&isHeartTate" :data="hrvData"/>
+    <button v-if="isV13&&isHeartTate&&!isHrvProxy&&showHrvMetric" class="v2-chart-toggle" :aria-expanded="showRecordChart" @tap="showRecordChart=!showRecordChart">{{showRecordChart?'收起记录曲线':'查看所选记录曲线'}} {{showRecordChart?'⌃':'⌄'}}</button>
     <view class="metric-body" @click="jumpDetail">
-      <view v-if="showHrvMetric" class="metric-current">
+      <view v-if="showHrvMetric&&(!isV13||!isHeartTate)" class="metric-current">
         <uv-image src="/static/images/homeDetail/heartLove.png" width="44rpx" height="44rpx" mode="aspectFit"></uv-image>
         <view class="metric-current-copy">
           <text class="metric-current-value">{{ formatIntegerStat(isHeartTate ? hrvData?.newValue : hrvData?.avgValue) }}</text>
           <text class="metric-current-unit">ms</text>
         </view>
       </view>
-      <view v-else class="hrv-fallback-panel">
+      <view v-else-if="!isV13||!isHeartTate" class="hrv-fallback-panel">
         <text class="hrv-fallback-status">{{ hrvFallbackStatus }}</text>
         <text class="hrv-fallback-tips">{{ hrvFallbackTips }}</text>
       </view>
-      <view v-if="showHrvMetric" class="metric-chart-wrap">
+      <view v-if="showHrvMetric&&(!isV13||!isHeartTate||(!isHrvProxy&&showRecordChart))" class="metric-chart-wrap">
         <MetricYAxisLabels :min="0" :max="hrvYAxisMax" :split-number="hrvYAxisSplitNumber" />
         <view class="metric-echart-box flex ai-center jc-center">
           <l-echart :key="metricChartKey" ref="chartRef" @finished="initChart" style="width: 100%; height: 340rpx; margin: 0"></l-echart>
@@ -626,7 +634,7 @@ onUnload(() => {
         </view>
       </view>
 
-      <view v-if="showHrvMetric" class="stats">
+      <view v-if="showHrvMetric&&(!isV13||!isHeartTate)" class="stats">
         <view class="stat-item">
           <view class="stat-value">{{ formatIntegerStat(hrvData?.avgValue) }}</view>
           <view class="stat-label">心率变异性</view>
@@ -841,4 +849,9 @@ onUnload(() => {
   top: 0;
   white-space: nowrap;
 }
+</style>
+
+<style scoped>
+.v2-hrv.score-card{background:transparent;box-shadow:none;border-radius:0;color:#163348}
+.v2-chart-toggle{background:transparent;color:#225b83;font-size:var(--v2-body-size,30rpx);line-height:1.7;min-height:44px;padding:20rpx 0;text-align:left;margin:24rpx 0}.v2-chart-toggle::after{border:0}
 </style>

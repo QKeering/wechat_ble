@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { createDirectScanGate, isRetryableDirectScanError } from '@/utils/directScanGate';
 import { useAppearancePage } from '@/appearance/useAppearance';
+import { useDisplayPreferences } from '@/appearance/displayPreferences';
 const { isV13 } = useAppearancePage();
+const {displayStyle,motionClass}=useDisplayPreferences();
 import { ref, computed, watch } from 'vue';
 import { onLoad, onUnload } from '@dcloudio/uni-app';
 import {
@@ -29,6 +31,9 @@ const ring = useRingBusinessController();
 const { isScanning, stopScan } = ring;
 type ScanDeviceInfo = Record<string, any>;
 const deviceModels = ref<DeviceModel[]>([]);
+const searchRequested=ref(false),searchExplanation=ref(false);
+function returnToDevices(){const fallback=()=>uni.redirectTo({url:'/pagesA/mines/device'});try{if(getCurrentPages().length<=1){fallback();return;}uni.navigateBack({fail:fallback});}catch{fallback();}}
+const openPermissionHelp=()=>uni.navigateTo({url:'/pagesA/mines/v2Center?section=privacy'});
 
 const popup = ref<any>(null);
 const deviceId = ref('');
@@ -38,8 +43,10 @@ const selectedDevice = ref<ScanDeviceInfo | null>(null);
 const connecting = ref(false);
 const boundInfo = ref<ScanDeviceInfo | null>(null);
 const boundInfoLoaded = ref(false);
+const boundInfoFailed = ref(false);
 const autoReconnectStatus = ref<'idle' | 'connecting' | 'success' | 'failed'>('idle');
 const autoReconnectMessage = ref('');
+function decodeScanQuery(value:unknown):string|null{if(value==null||value==='')return '';if(typeof value!=='string')return null;try{return decodeURIComponent(value);}catch{return null;}}
 const scanTarget = ref('');
 const scanTargetName = ref('');
 const directScan = ref(false);
@@ -252,7 +259,14 @@ const showScanArea = computed(() => boundInfoLoaded.value && !hasBoundDevice.val
 // list remains filtered; this fallback is used only for direct QR binding.
 const getScanTargetCandidateDevices = () => {
   const eligible = (items: ScanDeviceInfo[]) => scanTarget.value
-    ? items.filter(device => directScanGate.isFresh(getRingBusinessPlatformDeviceId(device as any), Number(device.lastSeenAt))) : items;
+    ? items.filter(device => {
+        const platformId = getRingBusinessPlatformDeviceId(device as any);
+        // SDK-native evidence survives a missed page callback. OS cache polls
+        // only change lastSeenAt and cannot create this evidence.
+        const radioAt = Number((device as Record<string, any>).nativeRadioSeenAt);
+        if (radioAt > 0) directScanGate.observe([platformId], radioAt);
+        return directScanGate.isFresh(platformId, Number(device.lastSeenAt));
+      }) : items;
   const visibleDevices = eligible(devices.value as ScanDeviceInfo[]);
   if (!isDirectScanMode.value || !isMacLikeScanTarget(scanTarget.value)) return visibleDevices;
 
@@ -355,6 +369,13 @@ const showScanFailurePrompt = (targetMissing: boolean) => {
     appendConnectPageDiagnosticLog('connect-page-scan-target-not-matched', {
       scanTarget: scanTarget.value,
       normalizedScanTarget: normalizeScanTargetText(scanTarget.value),
+      freshScan: directScanGate.snapshot(),
+      nativeObserverAttached,
+      rawTargetCandidates: (ring.devices.value as ScanDeviceInfo[]).filter(isScanTargetDevice).slice(0,2).map(device => ({
+        deviceId: device.deviceId,
+        lastSeenAt: device.lastSeenAt,
+        nativeRadioSeenAt: (device as Record<string, any>).nativeRadioSeenAt
+      })),
       candidates: getScanTargetCandidateDevices().slice(-12).map((device) => summarizeConnectPageDevice(device)),
       snapshot: getConnectPageSnapshot()
     });
@@ -423,21 +444,22 @@ const scanBusinessDevices = (options: { force?: boolean; reason?: string; preser
   scanStartFailed = false;
   return Promise.resolve().then(() => {
     if (pageUnloaded) return;
-    return ring.scanForBusinessDevices();
-  }).then(() => {
-    if (pageUnloaded) { void stopScan(); return; }
-    // Observe after the adapter listener: normalized metadata for this radio
-    // callback is installed before the page considers an automatic connection.
+    // Some phones deliver the first advertisement before discovery's success
+    // callback. Connection still waits for startup and SDK metadata merging.
     if (scanTarget.value && !nativeObserverAttached) {
       uni.onBluetoothDeviceFound(nativeScanObserver);
       nativeObserverAttached = true;
     }
+    return ring.scanForBusinessDevices();
+  }).then(() => {
+    if (pageUnloaded) { void stopScan(); return; }
     scanStartPending = false;
     armScanFailureFallback();
     void tryAutoConnectScanTarget();
   }).catch((error) => {
     if (pageUnloaded) return;
     scanStartFailed = true;
+    detachNativeScanObserver();
     directScanGate.stop();
     clearScanFailureFallback();
     appendConnectPageDiagnosticLog('connect-page-scan-start-failed', {
@@ -468,6 +490,8 @@ const scanBusinessDevices = (options: { force?: boolean; reason?: string; preser
   });
 };
 const loadBoundInfo = async () => {
+  boundInfoLoaded.value=false;
+  boundInfoFailed.value=false;
   try {
     const info = await getBindInfo();
     boundInfo.value = (info || null) as ScanDeviceInfo | null;
@@ -477,6 +501,7 @@ const loadBoundInfo = async () => {
       snapshot: getConnectPageSnapshot()
     });
   } catch (error) {
+    boundInfoFailed.value=true;
     boundInfo.value = null;
     appendConnectPageDiagnosticLog('connect-page-bound-info-load-failed', {
       message: formatBleErrorMessage(error, '绑定信息读取失败'),
@@ -621,6 +646,7 @@ const confirmConnect = async () => {
     if (targetDevice) {
       await ring.connectBusinessDevice(targetDevice as any, {
         refreshAfterConnect: false,
+        allowScanIdentityFallback: !isDirectScanMode.value,
         replaceBinding: isDirectScanMode.value
       });
     } else {
@@ -683,13 +709,30 @@ const confirmConnect = async () => {
         directRetryTimer = null;
         if (!pageUnloaded && !connecting.value) void scanBusinessDevices({ force: true, reason: 'direct-scan-auto-retry', preserveRetryBudget: true });
       }, 1500);
-    } else if (!showBluetoothSystemPermissionGuide(err)) void showRingConnectionTroubleshootingPrompt();
+    } else if (!showBluetoothSystemPermissionGuide(err)) {
+      clearScanFailureFallback();
+      scanFailurePromptShown = true;
+      const details = describeBleConnectionError(err);
+      const code = details.errCode ?? details.errno ?? details.code;
+      uni.showModal({
+        title: '连接未完成',
+        content: [errorMessage, code !== undefined ? `错误码：${code}` : ''].filter(Boolean).join('\n'),
+        confirmText: '重新搜索',
+        cancelText: '关闭',
+        success: result => {
+          if (!result.confirm || pageUnloaded) return;
+          cancelConnect(true);
+          void scanBusinessDevices({ force: true, reason: 'connection-error-research' });
+        }
+      });
+    }
   } finally {
     connecting.value = false;
   }
 };
 
 const tryAutoConnectScanTarget = async () => {
+  if(isV13.value&&!searchRequested.value) return;
   if (!scanTarget.value || pageUnloaded || scanStartPending || scanStartFailed || connecting.value) return;
   const targetDevice = findScanTargetDevice();
   if (!targetDevice) return;
@@ -743,6 +786,7 @@ watch(
 watch(
   () => ring.isBluetoothReady.value,
   (ready, previousReady) => {
+    if(isV13.value&&!searchRequested.value) return;
     if (!ready) {
       if (boundInfoLoaded.value) {
         autoReconnectStatus.value = 'failed';
@@ -796,17 +840,30 @@ const loadDeviceModelsSafely = async () => {
   }
 };
 
+const beginConnectionSearch=()=>{
+  if(pageUnloaded||!boundInfoLoaded.value||boundInfoFailed.value||searchRequested.value) return;
+  searchRequested.value=true;
+  if(isDirectScanMode.value) void scanBusinessDevices({force:true,reason:'user-confirmed-direct-search'});
+  else if(hasBoundDevice.value) void retryBoundReconnect();
+  else void scanBusinessDevices({reason:'user-confirmed-search'});
+};
+
 onLoad(async (query = {}) => {
   const queryRecord = query as Record<string, any>;
-  const target = queryRecord.scanTarget || queryRecord.sn || '';
-  scanTarget.value = target ? decodeURIComponent(String(target)) : '';
-  scanTargetName.value = queryRecord.scanName ? decodeURIComponent(String(queryRecord.scanName)) : '';
-  directScan.value = queryRecord.directScan === '1' || queryRecord.directScan === 'true';
+  const target = decodeScanQuery(queryRecord.scanTarget || queryRecord.sn || '');
+  const name = decodeScanQuery(queryRecord.scanName);
+  const invalidQuery = target===null || name===null;
+  scanTarget.value = invalidQuery?'':target;
+  scanTargetName.value = invalidQuery?'':name;
+  directScan.value = !invalidQuery && (queryRecord.directScan === '1' || queryRecord.directScan === 'true');
+  if(invalidQuery)uni.showToast({title:'二维码信息无法识别，请重新扫码或手动搜索',icon:'none'});
   if (directScan.value && scanTarget.value) {
     autoReconnectStatus.value = 'connecting';
     autoReconnectMessage.value = '';
   }
   await loadBoundInfo();
+  if(pageUnloaded) return;
+  if(isV13.value){loadDeviceModelsSafely();return;}
   if (isDirectScanMode.value) {
     scanBusinessDevices({ force: true, reason: 'page-load-direct-scan-target' });
   } else if (hasBoundDevice.value) {
@@ -828,7 +885,16 @@ onUnload(() => {
 </script>
 
 <template>
-  <view class="p-30 bg-white min-h-screen" :class="{ 'v13-page v13-subpage v13-mine-detail': isV13 }">
+  <view class="p-30 bg-white min-h-screen" :class="[{ 'v13-page v13-subpage v13-mine-detail v13-connect': isV13 },isV13?motionClass:'']" :style="isV13?displayStyle:undefined">
+    <view v-if="isV13" class="connect-intro"><text class="connect-copy">戒指连接 · 按需权限</text><text class="connect-heading">先找到你的戒指，<br/>再由你确认连接。</text><text class="connect-copy">搜索前确认蓝牙权限。绑定、连接和同步分别反馈，不自动绑定未知设备。</text><button class="connect-primary" :aria-expanded="searchExplanation" @tap="searchExplanation=!searchExplanation">{{searchExplanation?'收起搜索说明':'查看搜索说明'}} {{searchExplanation?'⌃':'→'}}</button><text v-if="searchExplanation" class="connect-copy">保持戒指靠近手机，核对搜索结果中的名称与设备地址后再连接。搜索不到或连接失败不会删除已有历史；权限提示以手机实际返回为准。</text><button v-if="!searchRequested" class="connect-primary" :disabled="!boundInfoLoaded||boundInfoFailed" @tap="beginConnectionSearch">{{boundInfoLoaded?'开始搜索':'正在核对绑定信息…'}}</button><button class="connect-link" @tap="returnToDevices">返回设备管理</button><button class="connect-link" @tap="openPermissionHelp">权限被拒绝时 ›</button></view>
+    <view v-if="isV13&&boundInfoFailed" class="connect-copy">绑定信息读取失败，尚未开始搜索。<button class="connect-link" @tap="loadBoundInfo">重新读取绑定信息</button></view>
+    <view v-if="!isV13 && (!boundInfoLoaded || boundInfoFailed)" class="bound-reconnect-card r-50 p-40">
+      <view class="bound-title fs-40">{{ boundInfoFailed ? '暂未读取到设备信息' : '正在读取设备信息…' }}</view>
+      <view class="bound-desc fs-30 mt-20">{{ boundInfoFailed ? '请检查网络后重试，已有绑定和记录会保留。' : '读取完成后即可搜索或连接戒指。' }}</view>
+      <button v-if="boundInfoFailed" class="mt-30" @tap="loadBoundInfo">重新读取</button>
+      <button class="mt-20" @tap="returnToDevices">返回设备管理</button>
+    </view>
+    <template v-if="!isV13||searchRequested">
     <view v-if="showBoundReconnect" class="bound-reconnect-card r-50 p-40">
       <view class="bound-status-icon" :class="autoReconnectStatus"></view>
       <view class="bound-title fs-40 mt-30">{{ autoReconnectTitle }}</view>
@@ -982,6 +1048,7 @@ onUnload(() => {
     </uv-popup>
 
     <uv-picker v-if="showScanArea" ref="picker" :columns="columns" @confirm="confirmType" confirmColor="#2e70fc"></uv-picker>
+    </template>
   </view>
 </template>
 
@@ -1118,3 +1185,20 @@ onUnload(() => {
   }
 }
 </style>
+
+<style scoped>
+.v13-connect{background:linear-gradient(160deg,#e0edf4 0rpx,#edf5f8 450rpx,#f7fafb 1140rpx);color:#163348;padding:36rpx 46rpx 70rpx}
+.connect-intro{padding:28rpx 0}
+.connect-copy{display:block;font-size:var(--v2-body-size,32rpx);line-height:1.8;color:#526b7c;margin:24rpx 0}
+.connect-heading{display:block;font-size:var(--v2-heading-size,44rpx);line-height:1.6;font-weight:400;margin:34rpx 0}
+.connect-primary,.connect-link{font-size:var(--v2-body-size,32rpx);line-height:1.7;min-height:44px;padding:22rpx;margin:24rpx 0;color:#225b83;background:transparent;text-align:left;white-space:normal}
+.connect-primary{background:#d5e7f3;border-radius:26rpx;text-align:center;color:#163348}
+.connect-primary::after,.connect-link::after{border:0}
+.v13-connect .bound-reconnect-card{margin-top:30rpx;background:rgba(255,255,255,.78);box-shadow:none;border-radius:32rpx}
+.v13-connect .bound-title,.v13-connect .loading-title,.v13-connect .device-name{font-size:var(--v2-heading-size,36rpx);line-height:1.5;color:#163348}
+.v13-connect .bound-desc,.v13-connect .loading-desc,.v13-connect .device-model,.v13-connect .help-tips{font-size:var(--v2-body-size,32rpx);line-height:1.8;color:#526b7c}
+.v13-connect .device-item,.v13-connect .results-info{flex-wrap:wrap;gap:24rpx;overflow-wrap:anywhere}
+.v13-connect .device-info{min-width:0;max-width:100%}
+</style>
+
+<style scoped>.v13-connect .bound-title,.v13-connect .loading-title,.v13-connect .device-name{font-weight:400}.v13-connect .bound-device-name,.v13-connect .bound-device-id{overflow-wrap:anywhere}.v13-connect .connect-primary{height:auto;white-space:normal}</style>

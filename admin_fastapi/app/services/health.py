@@ -10,10 +10,12 @@ from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
 from app.services.crud import camelize_dict, clean_payload, get_table
+from app.services.activity_steps import activity_steps
 
 
 RW_HEALTH_SCHEMA_COLUMNS = {
     "health_raw": {
+        "step_count_source": "varchar(48) null",
         "blood_sugar": "decimal(6,2) null",
         "systolic": "int null",
         "diastolic": "int null",
@@ -72,7 +74,7 @@ _RING_HISTORY_RAW_UPLOAD_JOB_SCHEMA_READY = False
 
 HEALTH_RECORD_FUTURE_TOLERANCE = timedelta(minutes=10)
 HEALTH_TIMEZONE = timezone(timedelta(hours=8))
-L19_SLEEP_WINDOW_START_HOUR = 21
+L19_SLEEP_WINDOW_START_HOUR = 20
 L19_SLEEP_WINDOW_END_HOUR = 11
 L19_SLEEP_DEFAULT_SAMPLE_MINUTES = 5
 L19_SLEEP_MAX_POINT_GAP_MINUTES = 90
@@ -856,7 +858,7 @@ def _record_time_from_submit_item(item: dict[str, Any]) -> datetime | None:
 def _primary_l19_sleep_session(intervals: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Keep one continuous main sleep session and cut long awake breaks.
 
-    L19 sleep data is read from a broad 21:00-11:00 window. If the user wakes
+    L19 sleep data is read from a broad 20:00-11:00 window. If the user wakes
     for several hours, the device can keep reporting AWAKE points; treating the
     first and last active points as one session makes the detail page show
     huge awake blocks. A continuous awake run >= L19_SLEEP_MAX_AWAKE_BREAK_MINUTES
@@ -1450,7 +1452,7 @@ def sleep_type_key(value: Any) -> str:
 def raw_sleep_state_intervals_from_rows(rows: list[dict[str, Any]] | Any) -> list[dict[str, Any]]:
     """Convert raw L19 sleep state points to clipped intervals.
 
-    Raw rows are queried with the broad 21:00-11:00 sleep window. The device can
+    Raw rows are queried with the broad 20:00-11:00 sleep window. The device can
     report clear-awake points before the user actually falls asleep and after
     wake-up. Those points are useful raw data, but must not be counted in the
     sleep detail statistics. We keep awake only between the first and last
@@ -1511,6 +1513,11 @@ def raw_sleep_state_intervals_from_rows(rows: list[dict[str, Any]] | Any) -> lis
             "minutes": minutes,
         })
     return clipped
+
+
+def upstream_score(db,user_id,record_date):
+    from app.services.sleep_algorithm_score import resolve_score
+    return resolve_score(db,user_id,record_date)[0]
 
 
 def calculate_sleep_score(awake: int, rem: int, light: int, deep: int, nap: int) -> int:
@@ -1575,7 +1582,7 @@ def sleep_summary_from_records(db: Session, user_id: int, record_date: str) -> d
         "sleep_start_time": sleep_start,
         "sleep_end_time": sleep_end,
         "sleep_efficiency": calculate_sleep_efficiency(values["AWAKE"], values["REM"], values["LIGHT"], values["DEEP"], values["NAP"]),
-        "sleep_score": calculate_sleep_score(values["AWAKE"], values["REM"], values["LIGHT"], values["DEEP"], values["NAP"]) if rows else None,
+        "sleep_score": upstream_score(db,user_id,record_date) if rows else None,
     }
 
 
@@ -1633,7 +1640,7 @@ def sleep_summary_from_raw(db: Session, user_id: int, record_date: str) -> dict[
         "sleep_start_time": sleep_start,
         "sleep_end_time": sleep_end,
         "sleep_efficiency": calculate_sleep_efficiency(values["AWAKE"], values["REM"], values["LIGHT"], values["DEEP"], values["NAP"]),
-        "sleep_score": calculate_sleep_score(values["AWAKE"], values["REM"], values["LIGHT"], values["DEEP"], values["NAP"]) if total_sleep else None,
+        "sleep_score": upstream_score(db,user_id,record_date) if total_sleep else None,
     }
 
 
@@ -1665,14 +1672,9 @@ def should_prefer_raw_sleep_total(record_total: int | float | None, raw_total: i
 
 
 def resolved_sleep_summary(db: Session, user_id: int, record_date: str) -> dict[str, Any]:
-    record_summary = sleep_summary_from_records(db, user_id, record_date)
-    raw_summary = sleep_summary_from_raw(db, user_id, record_date)
-    if should_prefer_raw_sleep_total(
-        record_summary.get("sleep_total_time"),
-        raw_summary.get("sleep_total_time"),
-    ):
-        return raw_summary
-    return record_summary
+    from app.api.sleep_insight import recognized_daily_summary
+    day = record_date if isinstance(record_date, date) else date.fromisoformat(str(record_date))
+    return recognized_daily_summary(db,user_id,day)
 
 
 def ensure_girl_health_table(db: Session) -> None:
@@ -1710,6 +1712,17 @@ def health_level(value: int | None) -> str | None:
     if value >= 60:
         return "\u6b63\u5e38"
     return "\u504f\u4f4e"
+
+
+def daily_activity_steps(db: Session, user_id: int, record_date):
+    rows = db.execute(text("""
+        select id, device_mac, record_time, step_count, step_count_source
+        from health_raw where user_id=:user_id and date(record_time)=:record_date
+        and record_time <= :max_record_time and step_count is not null
+        order by record_time, id
+    """), {"user_id": user_id, "record_date": record_date,
+             "max_record_time": max_visible_record_time()}).mappings().all()
+    return activity_steps(rows)
 
 
 def calculate_daily_summary(db: Session, user_id: int, record_date: str | date) -> dict[str, Any]:
@@ -1775,6 +1788,9 @@ def calculate_daily_summary(db: Session, user_id: int, record_date: str | date) 
         return {}
 
     total_steps = int(data.get("total_steps") or 0)
+    activity = daily_activity_steps(db, user_id, record_date)
+    if activity["has_rw"]:
+        total_steps = activity["total"]
     motion_minutes = motion_minutes_from_steps(db, user_id, record_date)
     active_time = motion_minutes["total_motion_minutes"]
     mid_high_minutes = motion_minutes["mid_high_minutes"]
@@ -1892,7 +1908,10 @@ def daily_summary(
             text("select * from health_daily_summary where user_id=:user_id order by record_date desc limit 1"),
             {"user_id": user_id},
         ).first()
-    return camelize_dict(dict(row._mapping)) if row else None
+    result=camelize_dict(dict(row._mapping)) if row else None
+    if result is not None:
+        result["sleepScore"]=upstream_score(db,user_id,result.get("recordDate") or record_date)
+    return result
 
 
 def upsert_girl_health(db: Session, user_id: int, payload: dict[str, Any], create: bool) -> int:

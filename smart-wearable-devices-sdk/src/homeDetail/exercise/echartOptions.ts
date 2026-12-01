@@ -113,6 +113,9 @@ export const pressureOption: AnyEchartOption = {
 };
 
 export const calorieOption: AnyEchartOption = {
+  animationDuration: 450,
+  animationDurationUpdate: 450,
+  animationEasingUpdate: 'cubicOut',
   grid: {
     left: '0%',
     right: '5%',
@@ -169,7 +172,9 @@ export const calorieOption: AnyEchartOption = {
       type: 'line',
       // 数据点对应x轴的刻度：0, 06:00, 12:00, 18:00, 24:00
       data: [0, 5, 45, 70, 0], // y轴数值
-      smooth: false, // 非平滑折线（匹配图示棱角）
+      smooth: 0.25,
+      smoothMonotone: 'x',
+      smoothConstraint: true,
       lineStyle: {
         color: '#ffd8df', // 粉红色线条
         width: 2
@@ -184,7 +189,9 @@ export const calorieOption: AnyEchartOption = {
       type: 'line',
       // 数据点对应x轴的刻度：0, 06:00, 12:00, 18:00, 24:00
       data: [0, 3, 30, 55, 0], // y轴数值
-      smooth: false,
+      smooth: 0.25,
+      smoothMonotone: 'x',
+      smoothConstraint: true,
       lineStyle: {
         color: '#ff7991', // 浅粉色线条（与第一条区分）
         width: 2
@@ -335,6 +342,9 @@ export const categoryOption: AnyEchartOption = {
 };
 // 活动强度阶梯线图配置 - 与图片完全一致
 export const actIntensityOption: AnyEchartOption = {
+  animationDuration: 450,
+  animationDurationUpdate: 450,
+  animationEasingUpdate: 'cubicOut',
   grid: {
     left: '15%',
     right: '5%',
@@ -423,7 +433,9 @@ export const actIntensityOption: AnyEchartOption = {
         color: '#f5a623', // 橙色
         width: 1 // 加粗线条，匹配设计稿中的粗线条效果
       },
-      smooth: true, // 不使用平滑，保持尖锐的阶梯角
+      smooth: 0.25,
+      smoothMonotone: 'x',
+      smoothConstraint: true,
       itemStyle: {
         color: '#f5a623'
       },

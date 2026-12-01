@@ -1,0 +1,37 @@
+{
+  "product": "XiaoQing V3",
+  "referencePages": [
+    "P082",
+    "P084",
+    "P088"
+  ],
+  "environment": "localhost5193 and isolated synthetic QA backend5194",
+  "verified": [
+    "Filled explicitly synthetic report fields and opened non-submitting confirmation preview",
+    "Left report subtree and returned; continue unsaved intake restored all fields including local time +08:00, original result and unit",
+    "Recorded report source retained not-verified label; existing QA report list displayed original +08:00 wall time",
+    "Filled synthetic handoff question and purpose, left internal list and entire service subtree, returned and resumed same topic form",
+    "Attachment checkbox remained unchecked; no recipient configured and no service submitted",
+    "Replaced raw sleep type with Chinese source label and observed updated checkbox description"
+  ],
+  "layout": {
+    "scale": 1.5,
+    "rootClientWidth": 393,
+    "rootScrollWidth": 393,
+    "reportFieldClientWidth": 337,
+    "reportFieldScrollWidth": 337
+  },
+  "notPerformed": [
+    "Report save",
+    "Service draft save or submit",
+    "Real model or professional recipient calls",
+    "Actual user data use"
+  ],
+  "notVerified": [
+    "Network failure through browser",
+    "Scope change attachment invalidation through browser",
+    "All source states and true device visual acceptance"
+  ],
+  "screenshots": "Reviewed inline only, no saved screenshot file",
+  "complete": false
+}

@@ -46,6 +46,8 @@ if (mainPackageBytes > MAIN_PACKAGE_SIZE_LIMIT_BYTES) {
 }
 
 const requiredRoutes = [
+  'pagesA/mines/activity-lottery',
+  'pagesA/mines/tiansui-activities',
   'pages/awareness/awareness',
   'pages/health/health',
   'pages/mine/mine',
@@ -102,3 +104,8 @@ console.log('This is source-file size only. A successful WeChat preview with pac
 
 
 
+
+for(const [file,marker,path] of [['appearance/V13Today.wxml','v13-today__lake','/static/appearance-v13/morning-lake.jpg'],['appearance/V13Mine.wxml','v13-mine__ring-image','/static/images/mine/logo3.png'],['pages/awareness/aiLab.wxml','mode="aspectFit"','/static/images/ai-health-agent-blue.png']]){
+ const tags=readFileSync(join(distRoot,file),'utf8').match(/<image\b[^>]*>/g)||[];
+ if(!tags.some(tag=>tag.includes(marker)&&tag.includes('src="'+path+'"')))throw Error('Critical image path not literal: '+file);
+}

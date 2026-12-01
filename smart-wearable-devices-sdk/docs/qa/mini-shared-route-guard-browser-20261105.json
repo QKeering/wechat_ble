@@ -1,0 +1,18 @@
+{
+  "complete": false,
+  "date": "2026-11-05",
+  "product": "WeChat Mini Program frontend",
+  "source": "E:/qkeer/code/wechat_ble/smart-wearable-devices-sdk/src/main.ts",
+  "rootCause": "Global navigateTo guard compared path only and blocked distinct v2Center section query destinations.",
+  "fix": "Compare canonical path and query identity, including native page options or H5 fullPath; preserve1500ms repeated-request guard, callback behavior and failed navigation retry.",
+  "verification": [
+    "Actual global guard tests: distinct sections, reordered/encoded equivalent params, native/H5 top identity, rapid duplicate and failed retry.",
+    "Actual localhost H5 privacy -> messages -> wechat -> back messages -> back privacy succeeded after fix; previously first step blocked.",
+    "Existing report navigation/date-route tests, type check and Mini build/artifact passed. Main source2087090 bytes, headroom10062; actual preview unverified."
+  ],
+  "limits": [
+    "Native UI still unverified; H5 does not prove all source states.",
+    "No permissions, real login, health transmission or WeChat customer-service opening."
+  ],
+  "deployed": false
+}

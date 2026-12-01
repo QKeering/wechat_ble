@@ -89,7 +89,10 @@ const serviceCache: Record<string, string> = {};
   onBluetoothDeviceFound: (callback: (result: { devices: any[] }) => void) => {
     discoveredCallbacks.push(callback);
   },
-  startBluetoothDevicesDiscovery: ({ success }: { success: (result: unknown) => void }) => success({}),
+  startBluetoothDevicesDiscovery: ({ success }: { success: (result: unknown) => void }) => {
+    if (!discoveredCallbacks.length) throw new Error('Discovery listener must be installed before native scan starts.');
+    success({});
+  },
   stopBluetoothDevicesDiscovery: ({ success }: { success: (result: unknown) => void }) => success({}),
   getBluetoothDevices: () => undefined,
   createBLEConnection: ({ success }: { success: (result: unknown) => void }) => success({}),

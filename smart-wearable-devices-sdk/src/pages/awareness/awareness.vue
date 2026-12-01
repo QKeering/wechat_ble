@@ -130,7 +130,14 @@ import { hasQKeerL19SeDevice } from '@/utils/deviceCapabilities';
 
 const { isPopupActive, fixedPageStyle } = usePopupFixer();
 
-const echarts = require('../../static/echarts.min.js');
+let echarts: any;
+// #ifndef H5
+echarts = require('../../static/echarts.min.js');
+// #endif
+// #ifdef H5
+import '../../static/echarts.min.js';
+echarts = (globalThis as any).echarts;
+// #endif
 
 const userStore = useUserStore();
 const ringStore = useRingStore();
@@ -558,7 +565,7 @@ const buildParsedDataUploadBatchSyncMeta = (
   batchIndex: number,
   batchCount: number
 ) => {
-  const meta = buildParsedDataUploadSyncMeta(session);
+  const meta = { ...buildParsedDataUploadSyncMeta(session), publicationBatchIndex: batchIndex, publicationBatchCount: batchCount };
   const isFinalBatch = batchCount > 0 && batchIndex === batchCount - 1;
   if (isFinalBatch) return meta;
 
@@ -4567,6 +4574,7 @@ const extractGirlHealthAdvice = (source: any): string => {
 };
 const getGirlHealthPhaseFallbackTip = () =>
   GIRL_HEALTH_PHASE_FALLBACK_TIPS[currentPhaseIndex.value] || GIRL_HEALTH_PHASE_FALLBACK_TIPS[3];
+const sleepPublicationPending = computed(() => (sleepOverviewObj.value as any)?.syncStatus === 'syncing');
 const rawSleepDurationMinutes = computed(() => {
   const overview = sleepOverviewObj.value as Record<string, any> | null | undefined;
   if (
@@ -4596,19 +4604,18 @@ const hasSuspiciousRwSleepData = computed(() =>
 );
 const sleepDurationMinutes = computed(() => (hasSuspiciousRwSleepData.value ? 0 : rawSleepDurationMinutes.value));
 const sleepScoreNumber = computed(() => {
-  if (sleepOverviewConfirmedDate.value !== getAwarenessSelectedDateString()) return 0;
-  if (hasSuspiciousRwSleepData.value) return 0;
-  return normalizeSleepScore(sleepOverviewObj.value?.sleepScore) || 0;
+  if (sleepOverviewConfirmedDate.value !== getAwarenessSelectedDateString() || hasSuspiciousRwSleepData.value || !sleepDurationMinutes.value) return null;
+  return normalizeSleepScore(sleepOverviewObj.value?.sleepScore);
 });
 const sleepQualityText = computed(() => {
   const quality = sleepScoreNumber.value;
-  if (!quality || quality < 0 || quality > 100) return '--';
+  if (quality == null || quality < 0 || quality > 100) return '--';
 
-  if (quality >= 0 && quality <= 20) return '\u8f83\u5dee';
-  if (quality >= 21 && quality <= 40) return '\u5f85\u6539\u5584';
-  if (quality >= 41 && quality <= 60) return '\u4e2d\u7b49';
-  if (quality >= 61 && quality <= 80) return '\u826f\u597d';
-  if (quality >= 81 && quality <= 100) return '\u4f18\u79c0';
+  if (quality <= 20) return '\u8f83\u5dee';
+  if (quality <= 40) return '\u5f85\u6539\u5584';
+  if (quality <= 60) return '\u4e2d\u7b49';
+  if (quality <= 80) return '\u826f\u597d';
+  if (quality <= 100) return '\u4f18\u79c0';
 
   return '--';
 });
@@ -9030,10 +9037,11 @@ const initSleepChart = async () => {
       series: [
         {
           ...chartOptionThird.series[0],
+          detail: { ...chartOptionThird.series[0].detail, formatter: () => sleepScoreNumber.value == null ? '--' : String(sleepScoreNumber.value) },
           data: [
             {
               ...chartOptionThird.series[0].data[0],
-              value: sleepScoreNumber.value
+              value: sleepScoreNumber.value ?? 0
             }
           ]
         }
@@ -10406,6 +10414,7 @@ const startLegacyHomeHistoryReadInBackground = (
       let historyReadRecordsForUpload: any[] = [];
       let shouldSignalLegacyHistoryTerminalUpload = false;
       let legacyHistoryIncrementalNoNewDataTerminal = false;
+      let legacyHistoryL19ExplicitEmptyTerminal = false;
       let legacyHistoryL19ShortResultRecoveryAttempted = false;
       let legacyHistoryL19ShortResultUnresolved = false;
       const isL19IncrementalHistoryRead = isAwarenessL19HistoryDevice() && historySinceTimestamp > 0;
@@ -10956,17 +10965,18 @@ const startLegacyHomeHistoryReadInBackground = (
         );
         legacyHistoryReadRecordCount = historyReadRecordsForUpload.length;
         legacyHomeHistoryReadHasUploadableRecords = legacyHistoryReadRecordCount > 0;
+        // Previously merged records must not invalidate a later explicit empty terminal.
+        // Keep those records uploadable; only the BLE read has finished.
         // An L19 `empty` result is an explicit, fully parsed response from the
         // device.  It means there are no newer history records, even when the
         // server does not yet have a record for today.  Treating it as an
         // unresolved short result kept the foreground sync alive and repeatedly
         // re-queued its unparseable raw frames.
-        const legacyHistoryL19ExplicitEmptyTerminal =
+        legacyHistoryL19ExplicitEmptyTerminal =
           !primaryHistoryReadError &&
           legacyHistoryReadSucceeded &&
           legacyHistoryReadStatus === 'empty' &&
-          legacyHistoryParsedComplete &&
-          legacyHistoryReadRecordCount === 0;
+          legacyHistoryParsedComplete;
         legacyHistoryL19ShortResultUnresolved =
           cloudCoverageMissingForDate &&
           legacyHistoryReadRecordCount <= 1 &&
@@ -11026,13 +11036,14 @@ const startLegacyHomeHistoryReadInBackground = (
         legacyHistoryReadStatus !== 'partial' &&
         legacyHistoryParsedComplete &&
         !legacyHistoryL19ShortResultUnresolved &&
-        (legacyHistoryReadReachedDate || legacyHistoryIncrementalNoNewDataTerminal);
+        (legacyHistoryReadReachedDate || legacyHistoryIncrementalNoNewDataTerminal || legacyHistoryL19ExplicitEmptyTerminal);
       if (
         legacyHistoryReadSucceeded &&
         legacyHistoryReadStatus !== 'partial' &&
         legacyHistoryParsedComplete &&
         !legacyHistoryReadReachedDate &&
-        !legacyHistoryIncrementalNoNewDataTerminal
+        !legacyHistoryIncrementalNoNewDataTerminal &&
+        !legacyHistoryL19ExplicitEmptyTerminal
       ) {
         appendAwarenessDiagnosticLog('legacy-home-history-read-incomplete-before-history-date', {
           protocol,
@@ -12026,6 +12037,9 @@ onShow(async () => {
       activeAwarenessHomeSyncClaim || isAwarenessDataSyncInProgress()
     );
     if (keepPreviousCompleteSnapshot) {
+      // The backend sleep publication barrier already protects partial uploads.
+      // Refresh its published result even while a new BLE read is in progress.
+      void getSleepOverviewData().catch(() => {});
       appendAwarenessDiagnosticLog('business-overview-page-show-stable-snapshot-kept', {
         trigger: pageShowTrigger,
         reason: 'device-sync-active',
@@ -12133,6 +12147,7 @@ onPullDownRefresh(async () => {
     selectedDayIndex.value = 2;
     pullDownProgress.value = 30;
     if (activeAwarenessHomeSyncClaim || isAwarenessDataSyncInProgress()) {
+      await getSleepOverviewData();
       appendAwarenessDiagnosticLog('pull-down-stable-snapshot-kept', {
         reason: 'device-sync-active',
         snapshot: getAwarenessConnectionSnapshot()
@@ -12197,7 +12212,7 @@ onPullDownRefresh(async () => {
 
 <template>
   <page-meta :page-style="fixedPageStyle"></page-meta>
-  <V13Today id="v13-today" v-if="isV13" :sleep-minutes="sleepDurationMinutes" :goal-minutes="getSleepGoalMinutes(homeGoalInfo)" :date="getAwarenessSelectedDateString()" :status="bluetoothStatus.syncingText || bluetoothStatus.statusText || (bluetoothStatus.isConnected ? '已连接' : '未连接')" :suspicious="hasSuspiciousRwSleepData" :show-cycle="isFemaleCycleSupported" @cycle="openPeriodPage(showStartGirlCard ? '/homeDetail/periodQuestionnaire/periodQuestionnaire' : '/homeDetail/periodDetail/periodDetail')" @sleep="openHomeDetail('sleep')" @body="openV13Body" @connect="openV13Mine" />
+  <V13Today :page-scroll-top="scrollTop" id="v13-today" v-if="isV13" :connected="bluetoothStatus.isConnected" :battery="displayBatteryValue" :sleep-minutes="sleepDurationMinutes" :sleep-score="sleepScoreNumber" :goal-minutes="getSleepGoalMinutes(homeGoalInfo)" :date="getAwarenessSelectedDateString()" :status="bluetoothStatus.syncingText || bluetoothStatus.statusText || (bluetoothStatus.isConnected ? '已连接' : '未连接')" :suspicious="hasSuspiciousRwSleepData" :show-cycle="isFemaleCycleSupported" @cycle="openPeriodPage(showStartGirlCard ? '/homeDetail/periodQuestionnaire/periodQuestionnaire' : '/homeDetail/periodDetail/periodDetail')" @sleep="openHomeDetail('sleep')" @body="openV13Body" @connect="openV13Mine" />
   <view v-else style="position: relative">
     <uv-navbar placeholder leftIcon="" title="首页" :bgColor="scrollTop > 0 ? '#f1f3f6' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
     <view style="position: absolute; top: 0; left: 0; width: 100%">
@@ -12291,12 +12306,6 @@ onPullDownRefresh(async () => {
               </view>
               <template v-if="bluetoothStatus.isSyncing">
                 <view class="fs-20 bluetooth-sync-text">{{ bluetoothStatus.syncingText }}</view>
-                <view class="bluetooth-sync-progress" aria-label="同步进度">
-                  <view
-                    class="bluetooth-sync-progress__bar"
-                    :style="{ width: `${bluetoothStatus.syncProgress}%` }"
-                  ></view>
-                </view>
               </template>
               <view v-else class="fs-20">{{ bluetoothStatus.batteryText }}</view>
             </view>
@@ -12363,6 +12372,7 @@ onPullDownRefresh(async () => {
             <uv-icon name="arrow-right" color="#C6C6C6" size="14"></uv-icon>
           </view>
         </view>
+        <view v-if="sleepPublicationPending" style="font-size:24rpx;color:#8a96a3;margin-bottom:16rpx">睡眠数据同步中，完成后更新</view>
         <view class="module-content flex ai-end jc-between">
           <view v-if="hasSuspiciousRwSleepData" class="home-sleep-data-warning">
             <text class="home-sleep-data-warning__title">本次睡眠数据待确认</text>
@@ -12383,7 +12393,7 @@ onPullDownRefresh(async () => {
             <view class="lineProgressStyle mb-10 ml-10">
               <ProgressBar
                 gradient="linear-gradient(270deg, #07a6f1 0%, #6cd6ad 25%, #e6c478 50%, #f99446 75%, #fe4451 100%);"
-                :percentage="sleepScoreNumber"
+                :percentage="sleepScoreNumber ?? 0"
                 :custom-container-style="{ width: '100%', height: '16rpx' }"
               />
             </view>

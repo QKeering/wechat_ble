@@ -9,7 +9,7 @@ from typing import Any
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Request, UploadFile
+from fastapi import APIRouter, Depends, Request, UploadFile, Query, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 from redis import Redis
 from sqlalchemy import bindparam, text
@@ -21,9 +21,10 @@ from app.core.security import read_request_token
 from app.db.redis import get_redis
 from app.db.session import get_db
 from app.api.rw_debug import RW_DEBUG_TABLE, initialize_rw_debug_schema
-from app.services import admin_backup, ai_lab, auth, code_generator, feedback, health, server_monitor, system
+from app.services import ppg_sampling, admin_backup, ai_lab, auth, code_generator, feedback, health, l19_usage, ring_size_records, ringfm_feedback, server_monitor, system
 from app.services.crud import camelize_dict, create_row, delete_rows, get_row, list_rows, update_row
 from app.services.device_import import device_template_xlsx, import_device_xlsx
+from app.services.device_color import normalize_device_color
 from app.services.device_qrcode import ensure_payload_qrcode, ensure_rows_qrcode
 from app.services.system_user_import import import_system_users_xlsx, system_user_template_xlsx
 
@@ -33,7 +34,7 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 CRUD_RESOURCES: dict[str, dict[str, Any]] = {
     "device": {
         "table": "device",
-        "like": {"deviceName", "sn", "mac"},
+        "like": {"deviceName", "sn", "mac", "company"},
         # Keep compatibility with clients that name the field after device_mac.
         "aliases": {"deviceMac": "mac", "macAddress": "mac"},
     },
@@ -276,6 +277,51 @@ def feedback_snapshot_export(request: Request, db: Session = Depends(get_db)):
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": "attachment; filename=feedback_snapshots.csv"},
     )
+
+
+@router.get("/ringfm/feedback/list")
+def ringfm_feedback_list(request: Request, db: Session = Depends(get_db)):
+    query = dict(request.query_params)
+    page_num = int(query.pop("pageNum", 1) or 1)
+    page_size = int(query.pop("pageSize", 10) or 10)
+    rows, total = ringfm_feedback.list_feedback(db, query, page_num, page_size)
+    return table(rows, total)
+
+
+@router.get("/ringfm/feedback/export")
+def ringfm_feedback_export(request: Request, db: Session = Depends(get_db)):
+    data = ringfm_feedback.export_feedback_csv(db, dict(request.query_params))
+    return StreamingResponse(
+        data,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=ringfm_feedback.csv"},
+    )
+
+
+@router.get("/ring-size/records/list")
+def ring_size_record_list(request: Request, db: Session = Depends(get_db)):
+    query = dict(request.query_params)
+    page_num = int(query.pop("pageNum", 1) or 1)
+    page_size = int(query.pop("pageSize", 10) or 10)
+    rows, total = ring_size_records.list_records(db, query, page_num, page_size)
+    return table(rows, total)
+
+
+@router.get("/ring-size/records/export")
+def ring_size_record_export(request: Request, db: Session = Depends(get_db)):
+    query = dict(request.query_params)
+    data = ring_size_records.export_records_csv(db, query)
+    return StreamingResponse(
+        data,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=ring_size_recognition_records.csv"},
+    )
+
+
+@router.get("/ring-size/records/{record_id}")
+def ring_size_record_detail(record_id: int, db: Session = Depends(get_db)):
+    item = ring_size_records.get_record(db, record_id)
+    return success(item) if item else error("戒号识别记录不存在")
 
 
 @router.get("/family/abnormal/list")
@@ -1123,6 +1169,51 @@ def app_user_battery_log_list(request: Request, db: Session = Depends(get_db)):
     return table(rows, total)
 
 
+@router.post("/l19Usage/importInventory")
+async def l19_usage_import_inventory(file: UploadFile | None = None, db: Session = Depends(get_db)):
+    if file is None:
+        return error("请选择 L19 库存 .xlsx 文件")
+    if Path(file.filename or "").suffix.lower() != ".xlsx":
+        return error("仅支持 .xlsx 库存清单")
+    try:
+        result = l19_usage.import_inventory(db, await file.read(), file.filename)
+        return success(result, msg=f"L19 清单导入完成：{result['imported']} 台设备")
+    except ValueError as exc:
+        db.rollback()
+        return error(str(exc))
+
+
+@router.get("/l19Usage/summary")
+def l19_usage_summary(request: Request, db: Session = Depends(get_db)):
+    ensure_device_battery_log_schema(db)
+    try:
+        return success(l19_usage.summary(db, request.query_params.get("date")))
+    except ValueError as exc:
+        return error(str(exc))
+
+
+@router.get("/l19Usage/daily")
+def l19_usage_daily(request: Request, db: Session = Depends(get_db)):
+    ensure_device_battery_log_schema(db)
+    try:
+        return success(
+            l19_usage.daily_usage(
+                db,
+                request.query_params.get("beginDate"),
+                request.query_params.get("endDate"),
+            )
+        )
+    except ValueError as exc:
+        return error(str(exc))
+
+
+@router.get("/l19Usage/devices")
+def l19_usage_devices(request: Request, db: Session = Depends(get_db)):
+    ensure_device_battery_log_schema(db)
+    rows, total = l19_usage.device_list(db, dict(request.query_params))
+    return table(rows, total)
+
+
 MEASUREMENT_ANOMALY_SOURCES = ("FULL MEASURE", "VITAL OXYGEN")
 MEASUREMENT_ANOMALY_LABELS = {
     "full-measurement-timeout-error": "全面测量超时",
@@ -1355,6 +1446,20 @@ def app_user_health_raw_frame_query(db: Session, query: dict[str, Any], paginate
         data["rawHexPreview"] = raw_hex[:96] + ("..." if len(raw_hex) > 96 else "")
         result.append(data)
     return result, total
+
+
+@router.get("/user/healthData/ppgCaptures")
+def app_user_ppg_captures(userId: int | None = Query(default=None, ge=1), pageNum: int = Query(default=1, ge=1), pageSize: int = Query(default=10, ge=1, le=50), db: Session = Depends(get_db)):
+    rows, total = ppg_sampling.admin_list(db, userId, pageNum, pageSize)
+    return table(rows, total)
+
+
+@router.get("/user/healthData/ppgCaptures/{capture_id}")
+def app_user_ppg_capture_detail(capture_id: str, userId: int = Query(ge=1), db: Session = Depends(get_db)):
+    result = ppg_sampling.admin_detail(db, capture_id, userId)
+    if not result:
+        raise HTTPException(status_code=404, detail="采集记录不存在或不属于该用户")
+    return success(result)
 
 
 @router.get("/user/healthData/rawFrames")
@@ -1950,6 +2055,14 @@ async def generic_create(resource: str, request: Request, db: Session = Depends(
         return not_migrated(f"/admin/{resource}")
     payload = await request.json()
     if resource == "device":
+        try:
+            if 'company' in payload:
+                if payload['company'] is not None and (not isinstance(payload['company'],str) or payload['company'].strip() not in {'','北大','天岁','内部','其他'}):
+                    raise ValueError('公司请选择北大、天岁、内部或其他')
+                payload['company']=(payload['company'] or '').strip() or None
+            payload = normalize_device_color(payload, creating=True)
+        except ValueError as exc:
+            return error(str(exc))
         payload = ensure_payload_qrcode(payload)
     return success() if create_row(db, config["table"], payload) > 0 else error()
 
@@ -1961,6 +2074,14 @@ async def generic_update(resource: str, request: Request, db: Session = Depends(
         return not_migrated(f"/admin/{resource}")
     payload = await request.json()
     if resource == "device":
+        try:
+            if 'company' in payload:
+                if payload['company'] is not None and (not isinstance(payload['company'],str) or payload['company'].strip() not in {'','北大','天岁','内部','其他'}):
+                    raise ValueError('公司请选择北大、天岁、内部或其他')
+                payload['company']=(payload['company'] or '').strip() or None
+            payload = normalize_device_color(payload)
+        except ValueError as exc:
+            return error(str(exc))
         payload = ensure_payload_qrcode(payload)
     return success() if update_row(db, config["table"], payload) > 0 else error()
 

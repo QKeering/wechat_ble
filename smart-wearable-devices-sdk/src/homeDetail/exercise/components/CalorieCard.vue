@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 const echarts = require('../../../static/echarts.min.js');
+import { intervalCalorieTrend, applyTrendAxis } from '../activityTrend';
 import { calorieOption } from '@/homeDetail/exercise/echartOptions';
 import type { motionCalorie, Point } from '@/types/api/homeDetail';
 import { cloneDeep } from 'lodash-es';
@@ -9,6 +10,7 @@ import { normalizeCalorieGoalKcal } from '@/utils/calorieGoal';
 import { useUserStore } from '@/stores/user';
 const userStore = useUserStore();
 const props = defineProps({
+  currentDate:{type:String,default:''},
   motionCalorieObj: {
     type: Object as () => motionCalorie,
     default: () => ({})
@@ -23,7 +25,7 @@ const props = defineProps({
   }
 });
 watch(
-  () => [props.motionCalorieObj, props.sleepDurationMinutes, props.goalInfo],
+  () => [props.motionCalorieObj, props.sleepDurationMinutes, props.goalInfo, props.currentDate],
   async (newVal, oldVal) => {
     if (newVal !== oldVal) {
       await initChart();
@@ -32,6 +34,7 @@ watch(
   { deep: true }
 );
 const chartRef = ref<any>(null);
+let calorieChart: any = null;
 const toPositiveNumber = (value: unknown) => {
   if (value == null || value === '') return 0;
   const numeric = Number(String(value).replace(/[^\d.-]/g, ''));
@@ -98,72 +101,32 @@ const hasTotalCalorie = computed(() => totalCalorie.value > 0);
 const hasMotionCalorie = computed(() => motionCalorie.value > 0);
 const hasBasalCalorie = computed(() => basalCalorie.value > 0);
 const getProcessedOption = () => {
-  const newOption = cloneDeep(calorieOption);
-
-  // 1. 根据数据生成完整的x轴数据
-  const firstFullXData =
-    props.motionCalorieObj?.motionCalorieChart?.map((item: Point) => item.time?.toString() || '00:00') ||
-    props.motionCalorieObj?.basalCalorieChart?.map((item: Point) => item.time?.toString() || '00:00') ||
-    Array.from({ length: 24 }, (_, index) => `${index.toString().padStart(2, '0')}:00`);
-  // 2. 生成完整的series数据（数值类型）
-  // const firstFullSeriesData = [0, 50, 48, 69, 31, 53, 60, 65, 80, 68, 76, 72, 78, 82, 85, 83, 80, 77, 75, 73, 70, 68, 65, 63];
-  const firstFullSeriesData =
-    props.motionCalorieObj?.motionCalorieChart?.map((item: Point) => normalizeCalorie(item.value)) ||
-    firstFullXData.map(() => 0);
-  // 给第二条线生成完整的series数据（数值类型）
-  // const secoundFullSeriesData = [0, 60, 58, 59, 61, 63, 70, 75, 80, 78, 76, 72, 78, 82, 85, 83, 80, 77, 75, 73, 70, 68, 65, 63];
-  // 3. 替换xAxis.data和series.data为完整数据
-  newOption.xAxis.data = firstFullXData;
-  newOption.series[0].data = firstFullSeriesData;
-  // Only plot the activity calorie history; a daily BMR estimate is not a time series.
-  newOption.series = [newOption.series[0]];
-  newOption.series[0].name = '活动消耗（千卡）';
-  newOption.yAxis.max = Math.max(10, Math.ceil(Math.max(0, ...firstFullSeriesData) / 10) * 10);
-  newOption.yAxis.interval = newOption.yAxis.max / 5;
-
-  // 4. 控制x轴只显示指定刻度（00:00/06:00/12:00/18:00/24:00）
-  newOption.xAxis.axisLabel = {
-    ...newOption.xAxis.axisLabel,
-    interval: 0,
-    formatter: (value: string, index: number) => {
-      const dataLength = newOption.xAxis.data.length;
-      // 如果数据长度为24，则只显示指定刻度
-      if (dataLength === 24) {
-        // return [0, 6, 12, 18, 23].includes(index);
-        return [0, 6, 12, 18, 23].includes(index) ? value : '';
-      } else {
-        // 数据长度不为24时，显示两端和部分中间刻度
-        const firstIndex = 0;
-        const lastIndex = dataLength - 1;
-
-        // 总是显示第一个和最后一个刻度
-        if (index === firstIndex || index === lastIndex) {
-          return value;
-        }
-        // 根据数据长度决定中间显示几个刻度
-        if (dataLength <= 5) {
-          // 数据很少时，显示所有刻度
-          return value;
-        } else if (dataLength <= 10) {
-          // 中等长度数据，显示中间1个刻度
-          const midIndex = Math.floor(dataLength / 2);
-          return index === midIndex ? value : '';
-        } else {
-          // 较长数据，显示中间2个刻度（四等分点）
-          const quarter1 = Math.floor(dataLength / 4);
-          const quarter3 = Math.floor((dataLength * 3) / 4);
-          return index === quarter1 || index === quarter3 ? value : '';
-        }
-      }
-    }
-  };
-  return newOption;
+  const option=cloneDeep(calorieOption);
+  const now=new Date();
+  const today=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+  const cutoff=props.currentDate&&props.currentDate<today?1440:now.getHours()*60+now.getMinutes();
+  const samples=(props.motionCalorieObj?.motionCalorieChart||[]).map(item=>({time:item.time,value:normalizeCalorie(item.value)}));
+  const points=intervalCalorieTrend(samples,basalCalorie.value,cutoff);
+  option.series=[{...option.series[0],name:'每30分钟热量消耗（含估算）',data:points}];
+  applyTrendAxis(option);
+  option.grid={...option.grid,left:'10%',right:'7%',bottom:'5%',containLabel:false};
+  option.xAxis.axisLabel.show=false;
+  const values=points.map(p=>p[1]||0);
+  option.yAxis.max=Math.max(10,Math.ceil(Math.max(0,...values)/10)*10);
+  option.yAxis.interval=option.yAxis.max/5;
+  option.tooltip={show:true,trigger:'axis',formatter:(items:any[])=>{
+    const item=items?.[0],point=item?.data;
+    if(!point||point[1]===null)return '该时段暂无完整采样';
+    const label=(minute:number)=>`${String(Math.floor(minute/60)).padStart(2,'0')}:${String(minute%60).padStart(2,'0')}`;
+    return `${label(point[0]-15)}—${label(point[0]+15)}\n约 ${point[1]} 千卡`;
+  }};
+  return option;
 };
 const initChart = async () => {
   if (!chartRef.value) return;
   try {
-    const pie = await chartRef.value.init(echarts);
-    pie.setOption(getProcessedOption(), true);
+    calorieChart = calorieChart || await chartRef.value.init(echarts);
+    calorieChart.setOption(getProcessedOption(), false);
   } catch (error) {
     console.error('图表初始化失败:', error);
   }
@@ -204,7 +167,8 @@ const initChart = async () => {
     <view class="flex ai-center jc-center mt-20">
       <l-echart ref="chartRef" @finished="initChart" style="width: 100%; height: 324rpx; margin: 0"></l-echart>
     </view>
-    <view class="fs-28 ta-c" style="color: #ff5d7c">全天热量目标，可在功能设置中修改。</view>
+    <view class="calorie-time-axis"><text v-for="clock in ['00:00','06:00','12:00','18:00','24:00']" :key="clock">{{clock}}</text></view>
+    <view class="fs-28 ta-c" style="color: #ff5d7c">每30分钟消耗，含基础代谢估算。</view>
   </view>
 </template>
 
@@ -229,4 +193,10 @@ const initChart = async () => {
 .active-dot {
   background-color: #ff6b8b; /* 粉红色 */
 }
+</style>
+
+<style scoped>
+.calorie-time-axis{position:relative;height:44rpx;margin-left:10%;margin-right:7%;font-size:21rpx;color:#73818e;line-height:36rpx}
+.calorie-time-axis text{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.calorie-time-axis text:nth-child(1){left:0}.calorie-time-axis text:nth-child(2){left:25%}.calorie-time-axis text:nth-child(3){left:50%}.calorie-time-axis text:nth-child(4){left:75%}.calorie-time-axis text:nth-child(5){left:100%}
 </style>

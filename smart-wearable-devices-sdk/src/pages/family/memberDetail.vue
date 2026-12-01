@@ -2,8 +2,12 @@
 import { useAppearancePage } from '@/appearance/useAppearance';
 import V13Header from '@/appearance/V13Header.vue';
 const { isV13 } = useAppearancePage();
-import { computed, ref } from 'vue';
-import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app';
+import {useDisplayPreferences} from '@/appearance/displayPreferences';
+const {displayStyle,motionClass}=useDisplayPreferences();
+import { computed, ref,watch } from 'vue';
+import {useUserStore} from '@/stores/user';
+import {validFamilyRows} from './familyContract';
+import { onLoad, onPullDownRefresh,onUnload } from '@dcloudio/uni-app';
 import {
   getFamilyDashboard,
   getFamilyRelationDashboard,
@@ -12,76 +16,45 @@ import {
 } from '@/common/api/family';
 import { getBoundRingIdentity, hasBoundRingIdentity } from '@/utils/ringBinding';
 
+const user=useUserStore(),owner=()=>JSON.stringify([user.userInfo?.id,user.token]);let revision=0,active=true;
+const ready=ref(false),message=ref('');
 const memberId = ref(0);
 const relationId = ref(0);
 const dashboard = ref<FamilyDashboard | null>(null);
 const loading = ref(false);
 const removing = ref(false);
 
-const member = computed(() => dashboard.value?.member);
-const alerts = computed(() => dashboard.value?.alerts || []);
-const summary = computed(() => dashboard.value?.summary || {});
-const device = computed(() => {
-  const dashboardDevice = dashboard.value?.device || {};
-  const currentMember = (member.value || {}) as Partial<FamilyDashboard['member']>;
-  const fallbackMac = dashboardDevice.mac || dashboardDevice.deviceMac || currentMember.deviceMac || currentMember.mac;
-  return {
-    ...dashboardDevice,
-    deviceId: dashboardDevice.deviceId || currentMember.deviceId,
-    mac: fallbackMac,
-    deviceMac: fallbackMac,
-    uniMacId: dashboardDevice.uniMacId || currentMember.uniMacId,
-    protocol: dashboardDevice.protocol || currentMember.protocol,
-    advertis: dashboardDevice.advertis || currentMember.advertis,
-    serviceId: dashboardDevice.serviceId || currentMember.serviceId,
-    deviceName: dashboardDevice.deviceName || currentMember.deviceName,
-    battery: dashboardDevice.battery ?? currentMember.battery,
-    lastSyncTime: dashboardDevice.lastSyncTime || currentMember.lastSyncTime
-  };
+const member=computed(()=>ready.value?dashboard.value?.member:undefined);
+const allowed=(key:string)=>ready.value&&member.value?.status==='active'&&member.value?.permissions?.[key]===true;
+const alerts=computed(()=>allowed('alerts')&&Array.isArray(dashboard.value?.alerts)?dashboard.value!.alerts:[]);
+const summary=computed(()=>dashboard.value?.summary||{});
+const device=computed(()=>allowed('deviceStatus')?dashboard.value?.device||{}:{});
+const hasDeviceBinding=computed(()=>allowed('deviceStatus')&&hasBoundRingIdentity(device.value));
+const deviceIdentity=computed(()=>allowed('deviceStatus')?getBoundRingIdentity(device.value):'');
+const deviceStatusText=computed(()=>!ready.value?'设备状态尚未读取':!allowed('deviceStatus')?'未共享设备状态':hasDeviceBinding.value?`${device.value.deviceName||deviceIdentity.value} · 连接与完整同步另行核对`:'本次资料未提供明确绑定设备');
+const overallStatus=computed(()=>!ready.value?'共享资料尚未核对':member.value?.status!=='active'?'共享关系尚未生效或已暂停':alerts.value.length?'有提醒记录可核对':'已有授权资料可查看，不代表健康状态已评估');
+const overallClass=computed(()=>'warn');
+const metricCards=computed(()=>{
+ const metric=(label:string,key:string,permission:string,unit:string)=>{const raw=summary.value[key],value=(typeof raw==='number'||typeof raw==='string'&&raw.trim())?Number(raw):NaN;return {label,value:!allowed(permission)?'未共享':Number.isFinite(value)&&value>=0&&(!['sleepScore','motionScore','spo2Avg'].includes(key)||value<=100)?Math.round(value):'--',unit};};
+ return [metric('心率','heartRateAvg','vitalSigns','次/分'),metric('血氧','spo2Avg','vitalSigns','%'),metric('睡眠评分','sleepScore','sleep','分'),metric('活动评分','motionScore','motion','分')];
 });
-const hasDeviceBinding = computed(() => hasBoundRingIdentity(device.value));
-const deviceIdentity = computed(() => getBoundRingIdentity(device.value));
-const deviceStatusText = computed(() => {
-  if (!hasDeviceBinding.value) return '还没有给这位家人绑定设备';
-  const label = device.value.deviceName || deviceIdentity.value;
-  return `${label} · ${device.value.online ? '最近已同步' : '可能离线'}`;
-});
-
-const overallStatus = computed(() => {
-  if (!dashboard.value) return '加载中';
-  if (alerts.value.some((item) => item.level === 'danger')) return '需要尽快关注';
-  if (alerts.value.length > 0) return '有事项需关注';
-  return '今日状态平稳';
-});
-
-const overallClass = computed(() => {
-  if (alerts.value.some((item) => item.level === 'danger')) return 'danger';
-  if (alerts.value.length > 0) return 'warn';
-  return 'good';
-});
-
-const metricCards = computed(() => [
-  { label: '心率', value: Math.round(Number(summary.value.heartRateAvg || 0)) || '--', unit: '次/分' },
-  { label: '血氧', value: Math.round(Number(summary.value.spo2Avg || 0)) || '--', unit: '%' },
-  { label: '睡眠评分', value: Math.round(Number(summary.value.sleepScore || 0)) || '--', unit: '分' },
-  { label: '活动评分', value: Math.round(Number(summary.value.motionScore || 0)) || '--', unit: '分' }
-]);
-
-const fetchDashboard = async () => {
-  if (!memberId.value && !relationId.value) return;
-  loading.value = true;
-  try {
-    const dashboardRequest = relationId.value
-      ? getFamilyRelationDashboard(relationId.value)
-      : getFamilyDashboard({ memberId: memberId.value });
-    dashboard.value = await dashboardRequest;
-    memberId.value = Number(dashboard.value?.member?.id || memberId.value || 0);
-  } finally {
-    loading.value = false;
-  }
+const fetchDashboard=async()=>{
+ const id=++revision,session=owner();ready.value=false;dashboard.value=null;message.value='';loading.value=true;
+ try{
+  if(!user.token)throw Error('请先登录，再从当前账号的亲友档案进入');
+  if(!Number.isSafeInteger(memberId.value)||memberId.value<0||!Number.isSafeInteger(relationId.value)||relationId.value<0||!memberId.value&&!relationId.value)throw Error('请从有效的亲友档案重新进入');
+  const result=await (relationId.value?getFamilyRelationDashboard(relationId.value):getFamilyDashboard({memberId:memberId.value}));
+  if(!active||id!==revision||session!==owner())return;
+  if(!validFamilyRows([result?.member],'members')||memberId.value&&String(result.member.id)!==String(memberId.value)||relationId.value&&Number(result.member.relationId)!==relationId.value)throw Error('共享对象尚未核对一致，请重新进入');
+  dashboard.value=result;memberId.value=Number(result.member.id);ready.value=true;
+ }catch(error){if(active&&id===revision)message.value=error instanceof Error?error.message:'共享资料暂未读取，请重试';}
+ finally{if(active&&id===revision)loading.value=false;}
 };
+watch(owner,()=>{revision++;ready.value=false;dashboard.value=null;loading.value=false;removing.value=false;message.value='账号已切换，请从当前账号的亲友档案重新进入';},{flush:'sync'});
+onUnload(()=>{active=false;revision++;});
 
 const openBind = () => {
+  if(!ready.value)return;
   if (hasDeviceBinding.value) {
     uni.showToast({ title: '该家人已绑定设备', icon: 'none' });
     return;
@@ -91,32 +64,41 @@ const openBind = () => {
 };
 
 const openPermission = () => {
+  if(!ready.value)return;
   const relationQuery = relationId.value ? `&relationId=${relationId.value}` : '';
   uni.navigateTo({ url: `/pages/family/sharePermission?memberId=${memberId.value}${relationQuery}` });
 };
 
 const removeMember = () => {
-  if (!memberId.value || removing.value) return;
+  if (!ready.value || !memberId.value || removing.value) return;
+  const target=memberId.value,session=owner(),epoch=revision;
+  const current=()=>active&&session===owner()&&epoch===revision&&target===memberId.value;
+  removing.value=true;
   const name = member.value?.name || '这位家人';
-  uni.showModal({
+  try { uni.showModal({
     title: '移除家人',
     content: `移除后将取消与${name}的守护关系，不能继续查看健康数据。如需恢复，需要重新添加并申请。`,
-    confirmText: '确认移除',
-    confirmColor: '#DC2626',
+    confirmText: '确认移除', confirmColor: '#DC2626',
+    fail:()=>{if(current())removing.value=false;},
     success: async (result) => {
-      if (!result.confirm) return;
-      removing.value = true;
+      if(!current())return;
+      if (!result.confirm) {removing.value=false;return;}
       try {
-        await removeFamilyMember({ memberId: memberId.value });
+        await removeFamilyMember({ memberId: target });
+        if(!current())return;
+        ready.value=false;dashboard.value=null;
+        message.value='已移除家人，正在返回亲友档案';
         uni.showToast({ title: '已移除家人', icon: 'success' });
-        setTimeout(() => {
-          uni.redirectTo({ url: '/pages/family/family' });
-        }, 500);
-      } finally {
-        removing.value = false;
+        setTimeout(() => {if(current())uni.redirectTo({ url: '/pages/family/family' });}, 500);
+      } catch(error) {
+        if(current()){removing.value=false;uni.showToast({title:error instanceof Error?error.message:'移除结果尚未确认，请重新读取',icon:'none'});}
       }
     }
-  });
+  }); } catch {if(current())removing.value=false;}
+};
+const goBack=()=>{
+ const fallback=()=>uni.redirectTo({url:'/pages/family/family'});
+ try{if(getCurrentPages().length>1)uni.navigateBack({fail:fallback});else fallback();}catch{fallback();}
 };
 
 onLoad((query: any) => {
@@ -135,19 +117,20 @@ onPullDownRefresh(async () => {
 </script>
 
 <template>
-  <view class="page" :class="{ 'v13-page v13-subpage v13-family': isV13 }">
-    <V13Header v-if="isV13" title="家人详情" back />
-    <uv-navbar v-else placeholder title="家人详情" bgColor="#f1f3f6"></uv-navbar>
+  <view class="page" :class="[{ 'v13-page v13-subpage v13-family': isV13 },isV13?motionClass:'']" :style="isV13?displayStyle:undefined">
+    <V13Header v-if="isV13" title="家人详情" back :backAction="goBack" />
+    <uv-navbar v-else placeholder title="家人详情" bgColor="#f1f3f6" :autoBack="false" @leftClick="goBack"></uv-navbar>
 
     <view v-if="loading && !dashboard" class="loading">正在加载健康状态...</view>
 
+    <view v-else-if="!ready" class="loading"><text>{{message||'共享资料尚未确认'}}</text><button @tap="fetchDashboard">重新读取</button></view>
     <template v-else>
       <view class="status-card" :class="overallClass">
         <view class="member-line">
           <view class="avatar">{{ member?.name?.slice(0, 1) || '家' }}</view>
           <view>
             <view class="name">{{ member?.name || '家人' }}</view>
-            <view class="sub">设备 {{ hasDeviceBinding ? '已绑定' : '未绑定' }}</view>
+            <view class="sub">设备 {{ !allowed('deviceStatus') ? '未共享状态' : hasDeviceBinding ? '已读取绑定' : '待核对' }}</view>
           </view>
         </view>
         <view class="status-text">{{ overallStatus }}</view>
@@ -182,8 +165,8 @@ onPullDownRefresh(async () => {
       </view>
 
       <view class="section">
-        <view class="section-title">异常提醒</view>
-        <view v-if="alerts.length === 0" class="soft-text">暂无明显异常，继续保持佩戴和同步。</view>
+        <view class="section-title">提醒记录</view>
+        <view v-if="alerts.length === 0" class="soft-text">{{allowed('alerts')?'当前没有返回提醒记录，不代表健康状态已评估。':'未共享提醒项目。'}}</view>
         <view v-for="alert in alerts" :key="alert.alertType" class="alert-item" :class="alert.level">
           <view class="alert-title">{{ alert.title }}</view>
           <view class="alert-content">{{ alert.content }}</view>

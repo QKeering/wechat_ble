@@ -1,0 +1,26 @@
+{
+  "pages": [
+    "P062",
+    "P070"
+  ],
+  "date": "2026-11-06",
+  "method": "CUA actual local H5, logged-out direct entry",
+  "observed": [
+    "Connection/reading/upload remain separate unknowns",
+    "Complete-sync time unknown",
+    "Details and recovery disclosures open",
+    "390px no horizontal overflow, minimum button44px"
+  ],
+  "fixed": "Direct-entry header back previously reloaded same route; explicit page-stack check now returns Mine, verified actual final URL /pages/mine/mine",
+  "notPerformed": [
+    "BLE connect",
+    "Device sync",
+    "Upload",
+    "Authentication"
+  ],
+  "limitations": [
+    "Actual failed device sync state not reproduced",
+    "Native back and physical device remain pending"
+  ],
+  "fullAcceptance": false
+}

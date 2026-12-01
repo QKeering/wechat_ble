@@ -1,0 +1,19 @@
+{
+  "product": "XiaoQing V3",
+  "environment": "localhost5193 isolated synthetic QA account",
+  "verified": [
+    "Opened actual memory page through existing synthetic topic",
+    "Edited explicitly QA-labeled unsaved preference",
+    "Delete action opened inline confirmation and disabled editing",
+    "Canceled deletion without sending DELETE",
+    "Returned to topic and reopened memory; enabled draft and note retained"
+  ],
+  "notVerified": [
+    "Actual DELETE through browser",
+    "Production memory or user data",
+    "Network failure UX in browser",
+    "All state matrix rows and true device visual acceptance"
+  ],
+  "backendEvidence": "40 unittest cases passed including version-required delete, stale rejection, replay and no version reset",
+  "complete": false
+}

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDisplayPreferences } from "./displayPreferences";
+const {displayStyle,motionClass}=useDisplayPreferences();
 import { computed } from 'vue';
 import V13Header from './V13Header.vue';
 import { optionalNumber } from './preferences';
@@ -15,7 +17,7 @@ const updatedText = computed(() => {
 </script>
 
 <template>
-  <view class="v13-page">
+  <view :style="displayStyle" :class="motionClass" class="v13-page">
     <V13Header title="生活习惯" back :back-action="back" />
     <view class="v13-content">
       <text class="v13-copy">{{ summary?.dateRange || '等待本周记录' }}</text>
@@ -37,7 +39,7 @@ const updatedText = computed(() => {
 </template>
 
 <style scoped>
-.v13-habit__score { font-family: Georgia, serif; font-size: 116rpx; line-height: 1.3; margin-top: 46rpx; }
+.v13-habit__score { font-family: inherit; font-size: 116rpx; line-height: 1.3; margin-top: 46rpx; }
 .v13-habit__score text { font-family: 'PingFang SC', sans-serif; font-size: 32rpx; margin-left: 8rpx; }
 .v13-habit__section { margin: 60rpx 0 40rpx; }
 .v13-habit__heading { font-size: 38rpx; font-weight: 600; }
@@ -48,3 +50,5 @@ const updatedText = computed(() => {
 .v13-habit__track view { height: 100%; background: #2459b8; }
 .v13-habit__retry { display: flex; align-items: center; min-height: 44px; color: #2459b8; font-size: 26rpx; line-height: 1.7; }
 </style>
+
+<style scoped>.v13-page{background:#f5f9fb;color:#24485c}.v13-activity__button{background:#dcebf2;color:#24485c}.v13-habit__line{flex-wrap:wrap}.v13-habit__score,.v13-activity__steps{color:#315f78}</style>

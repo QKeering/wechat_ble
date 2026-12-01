@@ -4,7 +4,7 @@ import { useAppearance } from '@/appearance/useAppearance';
 import V13Header from '@/appearance/V13Header.vue';
 import V13Activity from '@/appearance/V13Activity.vue';
 const { isV13 } = useAppearance();
-import { computed, onUnmounted, ref } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import { onLoad, onPageScroll, onShow, onPullDownRefresh } from '@dcloudio/uni-app';
 import { pressureOption, calorieOption, categoryOption, actIntensityOption, activePieOption, todayOption, lastDayOption } from '@/homeDetail/exercise/echartOptions';
 import ActivityScoreCard from '@/homeDetail/exercise/components/ActivityScoreCard.vue';
@@ -14,6 +14,7 @@ import ActivityIntensityCard from '@/homeDetail/exercise/components/ActivityInte
 import ActivitySummaryCard from '@/homeDetail/exercise/components/ActivitySummaryCard.vue';
 import { getDateInfo, getYesterday, getBeforeYesterday, formatLocalDate } from '@/utils/utils.js';
 import { getMotionOverview, getMotionCalorie, getMotionIntensity, getMotionSummary, getSleepDetail } from '@/common/api/homeDetail';
+import { useUserStore } from '@/stores/user';
 import { getGoalInfo } from '@/common/api/user';
 import type { motionOverview, motionCalorie, motionIntensity, motionSummary } from '@/types/api/homeDetail';
 import DetailInfo from '@/components/DetailInfo.vue';
@@ -59,13 +60,14 @@ const dateList = ref([
 
 // 当前选中的日期索引（0:前天，1:昨天，2:今天）
 const selectedDayIndex = ref(2);
-const queryActivityPage = <T>(endpoint: string, currentDate: Date, query: () => Promise<T>) =>
-  ringBleBridge.queryHistoryPage({
-    page: 'exercise',
-    date: formatLocalDate(currentDate),
-    endpoint,
-    query
-  });
+const userStore = useUserStore();
+let activityRequest = 0, pageLive = true;
+const activityLoading = ref(false), activityError = ref('');
+const queryActivityPage = async <T>(endpoint: string, currentDate: Date, query: () => Promise<T>) => {
+  const request = activityRequest, owner = userStore.token;
+  const result = await ringBleBridge.queryHistoryPage({ page: 'exercise', date: formatLocalDate(currentDate), endpoint, query });
+  return pageLive && request === activityRequest && owner === userStore.token ? result : undefined;
+};
 
 const motionOverviewObj = ref<motionOverview>();
 const motionCalorieObj = ref<motionCalorie>();
@@ -75,22 +77,25 @@ const sleepDurationMinutes = ref(0);
 const goalInfo = ref<Record<string, any>>({});
 const v13MoreActivity = ref(false);
 const v13ActivityDate = computed(() => selectedDayIndex.value === 3 ? `${selectedDateInfo.value.year}-${selectedDateInfo.value.monthDay}` : formatLocalDate(dateList.value[selectedDayIndex.value]?.date || new Date()));
-let useSavedGoalSnapshotOnNextShow = false;
+let useSavedGoalSnapshotOnNextShow = false, goalRequest = 0;
 
 const unwrapGoalInfo = (source: any) => {
   const first = source?.data ?? source?.result ?? source;
   return first?.goalInfo ?? first?.userGoal ?? first?.data ?? first?.result ?? first ?? {};
 };
 
-const handleGoalUpdated = (payload: UserGoalUpdatedPayload) => {
+const handleGoalUpdated = (payload: Partial<UserGoalUpdatedPayload>) => {
+  ++goalRequest;
   goalInfo.value = { ...goalInfo.value, ...payload };
   useSavedGoalSnapshotOnNextShow = true;
 };
 
 const loadGoalTargets = async () => {
+  const request = ++goalRequest;
   try {
+    const owner = userStore.token;
     const result = await getGoalInfo({}, { custom: { toast: false, catch: true } });
-    goalInfo.value = { ...goalInfo.value, ...unwrapGoalInfo(result) };
+    if (pageLive && request === goalRequest && owner === userStore.token) goalInfo.value = { ...goalInfo.value, ...unwrapGoalInfo(result) };
   } catch {
     // 目标读取失败时保留接口概览值或刚保存的本地快照，不影响活动数据展示。
   }
@@ -104,13 +109,7 @@ const handleDateClick = async (index: number) => {
   hasSelectedDate.value = false;
   selectedDayIndex.value = index;
   const currentDate = dateList.value[index].date;
-  await Promise.all([
-    getMotionOverviewData(currentDate),
-    getMotionCalorieData(currentDate),
-    getMotionIntensityData(currentDate),
-    getMotionSummaryData(currentDate),
-    getSleepDurationForBasalCalorie(currentDate)
-  ]);
+  await refreshActivity(currentDate);
 };
 
 const receiveCardConfig = (config: { listDatal: string[]; visibleCards: string[]; form: any }) => {
@@ -152,23 +151,48 @@ const getMotionSummaryData = async (currentDate = new Date()) => {
 };
 const getSleepDurationForBasalCalorie = async (currentDate = new Date()) => {
   const isoDate = formatLocalDate(currentDate);
+  const request = activityRequest, owner = userStore.token;
   try {
     const res = await queryActivityPage('sleep-detail-for-basal-calorie', currentDate, (requestConfig) =>
       getSleepDetail({ date: isoDate, type: 'day' }, requestConfig)
     );
+    if (!pageLive || request !== activityRequest || owner !== userStore.token) return;
     const duration = Number(res?.sleepDuration);
     sleepDurationMinutes.value = Number.isFinite(duration) && duration > 0 ? Math.min(duration, 1440) : 0;
   } catch {
-    sleepDurationMinutes.value = 0;
+    if (pageLive && request === activityRequest && owner === userStore.token) sleepDurationMinutes.value = 0;
   }
 };
+const clearActivity = () => {
+  motionOverviewObj.value = undefined; motionCalorieObj.value = undefined;
+  motionIntensityObj.value = undefined; motionSummaryObj.value = undefined;
+  sleepDurationMinutes.value = 0;
+};
+const refreshActivity = async (currentDate: Date) => {
+  const request = ++activityRequest, owner = userStore.token;
+  clearActivity(); activityLoading.value = true; activityError.value = '';
+  const results = await Promise.allSettled([
+    getMotionOverviewData(currentDate), getMotionCalorieData(currentDate),
+    getMotionIntensityData(currentDate), getMotionSummaryData(currentDate),
+    getSleepDurationForBasalCalorie(currentDate)
+  ]);
+  if (!pageLive || request !== activityRequest || owner !== userStore.token) return;
+  activityLoading.value = false;
+  if (results.some(result => result.status === 'rejected')) activityError.value = '部分活动记录读取失败';
+};
+const retryActivity = () => refreshActivity(new Date(`${v13ActivityDate.value}T12:00:00`));
+watch(() => userStore.token, () => {
+  ++activityRequest; ++goalRequest; clearActivity(); goalInfo.value = {};
+  activityLoading.value = false; activityError.value = '账号已变化，请重新读取';
+});
+
 const openTimePicker = () => {
   calendar.value.open();
 };
 const confirm = async (date: any) => {
   // 处理选择的日期，date可能是数组或单个日期对象
   let selectedDate;
-  selectedDate = new Date(date.fulldate);
+  selectedDate = new Date(`${date.fulldate}T12:00:00`);
   // 更新选择的日期信息，使用月-日格式
   const month = (selectedDate.getMonth() + 1).toString().padStart(2, '0');
   const day = selectedDate.getDate().toString().padStart(2, '0');
@@ -182,13 +206,7 @@ const confirm = async (date: any) => {
   hasSelectedDate.value = true;
   selectedDayIndex.value = 3;
   const currentDate = selectedDate;
-  await Promise.all([
-    getMotionOverviewData(currentDate),
-    getMotionCalorieData(currentDate),
-    getMotionIntensityData(currentDate),
-    getMotionSummaryData(currentDate),
-    getSleepDurationForBasalCalorie(currentDate)
-  ]);
+  await refreshActivity(currentDate);
 };
 const jumpEdit = () => {
   (uni as any).$uv.route('/homeDetail/exerciseEdit/exerciseEdit', { cardForm: JSON.stringify(cardForm.value), visibleCards: JSON.stringify(visibleCards.value) });
@@ -217,7 +235,7 @@ const loadInitialExerciseData = (dayIndex: number, selectedDate?: string) => {
 onLoad((options) => {
   const rawDayIndex = options?.selectedDayIndex;
   const parsedDayIndex = rawDayIndex !== undefined && rawDayIndex !== '' ? Number(rawDayIndex) : 2;
-  const dayIndex = Number.isFinite(parsedDayIndex) ? parsedDayIndex : 2;
+  const dayIndex = [0, 1, 2, 3].includes(parsedDayIndex) ? parsedDayIndex : 2;
   selectedDayIndex.value = dayIndex;
   loadInitialExerciseData(dayIndex, options?.selectedDate);
 });
@@ -231,30 +249,14 @@ onShow(() => {
 });
 
 onUnmounted(() => {
+  pageLive = false; ++activityRequest;
   uni.$off(USER_GOAL_UPDATED_EVENT, handleGoalUpdated);
 });
 
 onPullDownRefresh(async () => {
-  try {
-    hasSelectedDate.value = false;
-    selectedDayIndex.value = 2;
-    await Promise.all([
-      getMotionOverviewData(),
-      getMotionCalorieData(),
-      getMotionIntensityData(),
-      getMotionSummaryData(),
-      getSleepDurationForBasalCalorie()
-    ]);
-  } catch (error) {
-    uni.showToast({
-      title: '刷新失败，请稍后再试',
-      icon: 'none',
-      duration: 2000
-    });
-  } finally {
-    uni.stopPullDownRefresh();
-  }
+  try { await retryActivity(); } finally { uni.stopPullDownRefresh(); }
 });
+
 onPageScroll((e) => {
   scrollTop.value = e.scrollTop;
 });
@@ -320,15 +322,15 @@ defineExpose({
       :adjacent-month-selectable="true"
       @confirm="confirm"
     />
-    <V13Activity id="v13-activity" v-if="isV13" :date="v13ActivityDate" :overview="motionOverviewObj" :summary="motionSummaryObj" :goal="goalInfo" :expanded="v13MoreActivity" @calendar="openTimePicker" @expand="v13MoreActivity = !v13MoreActivity" />
+    <V13Activity id="v13-activity" v-if="isV13" :date="v13ActivityDate" :overview="motionOverviewObj" :summary="motionSummaryObj" :goal="goalInfo" :expanded="v13MoreActivity" :loading="activityLoading" :error="activityError" @retry="retryActivity" @calendar="openTimePicker" @expand="v13MoreActivity = !v13MoreActivity" />
     <template v-if="!isV13 || v13MoreActivity">
     <view v-for="cardId in listData" :key="cardId">
       <ActivityScoreCard v-if="cardId === 'valueFirst'" :motionOverviewObj="motionOverviewObj" :motionSummaryObj="motionSummaryObj" :goalInfo="goalInfo" />
-      <CalorieCard v-else-if="cardId === 'valueSecound'" :motionCalorieObj="motionCalorieObj" :sleepDurationMinutes="sleepDurationMinutes" :goalInfo="goalInfo" >
+      <CalorieCard v-else-if="cardId === 'valueSecound'" :motionCalorieObj="motionCalorieObj" :currentDate="v13ActivityDate" :sleepDurationMinutes="sleepDurationMinutes" :goalInfo="goalInfo" >
         <DetailInfo id="daily_calories" v-model:isPopupActive="isPopupActive" style="margin-left: 4rpx;"></DetailInfo>
       </CalorieCard>
       <!-- <StandTimeCard v-else-if="cardId === 'valueThird'" /> -->
-      <ActivityIntensityCard v-else-if="cardId === 'valueFourth'" :motionIntensityObj="motionIntensityObj" >
+      <ActivityIntensityCard v-else-if="cardId === 'valueFourth'" :motionIntensityObj="motionIntensityObj" :currentDate="v13ActivityDate" >
         <DetailInfo id="daily_activity_intensity" v-model:isPopupActive="isPopupActive" style="margin-left: 2rpx;"></DetailInfo>
       </ActivityIntensityCard>
       <ActivitySummaryCard v-else-if="cardId === 'valueFifth'" :motionSummaryObj="motionSummaryObj" >

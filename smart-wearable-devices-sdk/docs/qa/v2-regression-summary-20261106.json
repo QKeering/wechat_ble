@@ -1,0 +1,328 @@
+{
+  "complete": false,
+  "objectivePages": 74,
+  "objectiveStates": 352,
+  "reports": [
+    {
+      "product": "XiaoQing V3",
+      "directory": "E:/qkeer/code/xiaoqing3",
+      "count": 56,
+      "checks": [
+        {
+          "script": "verify-chat-receipts.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-chat-scroll.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-chat-stop.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-companion-home.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-connection-origin.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-detection-capability.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-detection-return.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-diary-entry.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-diary-receipts.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-diary-scope-render.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-display-draft.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-entry-access.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-entry-navigation.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-evidence-details.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-handoff-load.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-handoff-scope.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-handoff-submit.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-joint-explanation.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-joint-scope-view.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-memory-origin.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-memory-save.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-metric-definitions.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-next-arrangement.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-permission-alternatives.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-permission-return.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-plan-history.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-plan-preview.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-plan-session.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-plan-stop.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-readability-save.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-record-overview.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-reflection-draft.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-reminder-choice.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-report-entry-return.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-report-history.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-report-limits-carry.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-report-pagination.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-report-save.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-report-source.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-report-time.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-response-recovery.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-review-draft.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-scope-basis.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-scope-choices.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-scope-report-read.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-service-receipts.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-service-return.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-session-boundary.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-topic-create.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-topic-home.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-topic-navigation.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-topic-reads.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-voice-lifecycle.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-wechat-connection.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-week-review.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-week-window.mjs",
+          "exitCode": 0
+        }
+      ],
+      "limitations": "Logic/template/unit checks only; not native, real-provider, or all-state visual acceptance."
+    },
+    {
+      "product": "WeChat Mini Program",
+      "directory": "E:/qkeer/code/wechat_ble/smart-wearable-devices-sdk",
+      "count": 20,
+      "checks": [
+        {
+          "script": "verify-diary-transport.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-diary-draft.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-diary-receipt.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-diary-date.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-body-date-entry.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-history-calendar.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-calendar-index.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-privacy-render.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-privacy-settings.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-feedback-account.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-help-feedback.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-reminder-choice.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-reminder-list.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-display-preferences.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-display-save.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-display-return.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-appearance.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-metric-definitions.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-basic-report.mjs",
+          "exitCode": 0
+        },
+        {
+          "script": "verify-report-history.mjs",
+          "exitCode": 0
+        }
+      ],
+      "limitations": "Logic/template/unit checks only; not native, real-provider, or all-state visual acceptance."
+    }
+  ],
+  "miniTypeCheck": "vue-tsc --noEmit passed"
+}

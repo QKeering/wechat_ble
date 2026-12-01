@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TiansuiActivityEntry from '@/components/TiansuiActivityEntry.vue';
 import V13Mine from '@/appearance/V13Mine.vue';
 import { useAppearancePage } from '@/appearance/useAppearance';
 const { isV13 } = useAppearancePage();
@@ -4481,6 +4482,7 @@ const handleMineRwL19Acceptance = async () => {
       </view>
 
       <view class="menu-section">
+        <TiansuiActivityEntry classic />
         <view class="menu-item flex jc-between ai-center bg-white r-50 mb-30 pt-30 pr-40 pb-30 pl-40" v-for="(item, index) in menuList" :key="index" @tap.stop="handleMineMenuTap(item)">
           <view class="menu-item__content flex ai-center">
             <view v-if="item.iconText" class="menu-icon menu-icon-badge" :class="item.iconClass">

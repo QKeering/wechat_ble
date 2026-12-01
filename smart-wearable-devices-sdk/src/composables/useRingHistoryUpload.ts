@@ -1,4 +1,4 @@
-﻿type RingHistoryRecord = Record<string, any>;
+type RingHistoryRecord = Record<string, any>;
 export type RingHistorySubmitRecord = RingHistoryRecord & { recordTime: string };
 
 import { resolveRingProtocol } from '@/sdk/ring-ble';
@@ -41,7 +41,7 @@ const SLEEP_MAX_SAMPLE_SECONDS = 60 * 60;
 const SLEEP_SEGMENT_BACKFILL_SECONDS = 24 * 60 * 60;
 const VITAL_METRIC_BACKFILL_SECONDS = 24 * 60 * 60;
 const SECONDS_PER_DAY = 24 * 60 * 60;
-const MAIN_SLEEP_WINDOW_START_HOUR = 21;
+const MAIN_SLEEP_WINDOW_START_HOUR = 20;
 const MAIN_SLEEP_WINDOW_END_HOUR = 11;
 const RING_HISTORY_UPLOADED_RECORD_KEYS_STORAGE_KEY = 'qkeer:ring-history-uploaded-record-keys:v1';
 const RING_HISTORY_UPLOADED_RECORD_KEYS_MAX_COUNT = 3000;

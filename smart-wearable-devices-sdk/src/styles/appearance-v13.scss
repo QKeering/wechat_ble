@@ -110,3 +110,54 @@
   .calendar-day--selected { background: #2459b8 !important; }
   .uv-navbar__content { background: #fbf9f5 !important; }
 }
+
+// V.2 reading tokens: inherit per-view preferences, including 150% text.
+.v13-page .v13-copy { font-size: var(--v2-caption-size, 26rpx) !important; }
+.v13-page .v13-heading { font-size: var(--v2-heading-size, 44rpx) !important; }
+.v13-page .v13-row { font-size: var(--v2-body-size, 32rpx) !important; flex-wrap: wrap; }
+.v13-page .v13-row__caption { font-size: var(--v2-caption-size, 26rpx) !important; }
+.v13-page.v13-subpage { background: #f5f9fb !important; }
+// Reduce decorative motion only when explicitly chosen; preserve static status text.
+.v2-reduced-motion view,.v2-reduced-motion text,.v2-reduced-motion image,.v2-reduced-motion button,.v2-reduced-motion scroll-view,.v2-reduced-motion canvas {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+// V.2 secondary surfaces; retain chart and warning semantics.
+.v13-page.v13-subpage {
+  color: #24485c;
+  .card, .state-card, .section-card, .invite-card, .form-card,
+  .intro-card, .device-card, .family-card, .sharing-card, .success-card,
+  .faq-card, .fallback-card, .section, .list { border: 0; background: #fff; }
+  .primary, .primary-button, .submit-button, .share-button, .accept-button,
+  .minor-button, .lookup, .self-check-button, .sync-action, .retry {
+    background: #dcebf2; color: #24485c; border: 0;
+  }
+  .secondary, .secondary-button, .scan-button, .pending-accept,
+  .copy-button, .retry-search-button { background: #edf4f7; color: #315f78; border: 0; }
+  button::after { border: 0; }
+  .member-pill.active, .category-item.active, .mode-card.active,
+  .option-chip.selected, .relation-item.active { border-color: transparent; background: #dcebf2; color: #24485c; }
+  .bottom-action, .footer, .action-bar { background: #f5f9fb; }
+}
+.v13-detail { background: #f5f9fb; .uv-navbar__content { background: #f5f9fb !important; } .bg-white { border: 0; } }
+
+// Family subpages inherit the same reading preferences as their parent.
+.v13-page.v13-family {
+  .label,.summary,.card-desc,.preview-desc,.permission-summary,.state-desc,.expire,.disabled-tip {font-size:var(--v2-caption-size,26rpx);line-height:1.8;overflow-wrap:anywhere;}
+  .inviter,.card-title,.preview-title {font-size:var(--v2-body-size,32rpx);line-height:1.7;overflow-wrap:anywhere;}
+  button,button[class] {font-size:var(--v2-body-size,32rpx);height:auto;min-height:44px;line-height:1.7;white-space:normal;overflow-wrap:anywhere;box-sizing:border-box;}
+  .code-row {flex-wrap:wrap;align-items:center;}
+  .code-input {min-width:0;min-height:44px;height:auto;font-size:var(--v2-body-size,32rpx);line-height:1.7;}
+  .lookup {min-width:88px;padding:16rpx;}
+}
+
+.v13-page.v13-mine-detail {
+  font-size:var(--v2-body-size,32rpx);
+  .card-title,.section-title,.intro-title,.faq-title,.page-title,.success-title {font-size:var(--v2-heading-size,44rpx);line-height:1.6;overflow-wrap:anywhere;}
+  .card-desc,.section-desc,.intro-desc,.faq-desc,.state-desc,.empty-desc,.section-subtitle,.guide-desc,.privacy-note,.info-label,.item-desc,.device-id,.section-note {font-size:var(--v2-caption-size,26rpx);line-height:1.8;overflow-wrap:anywhere;}
+  .info-value,.item-title,.label,.device-name,.name,.bound-device-name,.fs-28,.fs-30,.fs-32 {font-size:var(--v2-body-size,32rpx);line-height:1.7;overflow-wrap:anywhere;}
+  button,button[class] {font-size:var(--v2-body-size,32rpx);height:auto;min-height:44px;line-height:1.7;white-space:normal;overflow-wrap:anywhere;}
+  input,textarea {font-size:var(--v2-body-size,32rpx);line-height:1.7;}
+}

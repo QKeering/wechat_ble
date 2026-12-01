@@ -17,9 +17,12 @@ export interface MetabolicMeasurement {
 }
 export interface MetabolicTarget {
   key: string; label?: string; lastMeasurement?: MetabolicMeasurement | null;
-  estimate?: { value?: unknown; unit?: string; status?: string; reasonCodes?: string[]; displayable?: boolean };
+  estimate?: { diagnostics?: { result_available?: boolean; warnings?: {message?: string; code?: string}[]; errors?: {message?: string; code?: string}[]; issues?: {message?: string; code?: string}[] }; measuredAt?: string; ageAdjustment?: unknown; value?: unknown; unit?: string; status?: string; reasonCodes?: string[]; displayable?: boolean; valueKind?: string; displayLabel?: string; statusLabel?: string; displayWarning?: string; releaseStatus?: string; realOutputEnabled?: boolean };
 }
 export interface MetabolicReport {
+  assessmentGroup?: string;
+  inputAssumptions?: { field?: string; value?: unknown; unit?: string; is_measured?: boolean; source?: string }[];
+  resultKind?: string; calculationMode?: string; isSimulated?: boolean; displayNotice?: string; clinicalValidation?: boolean;
   assessmentId?: string; dataKind?: string; assessmentAt?: string; computedAt?: string;
   reportVersion?: string; inputSnapshotId?: string; modelId?: string; modelVersion?: string;
   provenance?: { dataKind?: string; trainingDataKind?: string };
@@ -53,8 +56,8 @@ const request = <T>(path: string, method: 'GET' | 'POST' | 'PUT' = 'GET', data?:
         resolve(payload.data); return;
       }
       const status = res.statusCode >= 400 ? res.statusCode : Number(payload?.code || 500);
-      const messages: Record<string, string> = { metabolic_profile_conflict: '资料变更需核查处理，请联系支持，不会自动撤回授权', metabolic_invalid_profile: '请核对出生日期、时区与授权历史起点', metabolic_explicit_consent_required: '请本人确认资料并同意用途文本', metabolic_invalid_fields: '请核对资料字段与确认选项', metabolic_pdf_not_released: '真实报告PDF尚未开放' };
-      reject(new MetabolicApiError(messages[payload?.detail?.code || ''] || (status === 401 ? '暂时无法验证访问权限，请稍后重试' : status === 403 ? '暂无查看权限或授权已失效' : status === 422 ? '请核对填写内容' : '代谢服务暂不可用，请稍后重试'), status, requestId));
+      const messages: Record<string, string> = { metabolic_profile_conflict: '资料变更需核查处理，请联系支持，不会自动撤回授权', metabolic_invalid_profile: '请核对出生日期、时区与授权历史起点', metabolic_explicit_consent_required: '请本人确认资料并同意用途文本', metabolic_pdf_not_released: '真实报告PDF尚未开放' };
+      reject(new MetabolicApiError(messages[payload?.detail?.code || ''] || (status === 401 ? '暂时无法验证访问权限，请稍后重试' : status === 403 ? '暂无查看权限或授权已失效' : status === 422 ? (payload?.detail?.message || '请核对填写内容') : '代谢服务暂不可用，请稍后重试'), status, requestId));
     },
     fail: () => reject(new MetabolicApiError('网络请求失败，请稍后重试', 0))
   }));
@@ -67,6 +70,14 @@ export const grantMetabolicConsent = (body: Record<string, unknown>) => request<
 export const revokeMetabolicConsent = () => request<MetabolicOperation>('consent/revoke', 'POST', { confirmed: true });
 export const resumeMetabolicConsent = () => request<MetabolicOperation>('consent/resume', 'POST', { confirmed: true });
 export const createMetabolicAssessment = (operationKey: string) => request<MetabolicOperation>('assessments', 'POST', { operationKey });
+export const grantFormulaConsent = () => request<MetabolicOperation>('formula-consent', 'POST', { confirmed: true });
+export const createFormulaAssessment = (operationKey: string, ppg: Record<string, unknown>) => request<MetabolicOperation>('formula-assessments', 'POST', { operationKey, ppg });
 export const getMetabolicRequest = (id: string) => request<MetabolicOperation>(`requests/${encodeURIComponent(id)}`);
 export const getMetabolicHistory = (cursor = 0) => request<{ items: MetabolicReport[]; nextCursor?: number | null; sortOrder?: string }>(`history?cursor=${cursor}&limit=20`);
 export const metabolicPdfUrl = (id: string) => `${API_BASE}/app/health/metabolic/assessments/${encodeURIComponent(id)}/pdf`;
+
+export const prepareReferenceAssessment = () => request<{ state: string; snapshotId: string }>('reference-prepare', 'POST', { confirmed: true });
+export const createReferenceAssessment = (operationKey: string, snapshotId: string, ppg: Record<string, unknown>) => request<MetabolicOperation>('reference-assessments', 'POST', { operationKey, snapshotId, ppg });
+
+export const prepareMetric = (group: string) => request<{state: string; snapshotId: string}>(`metrics/${group}/prepare`, 'POST', {confirmed: true});
+export const assessMetric = (group: string, operationKey: string, snapshotId: string, ppg?: Record<string, unknown>) => request<MetabolicOperation>(`metrics/${group}/assessments`, 'POST', {operationKey, snapshotId, ...(ppg ? {ppg} : {})});

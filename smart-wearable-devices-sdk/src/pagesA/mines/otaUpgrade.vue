@@ -1,9 +1,10 @@
 <template>
-  <view class="ota-container" :class="{ 'v13-page v13-subpage v13-mine-detail': isV13 }">
+  <view class="ota-container" :style="isV13?displayStyle:{}" :class="[{ 'v13-page v13-subpage v13-mine-detail': isV13 },isV13?motionClass:'']">
+    <view v-if="isV13" class="operation-intro"><text class="operation-heading">设备操作，<br/>先看真实状态。</text><view v-if="!userStore.isConnected" class="operation-status">当前未连接戒指，无法读取实时固件版本。已保存的版本与服务端更新信息不代表设备当前状态。</view><button class="operation-explain" :aria-expanded="operationExplanation" @tap="operationExplanation=!operationExplanation">更新、解绑与清除如何区分？ {{operationExplanation?'⌃':'⌄'}}</button><text v-if="operationExplanation" class="operation-note">更新固件改变设备软件；解除绑定结束账号与设备的关联，不等于删除历史记录；清除设备数据是独立操作。请在设备管理中核对具体操作与确认提示。</text><button class="operation-return" :disabled="otaState.isUpgrading" @tap="returnToDevices">回到设备与同步 →</button></view>
     <view class="card">
       <view class="header">
         <text class="title">系统固件更新</text>
-        <text class="version">{{ hasUpgradePackage ? `目标版本: ${otaBaseInfo?.versionCode || ''}` : '当前已是最新版本' }}</text>
+        <text class="version">{{ hasUpgradePackage ? `目标版本: ${otaBaseInfo?.versionCode || ''}` : catalogLabel }}</text>
       </view>
 
       <view v-if="hasUpgradePackage || otaState.isUpgrading" class="progress-section">
@@ -17,10 +18,10 @@
         </text>
       </view>
 
-      <button v-if="hasUpgradePackage" type="primary" :loading="otaState.isUpgrading" :disabled="otaState.isUpgrading" @tap="startOtaProcess">
+      <button v-if="hasUpgradePackage" type="primary" :loading="otaState.isUpgrading" :disabled="otaState.isUpgrading" @tap="confirmStartOta">
         {{ otaState.isUpgrading ? '升级中...' : '开始安全升级' }}
       </button>
-      <view v-else class="no-upgrade">当前已是最新版本</view>
+      <view v-else class="no-upgrade">{{ catalogLabel }}</view><button v-if="!otaState.isUpgrading" :disabled="checkingCatalog" @tap="loadUpgradeInfo(routeOptions)">{{checkingCatalog?'正在检查…':'重新检查固件'}}</button><text v-if="isV13" class="operation-note">更新固件不等于解除绑定或删除账号记录。确认目标版本后再开始；升级期间请保持设备连接与电源稳定。</text>
 
       <view class="footer-hint">
         <text class="hint-item">● 请保持手机蓝牙开启并靠近设备</text>
@@ -31,9 +32,11 @@
 </template>
 
 <script setup>
+import { useDisplayPreferences } from '@/appearance/displayPreferences';
+const {displayStyle,motionClass}=useDisplayPreferences();
 import { useAppearancePage } from '@/appearance/useAppearance';
 const { isV13 } = useAppearancePage();
-import { ref, onUnmounted, computed } from 'vue';
+import { ref, onUnmounted, computed, watch } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { useUserStore } from '@/stores/user';
 import RingOTAManager from '@/composables/ring-ota-manager';
@@ -43,6 +46,9 @@ import { appendRingDiagnosticLog } from '@/utils/ringDiagnosticLog';
 import { formatBleErrorMessage } from '@/utils/bleError';
 import { inspectPhyHex } from './phyOtaDebug';
 const userStore = useUserStore();
+const operationExplanation=ref(false),confirmationPending=ref(false);
+let pageDisposed=false;
+const returnToDevices=()=>{if(!otaState.value.isUpgrading)uni.navigateBack({fail:()=>uni.redirectTo({url:'/pagesA/mines/device'})});};
 
 // --- 配置常量 ---
 const SERVICE_UUID = '5833FF01-9B8B-5191-6142-22A4536EF123';
@@ -71,6 +77,20 @@ const otaState = ref({
 const otaBaseInfo = ref({});
 const bindInfo = ref({});
 const isBootRecoveryMode = ref(false);
+const catalogState=ref('loading'),checkingCatalog=ref(false);
+const catalogLabel=computed(()=>({loading:'正在检查固件',available:'有可用固件',none:'暂无可用更新',missing_version:'尚未读取到当前版本',login:'登录后检查固件',error:'固件状态尚未确认'}[catalogState.value]||'固件状态尚未确认'));
+let routeOptions={},catalogRevision=0;
+const confirmStartOta=()=>{
+ if(pageDisposed||confirmationPending.value||otaState.value.isUpgrading||checkingCatalog.value||!hasUpgradePackage.value)return;
+ const token=userStore.token,device=userStore.deviceInfo?.deviceId,packageUrl=firmwareUrl.value,revision=catalogRevision;
+ confirmationPending.value=true;
+ try{uni.showModal({title:'确认更新固件',content:`目标版本：${otaBaseInfo.value?.versionCode||'以固件包为准'}。请保持戒指靠近手机，升级过程中不要退出或断电。此操作不会代替解绑或删除账号记录。`,confirmText:'开始更新',success:result=>{
+  if(pageDisposed)return;
+  if(!result.confirm)return;
+  if(revision!==catalogRevision||token!==userStore.token||device!==userStore.deviceInfo?.deviceId||packageUrl!==firmwareUrl.value||checkingCatalog.value){uni.showToast({title:'账号或设备已变化，请重新检查',icon:'none'});return;}
+  void startOtaProcess();
+ },complete:()=>{confirmationPending.value=false;}});}catch{confirmationPending.value=false;uni.showToast({title:'无法打开更新确认，请重试',icon:'none'});}
+};
 const hasUpgradePackage = computed(() => Boolean(firmwareUrl.value && otaBaseInfo.value?.fileUrl));
 let otaScanDeviceFoundHandler = null;
 
@@ -860,17 +880,23 @@ const startOtaProcess = async () => {
 };
 
 // --- 生命周期 ---
-onLoad(async (options = {}) => {
-  // const res1 = userStore.deviceInfo;
-  if (!userStore.token) {
-    return;
-  }
+const loadUpgradeInfo=async (options={})=>{
+  if(checkingCatalog.value||otaState.value.isUpgrading)return;
+  const revision=++catalogRevision,token=userStore.token;
+  checkingCatalog.value=true;catalogState.value='loading';firmwareUrl.value='';otaBaseInfo.value={};
+  otaState.value.success=false;otaState.value.error=false;otaState.value.statusText='正在检查固件信息';
+  // Querying availability never starts an upgrade.
+
+  if (!userStore.token) {catalogState.value='login';checkingCatalog.value=false;return;}
   try {
-    bindInfo.value = (await getBindInfo()) || {};
+    const binding=await getBindInfo();
+    if(revision!==catalogRevision||token!==userStore.token)return;
+    bindInfo.value = binding || {};
     const isBleOtaTest = options.otaTest === '1';
     isBootRecoveryMode.value = options.otaRecovery === '1';
     const testFirmwareUrl = isBleOtaTest ? OTA_TEST_FIRMWARE_DOWNLOAD_URL : buildFirmwareDownloadUrl(options.firmwareUrl);
     if (testFirmwareUrl) {
+      catalogState.value='available';
       firmwareUrl.value = testFirmwareUrl;
       otaBaseInfo.value = {
         fileUrl: testFirmwareUrl,
@@ -894,6 +920,7 @@ onLoad(async (options = {}) => {
     console.log('当前版本信息:', currentVersion, '设备型号:', currentDeviceModel || '-');
 
     if (!currentVersion) {
+      catalogState.value='missing_version';
       firmwareUrl.value = '';
       otaBaseInfo.value = {};
       Object.assign(otaState.value, {
@@ -901,7 +928,7 @@ onLoad(async (options = {}) => {
         progress: 0,
         statusText: '未获取到当前固件版本',
         error: false,
-        success: true
+        success: false
       });
       return;
     }
@@ -914,47 +941,41 @@ onLoad(async (options = {}) => {
         }
       }
     );
-    if (res?.code !== 200 || !res?.data) {
-      const msg = res?.msg || '暂无更新';
-      console.log('OTA状态:', msg);
-
-      firmwareUrl.value = '';
-      otaBaseInfo.value = {};
-      Object.assign(otaState.value, {
-        isUpgrading: false,
-        progress: 0,
-        statusText: formatBleErrorMessage(msg, '暂无更新'),
-        error: false,
-        success: true
-      });
-      return;
-    }
+    if(revision!==catalogRevision||token!==userStore.token)return;
+    if (res?.code !== 200 || !res?.data) throw Error(res?.msg||'固件检查结果不完整');
 
     const otaData = res.data;
     otaBaseInfo.value = otaData;
 
     if (otaData.fileUrl) {
+      catalogState.value='available';otaState.value.statusText='已读取可用固件，确认后开始更新';
       firmwareUrl.value = buildFirmwareDownloadUrl(otaData.fileUrl);
       cleanup();
     } else {
+      if(otaData.hasUpdate!==false)throw Error('尚未获得明确的更新状态');
+      catalogState.value='none';
       firmwareUrl.value = '';
       Object.assign(otaState.value, {
         isUpgrading: false,
         progress: 0,
         statusText: '暂无可升级固件',
         error: false,
-        success: true
+        success: false
       });
     }
   } catch (err) {
+    if(revision!==catalogRevision||token!==userStore.token)return;
+    catalogState.value='error';otaState.value.error=true;otaState.value.success=false;otaState.value.statusText=formatBleErrorMessage(err,'固件检查失败，请重试');
     uni.showToast({
       title: formatBleErrorMessage(err, '获取升级信息失败，请稍后重试'),
       icon: 'none',
       duration: 3000
     });
-  }
-});
-onUnmounted(() => cleanup());
+  } finally {if(revision===catalogRevision)checkingCatalog.value=false;}
+};
+watch(()=>[userStore.token,userStore.deviceInfo?.deviceId],()=>{if(otaState.value.isUpgrading)return;catalogRevision++;checkingCatalog.value=false;catalogState.value='error';firmwareUrl.value='';otaBaseInfo.value={};otaState.value.success=false;otaState.value.statusText='账号或设备已变化，请重新检查固件';},{flush:'sync'});
+onLoad(options=>{routeOptions=options||{};void loadUpgradeInfo(routeOptions);});
+onUnmounted(() => {pageDisposed=true;catalogRevision++;cleanup();});
 </script>
 
 <style scoped>
@@ -1059,4 +1080,20 @@ button {
   display: block;
   line-height: 1.6;
 }
+</style>
+
+<style scoped>
+.v13-page.ota-container{background:linear-gradient(160deg,#e0edf4,#edf5f8 450rpx,#f7fafb 1140rpx);color:#163348;box-sizing:border-box}
+.v13-page .card{background:transparent;border-radius:0;box-shadow:none;padding:24rpx 6rpx}
+.v13-page .header{align-items:flex-start;gap:20rpx;flex-wrap:wrap}.v13-page .title{font-size:var(--v2-heading-size,40rpx);font-weight:500}.v13-page .version,.v13-page .status-text,.v13-page .no-upgrade{font-size:var(--v2-body-size,30rpx);line-height:1.8;overflow-wrap:anywhere}
+.v13-page button{background:#d5e7f3;color:#225b83;min-height:44px;line-height:1.7;font-size:var(--v2-body-size,30rpx);border-radius:24rpx;padding:24rpx;margin:24rpx 0}
+.v13-page .hint-item,.operation-note{display:block;color:#526b7c;font-size:var(--v2-caption-size,26rpx);line-height:1.8;margin:20rpx 0}
+</style>
+
+<style scoped>
+.operation-intro{padding:28rpx 6rpx}
+.operation-heading{display:block;font-size:var(--v2-heading-size,44rpx);line-height:1.6;font-weight:600;color:#163348;margin:20rpx 0 36rpx}
+.operation-status{padding:32rpx;border-radius:30rpx;background:rgba(255,255,255,.78);font-size:var(--v2-body-size,32rpx);line-height:1.8;color:#163348}
+.v13-page .operation-explain{background:transparent;text-align:left;padding:16rpx 0;font-size:var(--v2-body-size,32rpx)}
+.v13-page .operation-return{background:#d5e7f3;color:#163348;font-weight:600}
 </style>

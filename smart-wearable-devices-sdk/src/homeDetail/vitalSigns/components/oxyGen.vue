@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onBeforeUnmount } from 'vue';
 import { ref, computed, watch, nextTick } from 'vue';
 import { onLoad, onPageScroll, onShow, onUnload } from '@dcloudio/uni-app';
 import { applyVitalSignsLineStyle, baseOption } from '@/homeDetail/vitalSigns/echartOptions';
@@ -10,6 +11,8 @@ import {
   getMetricTimelineTicks,
   normalizeTimelineLabel
 } from '@/homeDetail/vitalSigns/metricSleepTimelineAxis';
+import { useRingBleStoreSdk } from '@/composables/useRingBleStoreSdk';
+import { stopLegacyBloodOxygen } from '@/utils/stopLegacyBloodOxygen';
 import { useRingBLE } from '@/composables/useRingBLE';
 import { useUserStore } from '@/stores/user';
 import { useRingStore } from '@/stores';
@@ -42,6 +45,8 @@ import {
 } from '@/utils/ringWearGate';
 import { showRingConnectionTroubleshootingPrompt } from '@/utils/ringConnectionTroubleshooting';
 const userStore = useUserStore();
+const stopSdk = useRingBleStoreSdk();
+const stopPending = ref(false);
 const ringStore = useRingStore();
 const {
   sendOxyGenCommand,
@@ -498,6 +503,7 @@ const completeMeasureWhenLatestReadingReady = async () => {
   await completeMeasureWithLatestReading();
 };
 const cancelMeasurement = async () => {
+  if (stopPending.value) return;
   measurementRunToken += 1;
   if (measureTimeout) {
     clearTimeout(measureTimeout);
@@ -507,23 +513,45 @@ const cancelMeasurement = async () => {
   isMeasureCompletePending = false;
   isMeasurementFinalizing = false;
   popup.value?.close?.();
-  if (measureStatus.value !== 'measuring') return;
+  if (measureStatus.value !== 'measuring' && !(isVitalMeasurementLocked.value && vitalMeasurementLockKind.value === 'blood_oxygen')) return;
   measureStatus.value = 'idle';
   measureStartedAt = 0;
   measurementDeadlineAt = 0;
   wearConfirmedForRun = false;
-  if (isRwDevice()) await stopRwBloodOxygenMeasurement('user-cancelled');
+  if (!isRwDevice()) {
+    stopPending.value = true;
+    try {
+      const deviceId = String(ringStore.deviceInfo?.deviceId || userStore.deviceInfo?.deviceId || '');
+      if (!deviceId) throw new Error('连接已断开，无法确认设备停止');
+      appendRingDiagnosticLog('L19 BLE','blood-oxygen-stop-request',{deviceId});
+      await stopLegacyBloodOxygen(stopSdk, deviceId);
+      appendRingDiagnosticLog('L19 BLE','blood-oxygen-stop-confirmed',{deviceId});
+      if (vitalMeasurementLockToken) {
+        releaseVitalMeasurementLock(vitalMeasurementLockToken, 'device-stop-confirmed');
+        vitalMeasurementLockToken = '';
+      }
+      uni.showToast({ title: '设备已确认结束测量', icon: 'none' });
+    } catch (error: any) {
+      appendRingDiagnosticLog('L19 BLE','blood-oxygen-stop-unconfirmed',{});
+      settleOwnVitalMeasurementLock('stop-unconfirmed');
+      uni.showModal({ title:'停止尚未确认', content:error?.message || '请等待本轮采集结束后重试', showCancel:false });
+    } finally { stopPending.value = false; }
+    return;
+  }
+  await stopRwBloodOxygenMeasurement('user-cancelled');
   settleOwnVitalMeasurementLock('user-cancelled');
   uni.showToast({ title: '已结束测量', icon: 'none' });
 };
 // 开始测量
+const reopenActiveMeasurement = () => {
+  if (isVitalMeasurementLocked.value && vitalMeasurementLockKind.value === 'blood_oxygen') { void showMeasureWaitingPopup(); }
+};
+uni.$on('qkeer:reopen-vital-measurement', reopenActiveMeasurement);
+onBeforeUnmount(() => uni.$off('qkeer:reopen-vital-measurement', reopenActiveMeasurement));
 const handleMeasure = () => {
+  if (stopPending.value) return;
   if (isVitalMeasurementLocked.value) {
-    if (measureStatus.value === 'measuring' && vitalMeasurementLockKind.value === 'blood_oxygen') {
-      void showMeasureWaitingPopup();
-    } else {
-      showVitalMeasurementBusy();
-    }
+    uni.$emit('qkeer:reopen-vital-measurement');
     return;
   }
   // 如果勾选了不再提示，直接开始测量
@@ -840,7 +868,7 @@ onUnload(() => {
 <uv-image src="/static/images/homeDetail/oxygen.png" width="45rpx" height="45rpx" mode="aspectFit"></uv-image>
         </view>
         <view class="ml-20 t-white">血氧测量中...</view>
-        <view class="measurement-exit" @tap.stop="cancelMeasurement">结束测量</view>
+        <view class="measurement-exit" @tap.stop="cancelMeasurement">{{ stopPending ? '正在结束…' : '立即结束' }}</view>
       </view>
     </uv-popup>
     <uv-popup round="20" ref="measurePopup" mode="center">

@@ -1,6 +1,7 @@
 <template>
   <div class="app-container">
     <el-form :model="queryParams" ref="queryForm" size="small" :inline="true" v-show="showSearch" label-width="68px">
+      <el-form-item label="公司" prop="company"><el-select v-model="queryParams.company" placeholder="请选择公司" clearable @change="handleQuery"><el-option v-for="company in ['北大', '天岁', '内部', '其他']" :key="company" :label="company" :value="company" /></el-select></el-form-item>
       <el-form-item label="设备名称" prop="deviceName">
         <el-input
           v-model="queryParams.deviceName"
@@ -82,8 +83,10 @@
         </template>
       </el-table-column>
       <el-table-column label="设备型号" align="center" prop="modelKey" min-width="150" />
+      <el-table-column label="公司" align="center" prop="company" min-width="160" show-overflow-tooltip />
       <el-table-column label="设备名称" align="center" prop="deviceName" min-width="150" />
       <el-table-column label="设备大小" align="center" prop="deviceSize" min-width="150" />
+      <el-table-column label="颜色" align="center" prop="color" min-width="90" />
       <el-table-column label="固件版本" align="center" prop="firmwareVersion" min-width="100" />
       <el-table-column label="硬件版本" align="center" prop="hardwareVersion" />
       <el-table-column label="序列号" align="center" prop="sn" min-width="180" />
@@ -148,11 +151,18 @@
             </el-option>
           </el-select>
         </el-form-item>
+        <el-form-item label="公司" prop="company"><el-select v-model="form.company" placeholder="请选择公司（选填）" clearable style="width: 100%"><el-option v-for="company in ['北大', '天岁', '内部', '其他']" :key="company" :label="company" :value="company" /></el-select></el-form-item>
         <el-form-item label="设备名称" prop="deviceName">
           <el-input v-model="form.deviceName" placeholder="请输入设备名称" />
         </el-form-item>
         <el-form-item label="设备大小" prop="deviceSize">
           <el-input v-model="form.deviceSize" placeholder="请输入设备大小" />
+        </el-form-item>
+        <el-form-item label="颜色" prop="color">
+          <el-select v-model="form.color" filterable allow-create default-first-option placeholder="请选择或输入颜色" style="width: 100%">
+            <el-option label="白色" value="白色" />
+            <el-option label="黑色" value="黑色" />
+          </el-select>
         </el-form-item>
         <el-form-item label="固件版本" prop="firmwareVersion">
           <el-input v-model="form.firmwareVersion" placeholder="请输入固件版本" />
@@ -240,6 +250,7 @@ export default {
       queryParams: {
         pageNum: 1,
         pageSize: 10,
+        company: null,
         deviceName: null,
         mac: null,
       },
@@ -277,8 +288,10 @@ export default {
         id: null,
         userId: null,
         modelId: null,
+        company: null,
         deviceName: null,
         deviceSize: null,
+        color: '白色',
         firmwareVersion: null,
         hardwareVersion: null,
         mac: null,
@@ -325,7 +338,7 @@ export default {
         this.modelOptions = response.data
       })
       getDevice(id).then(response => {
-        this.form = response.data
+        this.form = { ...response.data, color: response.data.color || '白色' }
         this.open = true
         this.title = "修改设备"
       })

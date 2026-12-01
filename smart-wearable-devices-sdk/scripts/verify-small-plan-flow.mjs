@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import ts from 'typescript';
+import {transform} from 'esbuild';
+const source=fs.readFileSync('src/appearance/V2SmallPlan.vue','utf8').split('<script setup lang="ts">')[1].split('</script>')[0];
+const ast=ts.createSourceFile('plan.ts',source,ts.ScriptTarget.Latest,true);
+async function actual(name,deps){const node=ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name.text===name);assert.ok(node);const code=await transform(node.getText(ast),{loader:'ts',target:'es2022'});return new Function(...Object.keys(deps),code.code+`;return ${name};`)(...Object.values(deps));}
+const ref=value=>({value});
+const selected=ref({id:'qa',version:3,title:'saved title',scheduledAt:'2026-11-02T01:00:00Z',durationMinutes:20,state:'active'}),pending=ref(null),requests=[];
+const deps={busy:ref(false),ready:ref(true),owner:()=> 'synthetic-session',pending,props:{review:false},preview:ref({title:'UNCONFIRMED edit',durationMinutes:180,scheduledAt:'2026-11-03T01:00:00Z'}),selected,planRequest:async(path,body)=>{requests.push(body);return {...selected.value,...body};},live:true,load:async()=>{},select:()=>{},message:ref(''),stage:ref('edit')};
+await (await actual('save',deps))(true);
+assert.equal(requests.length,1);assert.equal(requests[0].title,'saved title');assert.equal(requests[0].durationMinutes,20);assert.equal(requests[0].state,'stopped','Stop must use saved plan without committing unconfirmed changes');
+for(const [day,minutes,valid] of [['2026-02-30','10',false],['2026-11-02','181',false],['2099-11-02','20',true],['2000-01-01','20',false]]){
+ const d={ready:ref(true),busy:ref(false),pending:ref(null),day:ref(day),time:ref('12:30'),minutes:ref(minutes),title:ref('QA draft'),message:ref(''),preview:ref(null),stage:ref('edit')};
+ (await actual('previewPlan',d))();assert.equal(d.stage.value,valid?'preview':'edit');assert.equal(Boolean(d.preview.value),valid);
+}
+const draftCode=await transform(fs.readFileSync('src/appearance/planDraft.ts','utf8'),{loader:'ts',format:'esm'});
+const {readPlanDraft,keepPlanDraft}=await import('data:text/javascript;base64,'+Buffer.from(draftCode.code).toString('base64'));
+readPlanDraft('a',false);keepPlanDraft('a',false,{title:'draft',version:3});assert.equal(readPlanDraft('a',false).title,'draft');assert.equal(readPlanDraft('a',true),null);assert.equal(readPlanDraft('b',false),null);keepPlanDraft('a',false,{title:'old session'});assert.equal(readPlanDraft('b',false),null);
+console.log('PASS actual Mini plan: preview validation, stop excludes edits, draft review separation and switched-session isolation');
+
+for(const scheduledAt of ['2000-01-01T00:00:00Z','invalid']){let writes=0;const d={...deps,busy:ref(false),ready:ref(true),pending:ref(null),preview:ref({title:'retained',scheduledAt,durationMinutes:10}),message:ref(''),stage:ref('preview'),planRequest:async()=>{writes++;}};await (await actual('save',d))();assert.equal(writes,0);assert.equal(d.pending.value,null);assert.equal(d.preview.value.title,'retained');assert.equal(d.stage.value,'edit');assert.match(d.message.value,/原草稿保留/);}
+{let writes=0;const d={...deps,busy:ref(false),ready:ref(true),pending:ref({path:'',body:{operationKey:'retained-key',state:'active',scheduledAt:'2000-01-01T00:00:00Z'}}),message:ref(''),planRequest:async(_path,body)=>{writes++;assert.equal(body.operationKey,'retained-key');throw Error('still unconfirmed');}};await (await actual('save',d))();assert.equal(writes,1);assert.equal(d.pending.value.body.operationKey,'retained-key');}
+console.log('PASS final plan save rechecks expired/invalid new schedule, retains draft and edit state; uncertain original request remains reconcilable');
+
+for(const mode of ['matched','missing','wrong-version','wrong-title','wrong-state','wrong-time','wrong-duration','wrong-id','missing-update']){let loaded=0;const body={id:'a'.repeat(32),version:3,title:'exact draft',scheduledAt:'2099-11-03T01:00:00Z',durationMinutes:10,state:'active',operationKey:'qa-original'};const receipt={...body,version:4,updatedAt:'2026-11-06T01:00:00Z'};const patches={'wrong-version':{version:3},'wrong-title':{title:'other'},'wrong-state':{state:'stopped'},'wrong-time':{scheduledAt:'2099-11-04T01:00:00Z'},'wrong-duration':{durationMinutes:20},'wrong-id':{id:'b'.repeat(32)},'missing-update':{updatedAt:undefined}};const d={...deps,busy:ref(false),ready:ref(true),pending:ref({path:'',body}),message:ref(''),selected:ref(null),stage:ref('preview'),planRequest:async()=>mode==='missing'?{}:{...receipt,...patches[mode]},load:async()=>loaded++,select:value=>d.selected.value=value};await (await actual('save',d))();assert.equal(loaded,mode==='matched'?1:0);assert.equal(d.pending.value===null,mode==='matched');assert.equal(d.stage.value==='receipt',mode==='matched');if(mode!=='matched')assert.match(d.message.value,/回执尚未/);}
+console.log('PASS actual plan save receipt: exact identity/next version/title/state/time/duration/update required; mismatches retain original operation and never show saved receipt');
+for(const kind of ['create','stop']){let loaded=0;const body={id:kind==='create'?undefined:'a'.repeat(32),version:kind==='create'?0:3,title:'exact draft',scheduledAt:'2099-11-03T01:00:00Z',durationMinutes:10,state:kind==='create'?'active':'stopped',operationKey:'qa-same-request'};const d={...deps,busy:ref(false),ready:ref(true),pending:ref({path:'',body}),message:ref(''),selected:ref(null),stage:ref('preview'),planRequest:async()=>({...body,id:'a'.repeat(32),version:body.version+1,updatedAt:'2026-11-06T01:00:00Z'}),load:async()=>loaded++,select:value=>d.selected.value=value};await (await actual('save',d))();assert.equal(loaded,1);assert.equal(d.pending.value,null);assert.equal(d.selected.value.state,body.state);}
+console.log('PASS confirmed create and stop receipts accepted without conflating preserved draft with submitted content');

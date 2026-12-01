@@ -33,6 +33,21 @@ http://127.0.0.1:8128/docs
 http://127.0.0.1:8128/_migration/status
 ```
 
+The server-to-server partner data and RingFM interface is documented in
+[docs/PARTNER_OPENAPI.md](docs/PARTNER_OPENAPI.md). It stays disabled until
+its independent token and cursor secrets are configured.
+
+Ring-size photo recognition is exposed at `POST /app/ring-size/recognize`.
+It locates the selected finger locally with the bundled MediaPipe hand model,
+then calibrates it from a complete standard-card long edge (85.6 mm) with
+OpenCV. Deploy `app/models/hand_landmarker.task` together with the backend and
+install `requirements.txt`. On Baota/CentOS, additionally run
+`bash scripts/install_ring_size_runtime.sh` to avoid the unused JAX dependency
+tree in MediaPipe and to use prebuilt CentOS-compatible plotting wheels. The
+original photo is kept only in request memory,
+is not written into `uploads/`, and is not sent to a third-party recognition
+service.
+
 RW/L19 health-sync compatibility check:
 
 ```powershell

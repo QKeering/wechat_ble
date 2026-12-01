@@ -36,7 +36,14 @@ import { normalizeHealthLevel, normalizeHealthText } from '@/utils/healthText';
 import { clearFrontendRingBindingState, hasBoundRingIdentity } from '@/utils/ringBinding';
 import { isAnyDeviceSyncSessionRunning } from '@/utils/deviceSyncSession';
 
-const echarts = require('../../static/echarts.min.js');
+let echarts: any;
+// #ifndef H5
+echarts = require('../../static/echarts.min.js');
+// #endif
+// #ifdef H5
+import '../../static/echarts.min.js';
+echarts = (globalThis as any).echarts;
+// #endif
 const userStore = useUserStore();
 const ringStore = useRingStore();
 const {
@@ -185,13 +192,15 @@ const isHealthPageDeviceSyncRunning = () => {
   return isAnyDeviceSyncSessionRunning(userId, mac) || isAnyDeviceSyncSessionRunning(userId);
 };
 const refreshBoundRingBusinessData = async () => {
+  const ownerToken=userStore.token;
   let boundDevice: any = null;
   try {
     boundDevice = await getBindInfo();
   } catch {
-    boundDevice = null;
+    return;
   }
 
+  if(userStore.token!==ownerToken)return;
   if (!hasBoundRingIdentity(boundDevice)) return;
 
   try {
@@ -213,13 +222,17 @@ const loadHealthPageSnapshot = async (options: { waitForRing?: boolean } = {}) =
   if (!loaded) throw new Error(reportError.value || '报告暂未加载');
 };
 const jumpMeasureDetail = async () => {
+  const entryToken=userStore.token;
   let boundDevice: any = null;
   try {
     boundDevice = await getBindInfo();
   } catch {
-    boundDevice = null;
+    if(userStore.token!==entryToken)return;
+    uni.showToast({title:'绑定状态暂未读取成功，请稍后重试',icon:'none'});
+    return;
   }
 
+  if(userStore.token!==entryToken)return;
   if (!hasBoundRingIdentity(boundDevice)) {
     await clearFrontendRingBindingState(userStore, ringStore);
     uni.showToast({
@@ -355,7 +368,6 @@ onPullDownRefresh(async () => {
         />
       </view>
 
-      <MetabolicEntry />
       <view class="measure-guide mt-30 r-50 bg-white p-40">
         <view class="guide-title fs-36">全面测量</view>
         <view class="guide-desc mt-40 fs-32" style="color: #3d3d3d">我将从运动、皮肤温度、睡眠、心率、心率变异性、血氧、压力各项指标全面开始测量。</view>
@@ -369,6 +381,8 @@ onPullDownRefresh(async () => {
           </view>
         </view>
       </view>
+
+      <MetabolicEntry classic />
 
       <view class="module sleep-module mt-40">
         <view class="module-header flex jc-between ai-center">

@@ -9,12 +9,17 @@ export const localDate = () => {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 };
-const unwrap = (response: any) => response?.data ?? response?.result ?? response ?? {};
+const unwrap = (response:any) => {
+  if(!response||typeof response!=='object'||Array.isArray(response)||('code' in response&&![0,200].includes(response.code)))throw Error('身体记录返回异常');
+  const value='data' in response?response.data:'result' in response?response.result:response;
+  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('身体记录返回异常');
+  return value;
+};
 
 /** Session/date-owned snapshots; never persist credentials or health records here. */
-export const useBodyRecords = () => {
+export const useBodyRecords = (initialDate=localDate()) => {
   const user = useUserStore();
-  const date = ref(localDate());
+  const date = ref(initialDate);
   const sleep = ref<Record<string, any>>({});
   const vital = ref<Record<string, any>>({});
   const activity = ref<Record<string, any>>({});
@@ -47,17 +52,17 @@ export const useBodyRecords = () => {
     loading.value = true; error.value = '';
     const config = { custom: { toast: false, catch: true } };
     const promise = Promise.allSettled([
-      Promise.resolve().then(() => getSleepOverview({ date: requestedDate }, config)),
-      Promise.resolve().then(() => getVitalSign({ date: requestedDate }, config)),
-      Promise.resolve().then(() => getMotionOverview({ date: requestedDate }, config)),
-      Promise.resolve().then(() => getGoalInfo({}, config))
+      Promise.resolve().then(() => getSleepOverview({ date: requestedDate }, config)).then(unwrap),
+      Promise.resolve().then(() => getVitalSign({ date: requestedDate }, config)).then(unwrap),
+      Promise.resolve().then(() => getMotionOverview({ date: requestedDate }, config)).then(unwrap),
+      Promise.resolve().then(() => getGoalInfo({}, config)).then(unwrap)
     ]).then(results => {
       if (disposed || request !== version || key() !== requestKey) return;
       const targets = [sleep, vital, activity];
       results.slice(0, 3).forEach((result, index) => {
         // A transient refresh failure may retain only this same session/date's
         // last successful section. Fulfilled empty data still clears that section.
-        if (result.status === 'fulfilled') targets[index].value = unwrap(result.value);
+        if (result.status === 'fulfilled') targets[index].value = result.value;
       });
       if (results[3].status === 'fulfilled') goal.value = getSleepGoalMinutes(results[3].value);
       failed.value = { sleep: results[0].status === 'rejected', vital: results[1].status === 'rejected', activity: results[2].status === 'rejected', goal: results[3].status === 'rejected' };

@@ -1,3 +1,4 @@
+import { bleConnectionTraceContext } from '@/utils/bleConnectionTrace';
 import type { RingBleAdapter, RingBleRuntime, RingBleState, RingDeviceInfo, RingParsedData } from '../types';
 import type { RwHealthMonitoringConfig, RwUserProfile } from '../rw/protocol';
 import { parseQkeerV2AdvertisInfo, parseRwAdvertisInfo, resolveRingProtocol } from '../protocolRegistry';
@@ -1107,7 +1108,9 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
         // The generic tail parser reverses the last six bytes for legacy rings,
         // so it must not overwrite the protocol-specific decoded identity.
         mac: advertis?.macInfo || parsedMac || device.mac,
-        lastSeenAt: Date.now()
+        lastSeenAt: Date.now(),
+        // Unlike lastSeenAt, polling the OS device cache cannot refresh this.
+        ...(source === 'onBluetoothDeviceFound' ? { nativeRadioSeenAt: Date.now() } : {})
       };
       const matchedKeys = getScannedDeviceMergeKeys(matchedDevice);
       appendScanDeviceRecordLog(device, matchedDevice, parsedMac, getAdvertisHex(device.advertisData), matchedKeys);
@@ -1219,13 +1222,15 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
     }, options.timeoutMs ?? 20000);
 
     return new Promise<unknown>((resolve, reject) => {
+      // Install before native discovery: early advertisements must not be lost
+      // between starting discovery and its success callback.
+      uni.onBluetoothDeviceFound(handleDeviceFound);
       uni.startBluetoothDevicesDiscovery({
         allowDuplicatesKey: options.allowDuplicatesKey ?? true,
         success: (result) => {
           appendRingDiagnosticLog('BLE SCAN', 'scan-start-success', {
             scanAttemptId, elapsedMs: Date.now() - scanStartedAt
           });
-          uni.onBluetoothDeviceFound(handleDeviceFound);
           scanPollTimer = setInterval(() => {
             uni.getBluetoothDevices({
               success: (devicesResult) => mergeScannedDevices(devicesResult.devices, 'getBluetoothDevices'),
@@ -1415,7 +1420,7 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
       connectionDiagnosticAttempts.delete(connectionDiagnosticAttempts.keys().next().value!);
     }
     const trace = (event: string, details: Record<string, unknown> = {}) =>
-      appendRingDiagnosticLog('L19 BLE', event, { attemptId, deviceId, elapsedMs: Date.now() - startedAt, ...details });
+      appendRingDiagnosticLog('L19 BLE', event, { ...bleConnectionTraceContext('legacy-adapter.physical-connect'), attemptId, deviceId, elapsedMs: Date.now() - startedAt, ...details });
     probeBleConnectionState(details => trace('legacy-connect-native-adapter-state', details));
     return new Promise<RingDeviceInfo>((resolve, reject) => {
       trace('legacy-create-connection-call', { timeoutMs: 10000 });
@@ -1624,6 +1629,7 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
     const connectionAttemptId = connectionDiagnosticAttempts.get(deviceId);
     const traceDiscovery = (event: string, details: Record<string, unknown> = {}) =>
       appendRingDiagnosticLog('L19 BLE', event, {
+        ...bleConnectionTraceContext('legacy-adapter.discover-gatt'),
         discoveryId, connectionAttemptId, deviceId,
         elapsedMs: Date.now() - discoveryStartedAt,
         sincePhysicalConnectedMs: legacyPhysicalConnectedAt ? Date.now() - legacyPhysicalConnectedAt : null,
@@ -1799,6 +1805,8 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
   const disconnect = (targetDeviceId?: string) => {
     const deviceId = targetDeviceId || runtime?.getDeviceInfo().deviceId;
     appendRingDiagnosticLog('L19 BLE', 'legacy-disconnect-request-trace', {
+      ...bleConnectionTraceContext('legacy-adapter.disconnect'),
+      sincePhysicalConnectedMs: legacyPhysicalConnectedAt ? Date.now() - legacyPhysicalConnectedAt : null,
       deviceId, connectionAttemptId: connectionDiagnosticAttempts.get(deviceId || ''),
       observedAt: Date.now()
     });

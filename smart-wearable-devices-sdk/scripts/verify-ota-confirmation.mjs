@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import ts from 'typescript';
+const source=fs.readFileSync('src/pagesA/mines/otaUpgrade.vue','utf8').split('<script setup>')[1].split('</script>')[0];
+const ast=ts.createSourceFile('ota.js',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.JS);
+const declaration=ast.statements.filter(ts.isVariableStatement).flatMap(n=>[...n.declarationList.declarations]).find(n=>n.name.getText(ast)==='confirmStartOta');
+const create=new Function('state',`with(state){return ${declaration.initializer.getText(ast)};}`);
+let starts=0,modal;
+const state={pageDisposed:false,confirmationPending:{value:false},otaState:{value:{isUpgrading:false}},checkingCatalog:{value:false},hasUpgradePackage:{value:true},userStore:{token:'local-test',deviceInfo:{deviceId:'qa'}},firmwareUrl:{value:'local-fixture'},catalogRevision:1,otaBaseInfo:{value:{versionCode:'qa'}},startOtaProcess:()=>{starts++;},uni:{showModal:options=>{modal=options;},showToast(){}}};
+const confirm=create(state);
+confirm();const first=modal;confirm();assert.equal(modal,first);assert.equal(state.confirmationPending.value,true);
+first.success({confirm:false});first.complete();assert.equal(starts,0);assert.equal(state.confirmationPending.value,false);
+confirm();modal.success({confirm:true});modal.complete();assert.equal(starts,1);
+confirm();state.catalogRevision++;modal.success({confirm:true});modal.complete();assert.equal(starts,1,'a refreshed catalog invalidates old confirmation');
+confirm();state.pageDisposed=true;modal.success({confirm:true});modal.complete();assert.equal(starts,1,'unmounted page cannot start OTA');
+state.pageDisposed=false;state.uni.showModal=()=>{throw Error('local modal failure');};confirm();assert.equal(state.confirmationPending.value,false);
+console.log('PASS actual OTA confirmation: single modal, cancel, explicit confirmation, catalog generation, unmount and modal failure; no firmware transfer');

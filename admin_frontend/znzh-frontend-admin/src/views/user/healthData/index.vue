@@ -1,5 +1,6 @@
 <template>
   <div class="app-container">
+    <ppg-captures :user-id="queryParams.userId" />
     <el-form :model="queryParams" ref="queryForm" size="small" :inline="true" v-show="showSearch" label-width="68px">
       <el-form-item label="用户ID" prop="userId">
         <el-input
@@ -343,10 +344,12 @@
 </template>
 
 <script>
+import PpgCaptures from "./PpgCaptures.vue"
 import { getUserHealthDataHistory, getUserHealthRawFrames, repairUserHealthRawByDate } from "@/api/user/user"
 
 export default {
   name: "HealthData",
+  components: { PpgCaptures },
   data() {
     return {
       // 遮罩层

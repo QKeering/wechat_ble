@@ -8,13 +8,15 @@ export const createDirectScanGate = (now = Date.now, maxAttempts = 3) => {
     round += 1; startedAt = now(); observations.clear(); active = true; busy = false;
     if (resetAttempts) { attempts = 0; completed = false; }
   };
-  const observe = (ids: unknown[]) => {
+  const observe = (ids: unknown[], observedAt = now()) => {
     if (!active || completed) return false;
+    if (!Number.isFinite(observedAt) || observedAt < startedAt || observedAt > now() || now() - observedAt > 45000) return false;
     let changed = false;
     for (const id of ids) {
       const key = normalize(id);
       if (!key) continue;
-      observations.set(key, { sequence: ++sequence, observedAt: now() }); changed = true;
+      if ((observations.get(key)?.observedAt ?? -1) >= observedAt) continue;
+      observations.set(key, { sequence: ++sequence, observedAt }); changed = true;
     }
     return changed;
   };

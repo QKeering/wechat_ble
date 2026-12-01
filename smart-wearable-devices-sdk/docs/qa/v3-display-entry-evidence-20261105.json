@@ -1,0 +1,16 @@
+{
+  "scope": "P061 independent V3 display entry",
+  "localUrl": "http://127.0.0.1:5193/xiaoqing3/?v3View=display",
+  "observed": [
+    "direct entry showed display title and elf/modern/classic radio choices",
+    "modern selected and reduced motion checked from existing QA preference",
+    "actual screenshot inspected at existing 150% preference"
+  ],
+  "notVerified": [
+    "real Mini-to-WebView handoff",
+    "every avatar save/failure state",
+    "complete page visual fidelity"
+  ],
+  "screenshotFile": null,
+  "note": "Inline screenshot inspected; no filesystem screenshot saved. No preference save or real service write performed."
+}

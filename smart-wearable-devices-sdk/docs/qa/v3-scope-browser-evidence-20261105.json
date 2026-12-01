@@ -1,0 +1,26 @@
+{
+  "environment": "Local isolated QA only: synthetic account/report, SQLite, no real provider or health information",
+  "product": "XiaoQing V3",
+  "directory": "E:/qkeer/code/xiaoqing3",
+  "pages": [
+    "P031",
+    "P057"
+  ],
+  "verified": [
+    "Report list to detail to no-topic handoff screen",
+    "Choosing an existing topic retains carried report in scope review checkbox",
+    "Cancel handoff returns to report list without selecting a topic",
+    "Scope explanation disclosure expands",
+    "At saved 150 percent scale, root/header/main widths remain 393px and each choice 337px with equal client/scroll widths",
+    "Direct read of local synthetic scope confirms carried report was not persisted without confirmation"
+  ],
+  "sourceComparison": "Reviewed P031 original source image; corrected heading/context order, explanatory choice rows, source/reference disclosure and memory link",
+  "screenshots": "Reviewed inline only; no durable screenshot artifact saved",
+  "notVerified": [
+    "All P031/P057 state variants",
+    "Production auth/provider",
+    "Real device and multi-viewport visual fidelity",
+    "Verified professional report semantics"
+  ],
+  "complete": false
+}

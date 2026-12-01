@@ -1,0 +1,36 @@
+{
+  "product": "XiaoQing V3",
+  "source": "E:/qkeer/code/xiaoqing3/src/prototype.css",
+  "environment": "localhost5193 with protected phone preview runtime",
+  "change": "Scroll viewport participates in flex layout below intrinsic header; preview safe area54/64px; embedded webview uses env safe-area",
+  "verified": [
+    {
+      "device": "iphone",
+      "scale": 1.5,
+      "cssWidth": 393,
+      "scrollWidth": 393,
+      "headerBottom": 146.18182373046875,
+      "contentTop": 146.18182373046875,
+      "titleTop": 110.0826416015625,
+      "statusBottom": 101.75206756591795
+    },
+    {
+      "device": "pixel-10",
+      "scale": 1.5,
+      "cssWidth": 427,
+      "scrollWidth": 427,
+      "headerBottom": 131.1780662536621,
+      "contentTop": 131.17807006835938,
+      "titleTop": 96.98629760742188,
+      "statusBottom": 77.91780853271484
+    }
+  ],
+  "notVerified": [
+    "Physical iOS/Android devices",
+    "Embedded browser env safe-area values",
+    "Every page and keyboard state",
+    "Full source-matched visual acceptance"
+  ],
+  "runtime": "28 protected files unchanged; production build passed",
+  "complete": false
+}

@@ -2,8 +2,12 @@
 import { useAppearancePage } from '@/appearance/useAppearance';
 import V13Header from '@/appearance/V13Header.vue';
 const { isV13 } = useAppearancePage();
-import { computed, ref } from 'vue';
-import { onPullDownRefresh, onShow } from '@dcloudio/uni-app';
+import {useDisplayPreferences} from '@/appearance/displayPreferences';
+const {displayStyle,motionClass}=useDisplayPreferences();
+import { computed, ref, watch } from 'vue';
+import {useUserStore} from '@/stores/user';
+import {validFamilyRows} from './familyContract';
+import { onPullDownRefresh, onShow, onUnload } from '@dcloudio/uni-app';
 import {
   createFamilyAssistRequest,
   createFamilyGroup,
@@ -15,6 +19,8 @@ import {
   type FamilyMember
 } from '@/common/api/family';
 
+const user=useUserStore(),owner=()=>JSON.stringify([user.userInfo?.id,user.token]);let revision=0,active=true;
+const ready=ref(false),message=ref('');
 const groups = ref<FamilyGroup[]>([]);
 const requests = ref<FamilyAssistRequest[]>([]);
 const members = ref<FamilyMember[]>([]);
@@ -46,21 +52,25 @@ const selectedMemberName = computed(() => {
 });
 
 const fetchData = async () => {
-  loading.value = true;
-  try {
-    const [home, groupData, requestData] = await Promise.all([getFamilyHome(), getFamilyGroups(), getFamilyAssistRequests()]);
-    members.value = home?.members || [];
-    groups.value = groupData || [];
-    requests.value = requestData || [];
-    if (!selectedMemberId.value && members.value.length) {
-      selectedMemberId.value = Number(members.value[0].id);
-    }
-  } finally {
-    loading.value = false;
-  }
+ const id=++revision,session=owner();loading.value=true;ready.value=false;message.value='';groups.value=[];requests.value=[];members.value=[];selectedMemberId.value=null;
+ const current=()=>active&&id===revision&&session===owner();
+ try{
+  if(!user.token)throw Error('请先登录，再读取当前账号的协作资料');
+  const [home,groupData,requestData]=await Promise.all([getFamilyHome(),getFamilyGroups(),getFamilyAssistRequests()]);
+  if(!current())return;
+  const rows=(value:any)=>Array.isArray(value)&&value.every(row=>row&&typeof row==='object'&&!Array.isArray(row)&&Number.isSafeInteger(row.id)&&row.id>0)&&new Set(value.map(row=>row.id)).size===value.length;
+  if(!validFamilyRows(home?.members,'members')||!rows(groupData)||!rows(requestData))throw Error('协作资料尚未完整返回，请重新读取');
+  members.value=home.members;groups.value=groupData;requests.value=requestData;ready.value=true;
+ }catch(error){if(current())message.value=error instanceof Error?error.message:'协作资料暂未读取，请重试';}
+ finally{if(current())loading.value=false;}
 };
+watch(owner,()=>{revision++;ready.value=false;loading.value=false;submitting.value=false;groups.value=[];requests.value=[];members.value=[];selectedMemberId.value=null;contactPhone.value='';deviceMac.value='';description.value='';message.value='账号已切换，请重新读取协作资料';},{flush:'sync'});
+onUnload(()=>{active=false;revision++;});
+const goBack=()=>{const fallback=()=>uni.redirectTo({url:'/pages/family/family'});try{if(getCurrentPages().length>1)uni.navigateBack({fail:fallback});else fallback();}catch{fallback();}};
 
 const createDefaultGroup = async () => {
+  if(!ready.value||submitting.value||!user.token)return;
+  const session=owner(),id=revision,current=()=>active&&session===owner()&&id===revision;
   const relationIds = relationOptions.value.map((item) => item.value);
   if (!relationIds.length) {
     uni.showToast({ title: '请先添加家人', icon: 'none' });
@@ -73,29 +83,35 @@ const createDefaultGroup = async () => {
       description: '用于多子女共同关注父母健康、设备同步和异常提醒。',
       relationIds
     });
+    if(!current())return;
     uni.showToast({ title: '已创建家庭群组', icon: 'none' });
     await fetchData();
   } catch (error) {
+    if(!current())return;
     uni.showToast({ title: '创建失败，请稍后重试', icon: 'none' });
   } finally {
-    submitting.value = false;
+    if(active&&session===owner())submitting.value = false;
   }
 };
 
 const chooseMember = () => {
+  if(!ready.value||submitting.value)return;
+  const session=owner(),id=revision,options=relationOptions.value.slice();
   if (!relationOptions.value.length) {
     uni.showToast({ title: '请先添加家人', icon: 'none' });
     return;
   }
   uni.showActionSheet({
-    itemList: relationOptions.value.map((item) => item.label),
+    itemList: options.map((item) => item.label),
     success: (res) => {
-      selectedMemberId.value = relationOptions.value[res.tapIndex]?.memberId || selectedMemberId.value;
+      if(active&&session===owner()&&id===revision)selectedMemberId.value = options[res.tapIndex]?.memberId || null;
     }
   });
 };
 
 const submitAssist = async () => {
+  if(!ready.value||submitting.value||!user.token)return;
+  const session=owner(),id=revision,current=()=>active&&session===owner()&&id===revision;
   if (!selectedRelationId.value || !selectedMemberId.value) {
     uni.showToast({ title: '请选择需要协助的家人', icon: 'none' });
     return;
@@ -114,13 +130,15 @@ const submitAssist = async () => {
       deviceMac: deviceMac.value,
       description: description.value
     });
+    if(!current())return;
     description.value = '';
     uni.showToast({ title: '已提交协助请求', icon: 'none' });
     await fetchData();
   } catch (error) {
+    if(!current())return;
     uni.showToast({ title: '提交失败，请稍后重试', icon: 'none' });
   } finally {
-    submitting.value = false;
+    if(active&&session===owner())submitting.value = false;
   }
 };
 
@@ -136,10 +154,12 @@ onPullDownRefresh(async () => {
 </script>
 
 <template>
-  <view class="collab-page" :class="{ 'v13-page v13-subpage v13-family': isV13 }">
-    <V13Header v-if="isV13" title="协同照护" back />
-    <uv-navbar v-else placeholder leftIcon="" title="协同照护" bgColor="#f1f3f6"></uv-navbar>
+  <view class="collab-page" :class="[{ 'v13-page v13-subpage v13-family': isV13 },isV13?motionClass:'']" :style="isV13?displayStyle:undefined">
+    <V13Header v-if="isV13" title="协同照护" back :backAction="goBack" />
+    <uv-navbar v-else placeholder :autoBack="false" @leftClick="goBack" title="协同照护" bgColor="#f1f3f6"></uv-navbar>
 
+    <view v-if="!ready" class="section"><text>{{loading?'正在读取协作资料':message}}</text><button :disabled="loading" @tap="fetchData">重新读取</button></view>
+    <template v-if="ready">
     <view class="intro-card">
       <view class="intro-title">家庭协同照护</view>
       <view class="intro-desc">把父母健康、设备状态和人工协助放在同一个家庭协作入口，方便后续多子女一起守护。</view>
@@ -157,7 +177,7 @@ onPullDownRefresh(async () => {
       <view v-for="group in groups" :key="group.id" class="group-card">
         <view class="group-name">{{ group.groupName }}</view>
         <view class="group-desc">{{ group.description || '家庭健康协作群组' }}</view>
-        <view class="group-members">{{ group.memberCount || 0 }} 位家人 · {{ group.status === 1 ? '使用中' : '已停用' }}</view>
+        <view class="group-members">{{ group.memberCount == null ? '人数待核对' : group.memberCount }} 位家人 · {{ group.status === 1 ? '使用中' : group.status === 0 ? '已停用' : '状态待核对' }}</view>
       </view>
     </view>
 
@@ -184,12 +204,13 @@ onPullDownRefresh(async () => {
       <view v-for="item in requests.slice(0, 5)" :key="item.id" class="request-card">
         <view class="request-top">
           <view class="request-name">{{ item.memberName || item.displayName || '家人' }}</view>
-          <view class="request-status">{{ item.statusText || '待处理' }}</view>
+          <view class="request-status">{{ item.statusText || '状态待核对' }}</view>
         </view>
         <view class="request-desc">{{ item.description }}</view>
         <view class="request-meta">{{ item.updateTime || item.createTime || '' }}</view>
       </view>
     </view>
+    </template>
   </view>
 </template>
 

@@ -9,6 +9,12 @@ const cap={featureAccess:true,consentState:'granted',dataKind:'real',allowedActi
 const synthetic={...cap,dataKind:'synthetic',allowedActions:['read','view_synthetic']};
 const target={key:'interstitial_glucose',lastMeasurement:{value:5.6,unit:'mg/dL',qualifier:'>',qcPass:false,sampledAt:'sample-time',matrix:'interstitial_fluid'},estimate:{value:5.9,unit:'mmol/L',status:'model_not_ready',displayable:true}};
 const report={assessmentId:'fixture-only',dataKind:'real',targets:[target]};
+const formulaReport={assessmentId:'formula-only',dataKind:'real',resultKind:'formula_simulation',calculationMode:'ppg_formula_simulation',isSimulated:true,clinicalValidation:false,displayNotice:'公式模拟，不代表真实浓度',targets:[{key:'total_cholesterol',estimate:{value:5.217,unit:'mmol/L',status:'simulated',valueKind:'formula_simulation',displayLabel:'公式模拟值',displayable:true}}]};
+const formulaCards=metabolicCards(formulaReport,cap);
+assert.equal(formulaCards.length,5);assert.ok(!formulaCards.some(x=>x.key==='interstitial_glucose'));
+assert.match(formulaCards[0].estimateText,/5.217.*公式模拟值/);
+assert.ok(!metabolicCards({...formulaReport,isSimulated:false},cap).some(x=>x.estimateText.includes('5.217')));
+assert.ok(!metabolicCards(formulaReport,{...cap,consentState:'revoked'}).some(x=>x.estimateText.includes('5.217')));
 assert.equal(hasMetabolicAccess({consumerRelease:true}),false);
 let cards=metabolicCards(report,cap);assert.equal(cards.length,6);assert.equal(cards[0].measurementText,'>5.6 mg/dL');assert.match(cards[0].qcText,/未通过/);assert.match(cards[0].estimateText,/尚未开放/);assert.equal(cards[1].measurementText,'暂无实测记录');
 for(const status of ['research_estimate_unvalidated','simulated','new_unreleased_status']){const text=metabolicCards({...report,targets:[{...target,estimate:{...target.estimate,status}}]},cap)[0].estimateText;assert.ok(!text.includes('5.9'));}

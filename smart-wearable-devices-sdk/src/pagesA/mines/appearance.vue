@@ -1,21 +1,30 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
+import { useDisplayPreferences } from '@/appearance/displayPreferences';
+const {displayStyle,motionClass}=useDisplayPreferences();
 import V13Header from '@/appearance/V13Header.vue';
+import V2XiaoqingManage from './components/V2XiaoqingManage.vue';
 import { useAppearance } from '@/appearance/useAppearance';
 import type { AppearanceTemplate } from '@/appearance/preferences';
 
 const { template, applyTemplate } = useAppearance();
 const selected = ref<AppearanceTemplate>(template.value);
 const saving = ref(false);
-onShow(() => { selected.value = template.value; });
+const dirty=ref(false);
+function restoreSelection(){if(!dirty.value&&!saving.value)selected.value=template.value;}
+function chooseTemplate(value:AppearanceTemplate){if(saving.value)return;selected.value=value;dirty.value=true;}
+onShow(restoreSelection);
+const openDisplay=()=>uni.navigateTo({url:'/pagesA/mines/display'});
+function back(){const fallback=()=>uni.switchTab({url:'/pages/mine/mine'});try{if(getCurrentPages().length<=1){fallback();return;}uni.navigateBack({fail:fallback});}catch{fallback();}}
 const save = () => {
   if (saving.value) return;
   saving.value = true;
   try {
     applyTemplate(selected.value);
+    dirty.value=false;
     uni.showToast({ title: '外观已切换', icon: 'success' });
-    uni.navigateBack();
+    back();
   } catch {
     uni.showToast({ title: '外观保存失败，请重试', icon: 'none' });
   } finally { saving.value = false; }
@@ -23,24 +32,26 @@ const save = () => {
 </script>
 
 <template>
-  <view class="v13-page appearance-page">
-    <V13Header title="外观设置" back />
+  <view :style="displayStyle" :class="motionClass" class="v13-page appearance-page">
+    <V13Header title="形象与显示" back :back-action="back" />
     <view class="v13-content">
       <text class="v13-heading">选一个喜欢的日常</text>
       <text class="v13-copy">两套外观，同一份健康记录。随时可以切换回来。</text>
-      <view class="appearance-options">
-        <view id="appearance-classic" class="appearance-option" :class="{ 'appearance-option--selected': selected === 'classic' }" role="radio" :aria-checked="selected === 'classic'" aria-label="经典外观" @tap="selected = 'classic'">
+      <view class="appearance-options" role="radiogroup" aria-label="小程序外观模板">
+        <view id="appearance-classic" class="appearance-option" :class="{ 'appearance-option--selected': selected === 'classic' }" role="radio" :aria-checked="selected === 'classic'" aria-label="经典外观" @tap="chooseTemplate('classic')">
           <view class="appearance-preview appearance-preview--classic"><image class="appearance-preview__background" src="/static/images/bg01.png" mode="aspectFill" /><text class="appearance-preview__title">感知</text><view class="appearance-preview__card"><text>睡眠</text><text class="appearance-preview__placeholder">你的睡眠记录</text></view><view class="appearance-preview__card"><text>活动与生命体征</text></view></view>
           <view class="appearance-option__label"><text>经典外观</text><uv-icon :name="selected === 'classic' ? 'checkmark-circle-fill' : 'checkmark-circle'" :color="selected === 'classic' ? '#2459B8' : '#586A7D'" size="22" /></view>
           <text class="appearance-option__caption">熟悉的卡片与布局</text><text v-if="template === 'classic'" class="appearance-option__current">当前使用</text>
         </view>
-        <view id="appearance-v13" class="appearance-option" :class="{ 'appearance-option--selected': selected === 'v13' }" role="radio" :aria-checked="selected === 'v13'" aria-label="轻刻 V13 外观" @tap="selected = 'v13'">
+        <view id="appearance-v13" class="appearance-option" :class="{ 'appearance-option--selected': selected === 'v13' }" role="radio" :aria-checked="selected === 'v13'" aria-label="轻刻 V.2 外观" @tap="chooseTemplate('v13')">
           <view class="appearance-preview appearance-preview--v13"><view class="appearance-preview__lake"><image class="appearance-preview__background" src="/static/appearance-v13/morning-lake.jpg" mode="aspectFill" /><text class="appearance-preview__title">轻刻</text><text class="appearance-preview__lake-copy">从昨晚，到今天</text></view><text class="appearance-preview__question">今天感觉怎么样？</text><text class="appearance-preview__small">给身体，多一点关注</text></view>
-          <view class="appearance-option__label"><text>轻刻 V13</text><uv-icon :name="selected === 'v13' ? 'checkmark-circle-fill' : 'checkmark-circle'" :color="selected === 'v13' ? '#2459B8' : '#586A7D'" size="22" /></view>
+          <view class="appearance-option__label"><text>轻刻 V.2</text><uv-icon :name="selected === 'v13' ? 'checkmark-circle-fill' : 'checkmark-circle'" :color="selected === 'v13' ? '#2459B8' : '#586A7D'" size="22" /></view>
           <text class="appearance-option__caption">晨间湖面 · 留白与轻阅读</text><text v-if="template === 'v13'" class="appearance-option__current">当前使用</text>
         </view>
       </view>
       <text class="v13-copy appearance-note">预览仅展示外观。切换后保留账号、戒指连接与健康数据；本机记住你的选择。</text>
+      <V2XiaoqingManage appearance/><text class="v13-copy">三个形象，同一个小轻。形象选择不改变服务资格、资料范围或长期记忆。</text>
+      <button class="display-entry" @tap="openDisplay">文字大小与减少动态 ›</button>
       <button class="appearance-save" :disabled="saving" @tap="save">{{ selected === template ? '使用当前外观' : '使用此外观' }}</button>
     </view>
   </view>
@@ -67,4 +78,16 @@ const save = () => {
 .appearance-note { margin-top: 32rpx !important; }
 .appearance-save { width: 100%; min-height: 44px; line-height: 96rpx; margin: 48rpx 0 0; border-radius: 30rpx; background: #2459b8; color: #fff; font-size: 30rpx; }
 .appearance-save::after { border: 0; }
+.appearance-page .v13-heading{font-weight:400}.v13-page.appearance-page{background:linear-gradient(160deg,#e0edf4 0rpx,#edf5f8 450rpx,#f7fafb 1140rpx)}</style>
+
+<style scoped>.appearance-page{background:linear-gradient(180deg,#e9f2f6,#f9fbfc)}.appearance-option{border:0;background:#f6fafb;box-shadow:none}.appearance-option--selected{background:#dfeef4}.appearance-preview__lake{border-radius:24rpx;margin:10rpx;color:#24485c;background:#dcebf2}.appearance-preview__lake-copy{font-family:inherit}.appearance-options{margin-bottom:40rpx}.reading-options{display:flex;flex-wrap:wrap;gap:16rpx;margin:24rpx 0}.reading-options button{font-size:26rpx;background:#f4f8fb;color:#24485c}.reading-options button.chosen{background:#dcebf2}.appearance-save{background:#dcebf2;color:#24485c}.appearance-page .v13-heading{font-size:var(--v2-heading-size,44rpx)}
+</style>
+
+<style scoped>.display-entry{background:transparent;color:#225b83;font-size:var(--v2-body-size,32rpx);line-height:1.7;min-height:44px;text-align:left}.display-entry::after{border:0}</style>
+
+<style scoped>
+.appearance-option__label{font-size:var(--v2-body-size,32rpx);line-height:1.7;align-items:flex-start;overflow-wrap:anywhere}
+.appearance-option__label>text{min-width:0;flex:1}
+.appearance-option__caption,.appearance-option__current{font-size:var(--v2-caption-size,26rpx);line-height:1.8;overflow-wrap:anywhere}
+.appearance-save{font-size:var(--v2-body-size,32rpx);line-height:1.7;padding:24rpx;white-space:normal;box-sizing:border-box}
 </style>

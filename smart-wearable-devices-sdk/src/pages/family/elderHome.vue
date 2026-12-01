@@ -2,17 +2,21 @@
 import { useAppearancePage } from '@/appearance/useAppearance';
 import V13Header from '@/appearance/V13Header.vue';
 const { isV13 } = useAppearancePage();
-import { computed, ref } from 'vue';
-import { onPullDownRefresh, onShow } from '@dcloudio/uni-app';
-import { getHealthSummary } from '@/common/api/heatlthSummary';
+import {useDisplayPreferences} from '@/appearance/displayPreferences';
+const {displayStyle,motionClass}=useDisplayPreferences();
+import { computed, ref,watch } from 'vue';
+import {useUserStore} from '@/stores/user';
+import {validFamilyRows,guardianSharingState} from './familyContract';
+import {elderMetricRows,elderBatteryText,elderSyncText} from './elderSummary';
+import { onPullDownRefresh, onShow,onUnload } from '@dcloudio/uni-app';
 import { getVitalSign, getSleepOverview, getMotionOverview } from '@/common/api/homeDetail';
 import { getBindInfo } from '@/common/api/device';
 import { getFamilyGuardians, getFamilyInvites, type FamilyGuardian, type FamilyInvite } from '@/common/api/family';
 import { hasBoundRingIdentity } from '@/utils/ringBinding';
-import { formatBatteryPercentForDisplay } from '@/utils/batteryDisplay';
 
+const user=useUserStore(),owner=()=>JSON.stringify([user.userInfo?.id,user.token]);let readRevision=0,active=true;
+const deviceReady=ref(false),guardiansReady=ref(false);
 const loading = ref(false);
-const health = ref<any>(null);
 const vital = ref<any>(null);
 const sleep = ref<any>(null);
 const motion = ref<any>(null);
@@ -20,115 +24,30 @@ const device = ref<any>(null);
 const guardians = ref<FamilyGuardian[]>([]);
 const invites = ref<FamilyInvite[]>([]);
 const hasDeviceBinding = computed(() => hasBoundRingIdentity(device.value));
-const pendingInviteCount = computed(() => invites.value.filter((item) => Number(item.status) === 0).length);
-const sharingText = computed(() => {
-  if (!guardians.value.length) return '当前没有家人查看您的健康数据';
-  if (guardians.value.length === 1) {
-    const guardian = guardians.value[0];
-    return `${guardian.guardianName || guardian.guardianPhoneMasked || '家人'} 正在查看这些数据`;
-  }
-  return `${guardians.value.length} 位家人正在查看这些数据`;
-});
-
-const lastSyncText = computed(() => {
-  const value = device.value?.lastSyncTime || device.value?.updateTime || health.value?.dateRange?.endDate;
-  if (!value) return '还没有同步记录';
-  return `最近同步：${String(value).slice(0, 16)}`;
-});
-
-const batteryText = computed(() => {
-  const battery = device.value?.battery ?? device.value?.electricity ?? device.value?.power;
-  if (battery === undefined || battery === null || battery === '') return '电量未知';
-  const number = Math.round(Number(battery));
-  if (Number.isNaN(number)) return '电量未知';
-  const displayValue = formatBatteryPercentForDisplay(number);
-  if (number <= 20) return `电量 ${displayValue}，请及时充电`;
-  return `电量 ${displayValue}，可以继续使用`;
-});
-
-const todayStatus = computed(() => {
-  const score = Number(health.value?.habitScore?.score || vital.value?.overallScore || 0);
-  if (!score) return '今天等待同步';
-  if (score >= 75) return '今天状态正常';
-  if (score >= 60) return '今天需要留意';
-  return '今天建议联系子女';
-});
-
-const statusClass = computed(() => {
-  const text = todayStatus.value;
-  if (text.includes('联系')) return 'danger';
-  if (text.includes('留意') || text.includes('等待')) return 'warn';
-  return 'good';
-});
-
-const metrics = computed(() => {
-  const sleepScore = Number(sleep.value?.sleepScore);
-  const hasSleepScore = Number.isFinite(sleepScore) && sleepScore > 0;
-
-  return [
-  {
-    label: '心率',
-    value: Math.round(Number(vital.value?.heartRate || vital.value?.heartRateAvg || 0)) || '--',
-    unit: '次/分',
-    status: '正常',
-    tip: '心率是心跳快慢，休息后再看更准。'
-  },
-  {
-    label: '血氧',
-    value: Math.round(Number(vital.value?.spo2 || vital.value?.spo2Avg || 0)) || '--',
-    unit: '%',
-    status: Number(vital.value?.spo2 || vital.value?.spo2Avg || 0) < 93 ? '偏低' : '正常',
-    tip: Number(vital.value?.spo2 || vital.value?.spo2Avg || 0) < 93 ? '建议坐下休息 5 分钟后重新测量。' : '血氧正常，继续保持佩戴。'
-  },
-  {
-    label: '睡眠',
-    value: hasSleepScore ? Math.round(sleepScore) : '--',
-    unit: '分',
-    status: hasSleepScore ? (sleepScore < 60 ? '偏低' : '正常') : '暂无',
-    tip: '睡眠分数用于参考昨晚休息情况。'
-  },
-  {
-    label: '步数',
-    value: Math.round(Number(motion.value?.step || motion.value?.totalSteps || 0)) || '--',
-    unit: '步',
-    status: '今日',
-    tip: '按身体情况活动，累了就休息。'
-  },
-  {
-    label: '设备',
-    value: hasDeviceBinding.value ? '已连' : '--',
-    unit: '',
-    status: hasDeviceBinding.value ? '可同步' : '未绑定',
-    tip: batteryText.value
-  }
-  ];
-});
-
-const fetchData = async () => {
-  loading.value = true;
-  try {
-    const [healthRes, vitalRes, sleepRes, motionRes, deviceRes, guardiansRes, invitesRes] = await Promise.allSettled([
-      getHealthSummary(),
-      getVitalSign({}),
-      getSleepOverview({}),
-      getMotionOverview({}),
-      getBindInfo(),
-      getFamilyGuardians(),
-      getFamilyInvites()
-    ]);
-    health.value = healthRes.status === 'fulfilled' ? healthRes.value : null;
-    vital.value = vitalRes.status === 'fulfilled' ? vitalRes.value : null;
-    sleep.value = sleepRes.status === 'fulfilled' ? sleepRes.value : null;
-    motion.value = motionRes.status === 'fulfilled' ? motionRes.value : null;
-    device.value = deviceRes.status === 'fulfilled' ? deviceRes.value : null;
-    guardians.value = guardiansRes.status === 'fulfilled' ? guardiansRes.value : [];
-    invites.value = invitesRes.status === 'fulfilled' ? invitesRes.value : [];
-  } finally {
-    loading.value = false;
-  }
+const pendingInviteCount = computed(() => invites.value.filter((item) => Number(item.status) === 0 && (item.direction === 'received' || item.isReceived === true)).length);
+const sharingText=computed(()=>!guardiansReady.value?'共享状态尚未核对':guardians.value.length?`已关联${guardians.value.length}位家人，共享项目请到管理页核对`:'当前没有已确认的共享关系');
+const lastSyncText=computed(()=>elderSyncText(device.value));
+const batteryText=computed(()=>elderBatteryText(device.value));
+const metrics=computed(()=>elderMetricRows(vital.value,sleep.value,motion.value,deviceReady.value,hasDeviceBinding.value,batteryText.value));
+const todayStatus=computed(()=>!user.token?'登录后查看记录':metrics.value.some(item=>item.status==='已记录')?'已有记录可查看':'健康记录待核对');
+const statusClass=computed(()=>todayStatus.value==='已有记录可查看'?'good':'warn');
+const fetchData=async()=>{
+ const id=++readRevision,session=owner();loading.value=true;deviceReady.value=false;guardiansReady.value=false;
+ if(!user.token){vital.value=null;sleep.value=null;motion.value=null;device.value=null;guardians.value=[];invites.value=[];loading.value=false;return;}
+ try{
+  const results=await Promise.allSettled([getVitalSign({}),getSleepOverview({}),getMotionOverview({}),getBindInfo(),getFamilyGuardians(),getFamilyInvites()]);
+  if(!active||id!==readRevision||session!==owner())return;
+  const value=(index:number)=>results[index].status==='fulfilled'?(results[index] as PromiseFulfilledResult<any>).value:null;
+  vital.value=value(0);sleep.value=value(1);motion.value=value(2);device.value=value(3);deviceReady.value=results[3].status==='fulfilled'&&device.value!==null&&typeof device.value==='object'&&!Array.isArray(device.value);
+  const shared=value(4),pending=value(5);guardiansReady.value=results[4].status==='fulfilled'&&validFamilyRows(shared,'guardians');guardians.value=guardiansReady.value?shared:[];invites.value=validFamilyRows(pending,'invites')?pending:[];
+ }finally{if(active&&id===readRevision)loading.value=false;}
 };
+watch(owner,()=>{readRevision++;vital.value=null;sleep.value=null;motion.value=null;device.value=null;guardians.value=[];invites.value=[];deviceReady.value=false;guardiansReady.value=false;void fetchData();},{flush:'sync'});
+onUnload(()=>{active=false;readRevision++;});
 
 const openMeasure = () => {
+  if(!user.token){uni.navigateTo({url:'/pages/login/login'});return;}
+  if(!deviceReady.value){void fetchData();return;}
   if (!hasDeviceBinding.value) {
     uni.showModal({
       title: '还没有绑定设备',
@@ -170,14 +89,14 @@ onPullDownRefresh(async () => {
 </script>
 
 <template>
-  <view class="page" :class="{ 'v13-page v13-subpage v13-family': isV13 }">
+  <view class="page" :class="[{ 'v13-page v13-subpage v13-family': isV13 },isV13?motionClass:'']" :style="isV13?displayStyle:undefined">
     <V13Header v-if="isV13" title="长辈模式" back />
     <uv-navbar v-else placeholder title="长辈模式" bgColor="#f1f3f6"></uv-navbar>
 
     <view class="status" :class="statusClass">
       <view class="hello">您好</view>
-      <view class="status-title">{{ loading ? '正在同步健康状态' : todayStatus }}</view>
-      <view class="status-sub">{{ hasDeviceBinding ? '设备已绑定，请保持佩戴' : '还未绑定设备，请让子女协助绑定' }}</view>
+      <view class="status-title">{{ loading ? '正在读取已有记录' : todayStatus }}</view>
+      <view class="status-sub">{{ !deviceReady ? '绑定状态尚未核对' : hasDeviceBinding ? '设备已绑定，连接和同步请到设备页核对' : '当前未读取到绑定设备' }}</view>
       <view class="device-line">
         <view>{{ lastSyncText }}</view>
         <view>{{ batteryText }}</view>
@@ -190,14 +109,14 @@ onPullDownRefresh(async () => {
 
     <view class="sync-action">
       <uv-button
-        :text="hasDeviceBinding ? '同步设备数据' : '等待子女绑定设备'"
+        :text="!user.token ? '登录后查看设备' : !deviceReady ? '重新读取设备状态' : hasDeviceBinding ? '核对设备与同步' : '查看设备绑定说明'"
         :color="hasDeviceBinding ? '#2E70FC' : '#9CA3AF'"
         :customStyle="{ height: '116rpx' }"
         :customTextStyle="{ fontSize: '40rpx', fontWeight: 800 }"
         @click="openMeasure"
       />
       <view class="sync-help">
-        {{ hasDeviceBinding ? '点一下同步，家人就能看到最新健康数据。' : '设备由子女先绑定好后，您只需要佩戴并打开小程序。' }}
+        {{ hasDeviceBinding ? '先到设备页核对连接、读取和上传状态。' : '设备由子女先绑定好后，您只需要佩戴并打开小程序。' }}
       </view>
     </view>
 
@@ -225,12 +144,12 @@ onPullDownRefresh(async () => {
         <view class="sharing-title">家人共享状态</view>
         <uv-icon name="arrow-right" color="#9CA3AF" size="18"></uv-icon>
       </view>
-      <view v-if="guardians.length === 0" class="sharing-desc">您还没有授权家人查看健康数据。</view>
+      <view v-if="guardians.length === 0" class="sharing-desc">{{guardiansReady?'当前没有已确认的共享关系。':'共享状态尚未核对，请到共享管理页查看。'}}</view>
       <view v-for="guardian in guardians" :key="guardian.memberId" class="guardian-row">
         <view class="guardian-avatar">{{ (guardian.guardianName || guardian.guardianPhoneMasked || '家').slice(0, 1) }}</view>
         <view class="guardian-info">
           <view class="guardian-name">{{ guardian.guardianName || guardian.guardianPhoneMasked || '家人' }}</view>
-          <view class="guardian-desc">{{ guardian.statusText || '生效' }}：可查看设备状态、健康概览和已开启的指标</view>
+          <view class="guardian-desc">{{guardianSharingState(guardian)}}；共享项目以管理页当前授权为准</view>
         </view>
       </view>
     </view>

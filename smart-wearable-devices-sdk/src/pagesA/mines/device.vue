@@ -1,7 +1,10 @@
 <!-- 设备信息 -->
 <script setup lang="ts">
+import { prepareDeviceUnbind } from '@/utils/prepareDeviceUnbind';
 import { useAppearancePage } from '@/appearance/useAppearance';
 const { isV13 } = useAppearancePage();
+import {useDisplayPreferences} from '@/appearance/displayPreferences';
+const {displayStyle,motionClass}=useDisplayPreferences();
 import { computed, ref, watch } from 'vue';
 import { onShow, onUnload } from '@dcloudio/uni-app';
 import { getBindInfo, unbind } from '@/common/api/device';
@@ -32,7 +35,7 @@ const ring = useRingBusinessData();
 const controller = useRingBusinessController();
 const DEVICE_INFO_SNAPSHOT_WAIT_MS = 2000;
 const DEVICE_INFO_EMPTY_TEXT = '-';
-const content = '你确定要解除绑定吗？';
+const content = '解除绑定会断开当前戒指并移除绑定关系。这不是固件更新，也不是删除账号数据。是否继续？';
 const FIND_RING_RED_LIGHT_DURATION_MS = 10000;
 const FIND_RING_COMMAND_TIMEOUT_MS = 5000;
 const FIND_RING_HINT_DURATION_MS = 3000;
@@ -43,6 +46,7 @@ const DEVICE_INFO_BATTERY_PAGE_SHOW_INTERVAL_MS = 5 * 60 * 1000;
 const modalPopup = ref<any>(null);
 const boundInfo = ref<Record<string, any> | null>(null);
 const busyText = ref('');
+const unbinding = ref(false);
 const lastActionText = ref('');
 const singleReadResults = ref<Record<string, string>>({});
 const findRingBusy = ref(false);
@@ -52,16 +56,19 @@ let findRingHintTimer: ReturnType<typeof setTimeout> | null = null;
 let activeFindRingCommandMode: FindRingCommandMode | null = null;
 let refreshDeviceInfoPromise: Promise<void> | null = null;
 let deviceInfoBatteryPageShowAt = 0;
+let devicePageActive=true,boundReadEpoch=0,deviceRefreshEpoch=0;
+const devicePageOwner=()=>JSON.stringify([userStore.token,userStore.userInfo?.id]);
+watch(devicePageOwner,()=>{unbinding.value=false;boundReadEpoch++;deviceRefreshEpoch++;refreshDeviceInfoPromise=null;busyText.value='';lastActionText.value='';boundInfo.value=null;singleReadResults.value={};void loadBoundInfo();},{flush:'sync'});
 
 type FindRingCommandMode = 'rw-health-control' | 'oxygen-measure';
 
-const isBusy = computed(() => Boolean(busyText.value) || controller.isRefreshingBusinessData.value || controller.isRestoringDevice.value);
+const isBusy = computed(() => unbinding.value || Boolean(busyText.value) || controller.isRefreshingBusinessData.value || controller.isRestoringDevice.value);
 const findRingStatusText = computed(() => {
   if (findRingBusy.value) return '处理中';
   if (isFindingRing.value) return '查找中';
   return '';
 });
-const connectionText = computed(() => (ring.isConnected.value ? '已连接' : '未连接'));
+const connectionText = computed(() => ring.isConnected.value===true?'已连接':ring.isConnected.value===false?'未连接':'连接状态尚未确认');
 const deviceName = computed(() =>
   getFirstDeviceInfoValue(
     boundInfo.value?.deviceName,
@@ -120,6 +127,7 @@ const softwareText = computed(
       boundInfo.value?.ui_version
     )
 );
+const deviceColorText=computed(()=>typeof boundInfo.value?.color==='string'&&boundInfo.value.color.trim()?boundInfo.value.color.trim():'尚未提供');
 const ringSizeText = computed(() => getFirstDeviceInfoValue(boundInfo.value?.deviceSize, boundInfo.value?.ringSize));
 const deviceVersionText = computed(() =>
   getFirstDeviceInfoValue(
@@ -206,9 +214,11 @@ const appendDeviceDiagnosticLog = (event: string, details: Record<string, any> =
 };
 
 const loadBoundInfo = async () => {
-  if (!userStore.token) return;
+  const request=++boundReadEpoch,owner=devicePageOwner();
+  if (!userStore.token||!devicePageActive) return;
   try {
     const info = await getBindInfo({ refresh: true });
+    if(!devicePageActive||request!==boundReadEpoch||owner!==devicePageOwner())return;
     const normalizedInfo = normalizeBoundInfoCommunicationDevice(info || null);
     boundInfo.value = normalizedInfo;
     appendDeviceDiagnosticLog('bound-info-loaded', {
@@ -220,6 +230,7 @@ const loadBoundInfo = async () => {
       await clearFrontendRingBindingState(userStore, ringStore);
     }
   } catch (error) {
+    if(!devicePageActive||request!==boundReadEpoch||owner!==devicePageOwner())return;
     appendDeviceDiagnosticLog('bound-info-load-failed', {
       message: formatBleErrorMessage(error, '绑定信息读取失败'),
       snapshot: getDevicePageSnapshot()
@@ -241,7 +252,11 @@ const ensureDeviceReady = async () => {
 };
 
 const runDeviceInfoRefresh = async () => {
-  if (isBusy.value) return;
+  if (isBusy.value||!devicePageActive) return;
+  const request=++deviceRefreshEpoch,owner=devicePageOwner();
+  const samePage=()=>devicePageActive&&request===deviceRefreshEpoch&&owner===devicePageOwner();
+  let deviceAtRead:string|null=null;
+  const sameDevice=()=>deviceAtRead===null||deviceAtRead===getBoundRingIdentity(ring.deviceInfo.value);
   const activeHistoryExclusive = getLegacyBleHistoryExclusiveSnapshot(
     (ring.deviceInfo.value as Record<string, any> | null | undefined) || boundInfo.value
   );
@@ -261,6 +276,7 @@ const runDeviceInfoRefresh = async () => {
   });
   try {
     const ready = await ensureDeviceReady();
+    if(!samePage())return;
     appendDeviceDiagnosticLog('device-info-refresh-ready', {
       ready,
       snapshot: getDevicePageSnapshot()
@@ -272,7 +288,9 @@ const runDeviceInfoRefresh = async () => {
       });
       return;
     }
+    deviceAtRead=getBoundRingIdentity(ring.deviceInfo.value);
     const refreshResult = await controller.refreshDeviceInfoData();
+    if(!samePage()||!sameDevice())return;
     const skippedByHistoryExclusive = refreshResult.failed.some((item) => item.step === 'history-exclusive');
     if (skippedByHistoryExclusive) {
       lastActionText.value = '同步中，设备信息稍后刷新';
@@ -285,6 +303,7 @@ const runDeviceInfoRefresh = async () => {
       return;
     }
     await waitForDeviceInfoSnapshot(startedAt, DEVICE_INFO_SNAPSHOT_WAIT_MS);
+    if(!samePage()||!sameDevice())return;
     persistDeviceIdentityCacheFromRefresh();
     lastActionText.value = batteryValue.value != null || firmwareText.value !== '-' ? '电量/版本已更新' : '暂未获取到设备信息，请稍后刷新';
     appendDeviceDiagnosticLog('device-info-refresh-result', {
@@ -293,6 +312,7 @@ const runDeviceInfoRefresh = async () => {
       snapshot: getDevicePageSnapshot()
     });
   } catch (error) {
+    if(!samePage()||!sameDevice())return;
     lastActionText.value = formatBleErrorMessage(error, '设备信息读取失败');
     appendDeviceDiagnosticLog('device-info-refresh-failed', {
       message: lastActionText.value,
@@ -300,8 +320,7 @@ const runDeviceInfoRefresh = async () => {
     });
     uni.showToast({ title: lastActionText.value, icon: 'none' });
   } finally {
-    busyText.value = '';
-    await loadBoundInfo();
+    if(samePage()){busyText.value = '';await loadBoundInfo();}
   }
 };
 
@@ -312,10 +331,11 @@ const refreshDeviceInfo = () => {
     });
     return refreshDeviceInfoPromise;
   }
-  refreshDeviceInfoPromise = runDeviceInfoRefresh().finally(() => {
-    refreshDeviceInfoPromise = null;
+  const task = runDeviceInfoRefresh().finally(() => {
+    if(refreshDeviceInfoPromise===task)refreshDeviceInfoPromise = null;
   });
-  return refreshDeviceInfoPromise;
+  refreshDeviceInfoPromise=task;
+  return task;
 };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -668,35 +688,46 @@ const copyDeviceId = () => {
   });
 };
 
+const openFirmware=()=>uni.navigateTo({url:'/pagesA/mines/otaUpgrade'});
 const openConfirmBind = () => {
+  if(unbinding.value)return;
   modalPopup.value?.open?.();
 };
 
 const confirmBind = async () => {
+  if (unbinding.value) return;
+  const history=getLegacyBleHistoryExclusiveSnapshot((ring.deviceInfo.value as any)||boundInfo.value);
+  if(history.active&&ring.isConnected.value){uni.showToast({title:'正在同步数据，请同步结束后解绑',icon:'none'});return;}
+  unbinding.value=true;deviceRefreshEpoch++;boundReadEpoch++;refreshDeviceInfoPromise=null;
+  const actionOwner=devicePageOwner();
   busyText.value = '解绑中';
+  // Disconnect clears runtime identity; capture the binding before doing so.
+  const mac = getBoundRingIdentity(boundInfo.value) ||
+    getDeviceIdentityCacheMacFromDevice(boundInfo.value) ||
+    userStore.normalMac || userStore.iosMacId || '';
   try {
     userStore.updateIsUnbinding(true);
-    await controller.disconnect().catch(() => undefined);
-    const mac =
-      getBoundRingIdentity(boundInfo.value) ||
-      getDeviceIdentityCacheMacFromDevice(boundInfo.value) ||
-      deviceMacText.value ||
-      userStore.normalMac ||
-      userStore.iosMacId ||
-      '';
-    if (mac) {
-      await unbind({ mac }).catch(() => undefined);
-    }
+    appendRingDiagnosticLog('DEVICE BINDING', 'unbind-start', { mac });
+    if (!mac) throw new Error('未能确认绑定设备，请刷新后重试');
+    await prepareDeviceUnbind(()=>controller.disconnect(),()=>controller.stopScan(),reason=>appendRingDiagnosticLog('DEVICE BINDING','unbind-ble-cleanup',{mac,reason}));
+    if(!devicePageActive||actionOwner!==devicePageOwner())return;
+    await unbind({ mac });
+    if(!devicePageActive||actionOwner!==devicePageOwner())return;
     await clearFrontendRingBindingState(userStore, ringStore);
+    if(!devicePageActive||actionOwner!==devicePageOwner())return;
     boundInfo.value = null;
     singleReadResults.value = {};
     lastActionText.value = '已解绑';
+    appendRingDiagnosticLog('DEVICE BINDING', 'unbind-success', { mac });
     uni.showToast({ title: '已解绑', icon: 'success' });
+  } catch (error) {
+    if(!devicePageActive||actionOwner!==devicePageOwner())return;
+    const message = formatBleErrorMessage(error, '解绑未完成，请重试');
+    appendRingDiagnosticLog('DEVICE BINDING', 'unbind-failed', { mac, message });
+    lastActionText.value = message;
+    uni.showModal({ title: '解绑未完成', content: message, showCancel: false });
   } finally {
-    busyText.value = '';
-    setTimeout(() => {
-      userStore.updateIsUnbinding(false);
-    }, 3000);
+    if(actionOwner===devicePageOwner()){unbinding.value=false;busyText.value = '';userStore.updateIsUnbinding(false);}
   }
 };
 
@@ -953,10 +984,12 @@ const waitForSharedBattery = async (since: number, timeoutMs: number) => {
 };
 
 onShow(async () => {
+  const owner=devicePageOwner();
   appendDeviceDiagnosticLog('page-show', {
     snapshot: getDevicePageSnapshot()
   });
   await loadBoundInfo();
+  if(!devicePageActive||owner!==devicePageOwner())return;
   if (
     hasBoundRingIdentity(boundInfo.value) &&
     (batteryValue.value == null || firmwareText.value === '-' || ringSizeText.value === '-' || serialText.value === '-')
@@ -979,6 +1012,7 @@ onShow(async () => {
 });
 
 onUnload(() => {
+  devicePageActive=false;boundReadEpoch++;deviceRefreshEpoch++;
   if (isFindingRing.value) {
     void stopFindRingRedLight({ silent: true, reason: 'page-unload' });
     return;
@@ -987,61 +1021,50 @@ onUnload(() => {
   clearFindRingHintTimer();
   activeFindRingCommandMode = null;
 });
+const operationsInfoOpen=ref(false),deviceDetailsOpen=ref(false);
+const openSyncOverview=()=>uni.navigateTo({url:'/pagesA/mines/v2Center?section=sync'});
 </script>
 
 <template>
-  <view class="p-30" :class="{ 'v13-page v13-subpage v13-mine-detail': isV13 }">
-    <view class="mb-50">
-      <view class="mb-50 fs-36 pl-40 pr-40">设置设备</view>
-      <view>
-        <view class="bg-white p-40 r-50 flex jc-between ai-center mb-30" :class="{ 'find-ring-active': isFindingRing }" @tap="jumpSearch">
-          <view class="fs-36">戒指查找</view>
-          <view class="flex ai-center">
-            <view v-if="findRingStatusText" class="find-ring-status mr-20">{{ findRingStatusText }}</view>
-            <uv-icon name="arrow-right" color="#010101" size="14"></uv-icon>
-          </view>
-        </view>
-        <view class="bg-white p-40 r-50 flex jc-between ai-center" @click="openConfirmBind">
-          <view class="fs-36">解除绑定</view>
-          <uv-icon name="arrow-right" color="#010101" size="14"></uv-icon>
-        </view>
-      </view>
-    </view>
-
-    <uv-modal ref="modalPopup" :showCancelButton="true" align="center" :content="content" @confirm.stop="confirmBind"></uv-modal>
-
+  <view class="p-30" :class="[{ 'v13-page v13-subpage v13-mine-detail': isV13 },isV13?motionClass:'']" :style="isV13?displayStyle:undefined">
+    <view v-if="isV13" class="v2-device-operations"><text class="operations-title">我的戒指</text></view>
     <view>
-      <view class="mb-50 fs-36 pl-40 pr-40">设备信息</view>
+    <view>
+      <view class="mb-50 fs-36 pl-40 pr-40 device-section-heading">设备信息</view>
       <view>
-        <view class="bg-white p-40 r-50 flex jc-between ai-center mb-30 fs-36">
+        <view class="device-info-row bg-white p-40 r-50 flex jc-between ai-center mb-30 fs-36">
           <view>连接状态</view>
           <view>{{ connectionText }}</view>
         </view>
-        <view class="bg-white p-40 r-50 flex jc-between ai-center mb-30 fs-36">
+        <view class="device-info-row bg-white p-40 r-50 flex jc-between ai-center mb-30 fs-36">
           <view>电量</view>
           <view>{{ batteryText }}</view>
         </view>
-        <view class="bg-white p-40 r-50 flex jc-between ai-center mb-30 fs-36">
+        <view class="device-info-row bg-white p-40 r-50 flex jc-between ai-center mb-30 fs-36">
+          <view>设备颜色</view>
+          <view>{{ deviceColorText }}</view>
+        </view>
+        <view class="device-info-row bg-white p-40 r-50 flex jc-between ai-center mb-30 fs-36">
           <view>戒指大小</view>
           <view>{{ ringSizeText }}</view>
         </view>
-        <view class="bg-white p-40 r-50 flex jc-between ai-center mb-30 fs-36">
+        <view class="device-info-row bg-white p-40 r-50 flex jc-between ai-center mb-30 fs-36">
           <view>设备版本</view>
           <view>{{ deviceVersionText }}</view>
         </view>
-        <view class="bg-white p-40 r-50 flex jc-between ai-center mb-30 fs-36">
+        <view class="device-info-row bg-white p-40 r-50 flex jc-between ai-center mb-30 fs-36">
           <view>固件版本</view>
           <view>{{ firmwareText }}</view>
         </view>
-        <view class="bg-white p-40 r-50 flex jc-between ai-center mb-30 fs-36">
+        <view class="device-info-row bg-white p-40 r-50 flex jc-between ai-center mb-30 fs-36">
           <view>序列号</view>
           <view>{{ serialText }}</view>
         </view>
-        <view class="bg-white p-40 r-50 flex jc-between ai-center mb-30 fs-36">
+        <view class="device-info-row bg-white p-40 r-50 flex jc-between ai-center mb-30 fs-36">
           <view>设备名称</view>
           <view>{{ deviceNameText }}</view>
         </view>
-        <view class="bg-white p-40 r-50 flex jc-between ai-center mb-30 fs-36">
+        <view class="device-info-row bg-white p-40 r-50 flex jc-between ai-center mb-30 fs-36">
           <view>MAC地址</view>
           <view class="flex ai-center">
             <view>{{ macText }}</view>
@@ -1051,6 +1074,7 @@ onUnload(() => {
         <view class="device-action">
           <uv-button
             :text="isBusy ? '读取中' : '刷新设备信息'"
+            @click="refreshDeviceInfo"
             :loading="isBusy"
             :disabled="isBusy"
             shape="circle"
@@ -1058,10 +1082,31 @@ onUnload(() => {
             :customTextStyle="{ 'font-size': '32rpx' }"
             :customStyle="{ padding: '40rpx 0' }"
           ></uv-button>
-          <!-- TODO: 后续恢复设备读取时，再接回 refreshDeviceReadings。 -->
           <view v-if="readStatusText" class="device-status mt-20 fs-28 t-979797">{{ readStatusText }}</view>
         </view>
       </view>
+    </view>
+    <view class="mb-50">
+      <view class="mb-50 fs-36 pl-40 pr-40 device-section-heading">设置设备</view>
+      <view>
+        <view class="device-info-row bg-white p-40 r-50 flex jc-between ai-center mb-30" :class="{ 'find-ring-active': isFindingRing }" @tap="jumpSearch">
+          <view class="fs-36">戒指查找</view>
+          <view class="flex ai-center">
+            <view v-if="findRingStatusText" class="find-ring-status mr-20">{{ findRingStatusText }}</view>
+            <uv-icon name="arrow-right" color="#010101" size="14"></uv-icon>
+          </view>
+        </view>
+        <view class="device-info-row bg-white p-40 r-50 flex jc-between ai-center" @click="openConfirmBind">
+          <view class="fs-36">解除绑定</view>
+          <uv-icon name="arrow-right" color="#010101" size="14"></uv-icon>
+        </view>
+      </view>
+    </view>
+
+    <uv-modal ref="modalPopup" :showCancelButton="true" align="center" :content="content" @confirm.stop="confirmBind"></uv-modal>
+
+    <view v-if="isV13" class="v2-device-operations"><button @tap="openSyncOverview">历史同步记录与状态 ›</button><button class="operations-link" :disabled="isBusy" @tap="openFirmware">查看固件与更新状态 ›</button><text>解除绑定须再次确认，不删除账号已有记录。</text></view>
+
     </view>
   </view>
 </template>
@@ -1094,4 +1139,22 @@ onUnload(() => {
   font-size: 24rpx;
   line-height: 36rpx;
 }
+</style>
+
+<style scoped>.v2-device-operations{padding:24rpx 20rpx;color:#163348}.v2-device-operations text{display:block;font-size:var(--v2-caption-size,27rpx);line-height:1.85;margin:24rpx 0}.v2-device-operations .operations-title{font-size:var(--v2-heading-size,40rpx)}.v2-device-operations button{background:#d5e7f3;color:#225b83;font-size:var(--v2-body-size,30rpx);padding:24rpx;border-radius:24rpx;line-height:1.7;min-height:44px}.v2-device-operations button::after{border:0}</style>
+
+<style scoped>.v2-device-operations .operations-title{font-weight:400;line-height:1.6}.v2-device-operations .operations-state{padding:8rpx 26rpx;background:rgba(255,255,255,.75);border-radius:24rpx;overflow-wrap:anywhere}.v2-device-operations button{height:auto;white-space:normal;width:100%}.v2-device-operations .operations-link{background:transparent;text-align:left;padding:16rpx 0}.v2-device-operations .operations-link[disabled]{opacity:.5}</style>
+
+<style scoped>.device-details-toggle{background:transparent;color:#225b83;font-size:var(--v2-body-size,30rpx);min-height:44px;height:auto;line-height:1.7;text-align:left;padding:24rpx 20rpx;white-space:normal}.device-details-toggle::after{border:0}</style>
+
+<style scoped>
+.v13-mine-detail{padding:24rpx 32rpx!important}
+.v13-mine-detail .v2-device-operations{padding:8rpx 8rpx}
+.v13-mine-detail .v2-device-operations .operations-title{font-size:calc(32rpx * var(--v2-text-scale,1));margin:12rpx 0 20rpx;line-height:1.5}
+.v13-mine-detail .device-section-heading{font-size:calc(28rpx * var(--v2-text-scale,1));padding:0 8rpx!important;margin:18rpx 0!important;line-height:1.5;color:#526b7c}
+.v13-mine-detail .device-info-row{padding:20rpx 24rpx!important;margin-bottom:12rpx!important;border-radius:18rpx!important;min-height:88rpx;box-sizing:border-box;gap:20rpx;font-size:calc(28rpx * var(--v2-text-scale,1))!important;line-height:1.5}
+.v13-mine-detail .device-info-row>.fs-36{font-size:inherit!important}
+.v13-mine-detail .device-info-row>view:last-child{min-width:0;overflow-wrap:anywhere;text-align:right}
+.v13-mine-detail .device-action{padding:8rpx 0 24rpx}
+.v13-mine-detail .mb-50{margin-bottom:24rpx!important}
 </style>

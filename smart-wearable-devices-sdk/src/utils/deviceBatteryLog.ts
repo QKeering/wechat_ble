@@ -248,7 +248,8 @@ export const reportRealBatteryLog = async (options: ReportRealBatteryLogOptions)
   const now = Date.now();
   pruneBatteryLogReportCache(now);
   const realBattery = Math.round(rawBattery);
-  const mappedDisplayBattery = mapBatteryPercentForDisplay(options.displayBattery ?? rawBattery);
+  const mappedDisplayBattery = options.displayBattery == null
+    ? mapBatteryPercentForDisplay(rawBattery) : getRawBatteryPercent(options.displayBattery);
   const displayBattery = mappedDisplayBattery == null ? realBattery : Math.round(mappedDisplayBattery);
   const recordTime = normalizeBatteryRecordTime(options.recordTime);
   // Only queue entries with an explicit owner. The API obtains ownership from

@@ -1,0 +1,56 @@
+{
+  "complete": false,
+  "scope": "Local Mini Program plan regression only; native and live account not verified",
+  "results": [
+    {
+      "script": "verify-plan-body-return.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Mini full body record entry: stacked dated navigation, pending/read guards, failed navigation/back preserves feedback, valid page registration\nPASS no-origin body page return: explicit root-stack recovery choice, no silent back and no automatic feedback write/navigation"
+    },
+    {
+      "script": "verify-plan-cancel.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Mini cancellation: saved snapshot, mismatched/offline frozen retry, unconfirmed edits preserved, modal dismissal/account/version changes cause no write"
+    },
+    {
+      "script": "verify-plan-conflict.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Mini plan reload: no implicit select/overwrite; changed/missing version held, frozen retry retained, explicit discard required and blocked for pending request\nPASS actual save acknowledgement: newer/missing/read-failed refresh cannot silently replace base or erase conflict; confirmed write retained separately from refresh state"
+    },
+    {
+      "script": "verify-plan-draft-entry.mjs",
+      "exitCode": 0,
+      "output": "PASS actual plan retained-draft restore: pre-read copy/pending visible, incomplete read cannot clear draft or enable writes, unverified preview/new-plan blocked\nPASS actual plan account-entry watcher restores retained draft before starting account read\nPASS actual P004 summary template: draft arrangement first, explicit edit CTA, no premature editor or write"
+    },
+    {
+      "script": "verify-plan-feedback-receipt.mjs",
+      "exitCode": 0,
+      "output": "PASS actual feedback save: matching plan/version/execution/note/time receipt only; mismatch retains frozen request and selected plan, unknown history not inferred as skip\nPASS explicit skipped vs no-feedback choice: matching receipts and distinct user labels"
+    },
+    {
+      "script": "verify-plan-history-entry.mjs",
+      "exitCode": 0,
+      "output": "PASS actual P043 history-first template: empty/existing lists precede explicit new draft; no render-time writes, selected plan enters editor and back restores list/filter context\nPASS actual parent hardware/header back delegates plan detail to existing history view before leaving page"
+    },
+    {
+      "script": "verify-plan-history.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Mini plan filters and draft load: local day/history/stopped states, stored filter restored with input, unknown filter resets safely\nPASS Mini execution history filters distinguish done/skipped from no-feedback/null/missing"
+    },
+    {
+      "script": "verify-plan-record-date.mjs",
+      "exitCode": 0,
+      "output": "PASS plan next-day record date: local calendar, UTC offset, month/year/leap transitions and future/unconfirmed date blocking"
+    },
+    {
+      "script": "verify-plan-review-edit.mjs",
+      "exitCode": 0,
+      "output": "PASS P005 edit-original flow: account-scoped separate drafts, exact fresh target or explicit missing state, pending/read guards, hardware return to feedback"
+    },
+    {
+      "script": "verify-small-plan-flow.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Mini plan: preview validation, stop excludes edits, draft review separation and switched-session isolation\nPASS final plan save rechecks expired/invalid new schedule, retains draft and edit state; uncertain original request remains reconcilable\nPASS actual plan save receipt: exact identity/next version/title/state/time/duration/update required; mismatches retain original operation and never show saved receipt\nPASS confirmed create and stop receipts accepted without conflating preserved draft with submitted content"
+    }
+  ]
+}

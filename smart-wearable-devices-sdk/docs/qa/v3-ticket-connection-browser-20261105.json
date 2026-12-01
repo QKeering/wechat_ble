@@ -1,0 +1,25 @@
+{
+  "complete": false,
+  "date": "2026-11-05",
+  "product": "XiaoQing V3",
+  "directory": "E:/qkeer/code/xiaoqing3",
+  "issue": "Concurrent exchange of the same single-use ticket could clear the newly established session.",
+  "change": "Same-ticket exchange shares one pending operation; revisions prevent older completion or failure from overwriting/clearing the newer identity. Validate session response before saving.",
+  "verification": [
+    "Production API concurrency tests: one fetch for simultaneous same ticket, single identity invalidation, ticket URL cleanup, newer session survives older success/failure.",
+    "37 verify scripts passed.",
+    "Production build passed; 28 protected runtime hashes intact."
+  ],
+  "browser": [
+    "Local synthetic ticket reproduced account-session-changed and then login-required before fix.",
+    "After fix, same synthetic ticket enters approved state.",
+    "Connection page reports not configured; refresh returns same known state.",
+    "Association page reports not verified; select-scope opens topic list with synthetic topic."
+  ],
+  "limits": [
+    "No native WeChat customer-service opening or real account association tested.",
+    "No source-state pixel-match or 352-state full acceptance claim.",
+    "Screenshots inspected inline only, no durable image path."
+  ],
+  "deployment": false
+}

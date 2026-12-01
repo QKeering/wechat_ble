@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useAppearancePage } from '@/appearance/useAppearance';
 const { isV13 } = useAppearancePage();
+import {useDisplayPreferences} from '@/appearance/displayPreferences';
+const {displayStyle,motionClass}=useDisplayPreferences();
 import { ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { getfqaGuidDetail } from '@/common/api/userGuide';
@@ -180,7 +182,7 @@ onLoad(async (e) => {
 </script>
 
 <template>
-  <view class="mine-detail-page p-30" :class="{ 'v13-page v13-subpage v13-mine-detail': isV13 }">
+  <view class="mine-detail-page p-30" :class="[{ 'v13-page v13-subpage v13-mine-detail': isV13 },isV13?motionClass:'']" :style="isV13?displayStyle:undefined">
     <view v-if="localFaq === LOCAL_RING_CONNECT_FAILED_FAQ" class="faq-card">
       <view class="faq-title">连接不上戒指</view>
       <view class="faq-desc">

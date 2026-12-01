@@ -552,8 +552,16 @@ export const autoReconnectLegacyRing = async (
   return false;
 };
 
-export const disconnectLegacyRing = async (adapter: LegacyRingAdapter, runtime?: RingBleRuntime, deviceId?: string) => {
+export const disconnectLegacyRing = async (adapter: LegacyRingAdapter, runtime?: RingBleRuntime, deviceId?: string, isCurrent?:()=>boolean) => {
   const result = await adapter.disconnect(deviceId);
+  if (isCurrent && !isCurrent()) return result;
+  const outcome = result as { deferred?: boolean; errCode?: number; errMsg?: string } | undefined;
+  if (outcome?.deferred) {
+    throw new Error('戒指正在同步数据，请等待同步结束后再解绑');
+  }
+  if (outcome?.errCode && outcome.errCode !== 10006) {
+    throw Object.assign(new Error('蓝牙断开未完成，请重试'), outcome);
+  }
   runtime?.onUploadingStatusChange?.('idle');
   runtime?.onReconnectStatusChange?.('idle');
   runtime?.onDeviceReady?.({} as RingDeviceInfo);

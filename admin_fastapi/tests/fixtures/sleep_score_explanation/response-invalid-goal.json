@@ -1,0 +1,48 @@
+{
+  "error": "sleep_request_invalid",
+  "requestId": "req_example_invalid_goal",
+  "algorithmVersion": "sleep-v4-duration-goal-20261117",
+  "score": null,
+  "level": "数据不足",
+  "diagnostics": {
+    "version": "app-diagnostics-1.0",
+    "outcome": "error",
+    "summary": "输入数据不能用于本次睡眠评分，请按 issues 修正。",
+    "issues": [
+      {
+        "code": "sleep_request_invalid",
+        "category": "input",
+        "field": "targetSleepMinutes",
+        "actual": null,
+        "expected": "greater_than_equal",
+        "message": "Input should be greater than or equal to 1",
+        "suggestion": "按 OpenAPI 核对字段、类型、时间单位和允许范围。",
+        "retryable": false,
+        "severity": "error"
+      }
+    ]
+  },
+  "detail": [
+    {
+      "loc": "targetSleepMinutes",
+      "msg": "Input should be greater than or equal to 1",
+      "type": "sleep_request_invalid"
+    }
+  ],
+  "scoreExplanation": {
+    "version": "sleep-explanation-v1-20261122",
+    "algorithmVersion": "sleep-v4-duration-goal-20261117",
+    "requestId": "req_example_invalid_goal",
+    "calculatedAt": "2026-11-22T08:42:16+00:00",
+    "outcome": "unavailable",
+    "score": null,
+    "maxScore": 100,
+    "level": "数据不足",
+    "summary": "输入数据不能用于本次睡眠评分，请按 issues 修正。",
+    "topFactors": [],
+    "items": [],
+    "dataNotes": [
+      "Input should be greater than or equal to 1"
+    ]
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "date": "2026-11-06",
+  "page": "P067",
+  "method": "CUA actual local H5 + actual function tests + compiled MP artifact inspection",
+  "observed": {
+    "collapsedNoUnrelatedError": true,
+    "expandedExplicitEnvironmentMessage": true,
+    "permissionsRemainUnread": true,
+    "managePermissionButtonDisabled": true,
+    "collapseClearsMessage": true,
+    "systemPermissionsChanged": false
+  },
+  "tests": {
+    "collapsedPermissionReads": 0,
+    "unsupportedEnvironmentPermissionReads": 0,
+    "supportedExpandedPermissionReads": 1,
+    "oldReadCannotOverwriteOpenSettingReceipt": true,
+    "mpArtifactRetainsGetAndOpenSetting": true,
+    "mpArtifactRemovesUnsupportedBranch": true
+  },
+  "notVerified": [
+    "微信真机权限弹窗",
+    "真实授权变化后的返回",
+    "完整三字号与安全区"
+  ],
+  "pageAccepted": false
+}

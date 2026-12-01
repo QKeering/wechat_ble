@@ -44,3 +44,8 @@ resolve({ sleepDuration: 400 }); await pending;
 assert.deepEqual(records.sleep.value, {}, 'A response from a previous account must be discarded');
 assert.equal(records.loading.value, false);
 console.log('Body record date, missing data, configured goal, partial failure and account-switch checks passed.');
+
+api.getVitalSign=async()=>({heartRateAvg:65});
+for(const invalid of [null,[],false,'bad',{code:500,data:{}},{code:200,data:null},{data:[]}]){api.getSleepOverview=async()=>invalid;await records.load();assert.equal(records.failed.value.sleep,true);assert.match(records.error.value,/重试/);assert.equal(records.vital.value.heartRateAvg,65);}
+for(const valid of [{},{code:200,data:{}},{result:{sleepDuration:0}}]){api.getSleepOverview=async()=>valid;await records.load();assert.equal(records.failed.value.sleep,false);}
+console.log('PASS body responses: malformed success is failed read, explicit empty/zero remains valid; independent sections retained');

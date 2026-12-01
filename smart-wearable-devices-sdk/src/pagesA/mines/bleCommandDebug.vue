@@ -1198,7 +1198,8 @@ const runCommand = async (config: CommandConfig) => {
     ...currentDevice.value,
     advertis: currentDevice.value.advertis ? { ...currentDevice.value.advertis } : undefined
   };
-  const releaseCommandSession = tryClaimLegacyBleCommandSession(config.timeoutMs, {
+  // readLocalData owns its history lease; pre-claiming here makes runWithReady wait on itself.
+  const releaseCommandSession = config.key === 'historyAll' ? () => undefined : tryClaimLegacyBleCommandSession(config.timeoutMs, {
     reason: `ble-command-debug:${config.key}`,
     caller: 'bleCommandDebug.runCommand',
     deviceId: commandTarget.deviceId || commandTarget.mac || commandTarget.uniMacId || ''
@@ -1245,7 +1246,7 @@ const runCommand = async (config: CommandConfig) => {
         mac: commandTarget.mac || commandTarget.uniMacId || '-'
       });
       if (ready) {
-        const releaseRetrySession = tryClaimLegacyBleCommandSession(config.timeoutMs, {
+        const releaseRetrySession = config.key === 'historyAll' ? () => undefined : tryClaimLegacyBleCommandSession(config.timeoutMs, {
           reason: `ble-command-debug:${config.key}:disconnect-retry`,
           caller: 'bleCommandDebug.runCommand.retry',
           deviceId: commandTarget.deviceId || commandTarget.mac || commandTarget.uniMacId || ''

@@ -1,21 +1,21 @@
 <script setup lang="ts">
+defineProps<{classic?:boolean}>();
 import { onMounted } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { useMetabolicObservation } from '@/composables/useMetabolicObservation';
-import { METABOLIC_TARGETS } from '@/utils/metabolicDisplay';
 const { accessible, load } = useMetabolicObservation(false);
 onMounted(load);
 onShow(load);
 const open = () => uni.navigateTo({ url: '/pagesA/healths/metabolic/index' });
 </script>
 <template>
-  <view v-if="accessible" class="metabolic-entry" role="button" @tap="open">
-    <view class="metabolic-entry__heading"><text>代谢观察</text><text>查看 ›</text></view>
-    <text class="metabolic-entry__copy">实测记录与模型状态，分别查看</text>
-    <view class="metabolic-entry__items"><text v-for="item in METABOLIC_TARGETS" :key="item.key">{{ item.label }}</text></view>
-    <text class="metabolic-entry__note">独立观察记录，不属于戒指即时测量</text>
+  <view v-if="accessible" class="metabolic-entry" :class="{classic}" role="button" @tap="open">
+    <view class="entry-line"><text class="entry-title">代谢观察</text><uv-icon name="arrow-right" color="#586A7D" size="16" /></view>
+    <text class="entry-copy">血脂、血糖、尿酸与血压参考</text>
+    <text class="entry-note">5项独立查看 · 含PPG血管年龄</text>
   </view>
 </template>
 <style scoped>
-.metabolic-entry{margin:28rpx 0;padding:32rpx;background:#fff;border:1rpx solid #dce5ee;border-radius:28rpx;color:#102640}.metabolic-entry__heading{display:flex;justify-content:space-between;font-size:32rpx;font-weight:600}.metabolic-entry__heading text:last-child{font-size:25rpx;color:#2459b8}.metabolic-entry__copy,.metabolic-entry__note{display:block;margin-top:16rpx;font-size:24rpx;color:#586a7d;line-height:1.6}.metabolic-entry__items{display:flex;flex-wrap:wrap;gap:14rpx;margin-top:24rpx}.metabolic-entry__items text{padding:12rpx 18rpx;border-radius:14rpx;background:#edf3fa;font-size:24rpx}.metabolic-entry__note{font-size:22rpx}
+.metabolic-entry{margin:0;padding:32rpx 0;border-bottom:1rpx solid #dfe5e9;color:#102640}.entry-line{display:flex;align-items:center;justify-content:space-between;min-height:44px}.entry-title{font-size:30rpx;font-weight:500}.entry-copy,.entry-note{display:block;font-size:25rpx;line-height:1.7;color:#586a7d}.entry-note{font-size:23rpx;margin-top:8rpx}
+.classic{background:#fff;border:0;border-radius:50rpx;margin-top:30rpx;padding:30rpx 40rpx}.classic .entry-title{font-size:36rpx;font-weight:400}
 </style>

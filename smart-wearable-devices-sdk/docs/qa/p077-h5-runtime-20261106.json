@@ -1,0 +1,52 @@
+{
+  "date": "2026-11-06",
+  "page": "P077",
+  "product": "WeChat Mini Program local H5",
+  "directory": "E:/qkeer/code/wechat_ble/smart-wearable-devices-sdk",
+  "reference": "页面图/P077.png",
+  "method": "CUA actual page controls; no preference saving, storage mutation or state injection",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "states": [
+    {
+      "scale": 1,
+      "headingPx": 22.88,
+      "horizontalOverflow": false,
+      "minButtonHeight": 44
+    },
+    {
+      "scale": 1.25,
+      "headingPx": 28.6,
+      "horizontalOverflow": false,
+      "minButtonHeight": 44
+    },
+    {
+      "scale": 1.5,
+      "headingPx": 34.32,
+      "horizontalOverflow": false,
+      "minButtonHeight": 44
+    }
+  ],
+  "reducedMotionPreview": {
+    "toggleUpdatedText": true,
+    "previewClassPresent": true,
+    "actualAnimatedContentNotTested": true
+  },
+  "return": {
+    "footerReachedAppearance": true,
+    "reentryReturnedTo100AndDefaultMotion": true,
+    "headerReturnedToExistingAppearance": true,
+    "templateRemainedClassic": true
+  },
+  "savedPreferencesChanged": false,
+  "viewportRestored": true,
+  "notVerified": [
+    "微信真机键盘与安全区",
+    "保存成功与失败真实存储环境",
+    "其他页面大字重排",
+    "实际动态内容的减少动态行为"
+  ],
+  "overallAccepted": false
+}

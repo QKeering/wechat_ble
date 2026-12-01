@@ -26,22 +26,19 @@ class MetabolicError(RuntimeError):
 def credentials() -> tuple[str, str, str]:
     # Existing deployments may share the original RingFM service account.
     explicit = (settings.metabolic_basic_username, settings.metabolic_basic_password, settings.metabolic_user_hash_secret)
-    if any(explicit):
+    if explicit[0] or explicit[1]:
         return explicit  # Never combine half of two different service accounts.
     return (getattr(settings, "bioage_basic_username", ""), getattr(settings, "bioage_basic_password", ""), getattr(settings, "bioage_user_hash_secret", ""))
 
 
 def user_key(user_id: int) -> str:
-    secret = credentials()[2]
-    if not secret or secret == "change-me":
-        raise MetabolicError("代谢用户映射尚未配置", detail="metabolic_not_configured")
-    digest = hmac.new(secret.encode(), f"qkeer-app-user:{int(user_id)}".encode(), hashlib.sha256).hexdigest()
-    return "qk_" + digest[:40]
+    # Formula 2026-10-30 requires the canonical authenticated business ID.
+    return str(int(user_id))
 
 
 def request(path: str, *, method: str = "GET", payload: dict | None = None, pdf: bool = False) -> tuple[bytes, str]:
     username, password, secret = credentials()
-    if not username or not password or not secret or secret == "change-me":
+    if not username or not password:
         raise MetabolicError("代谢服务尚未配置", detail="metabolic_not_configured")
     if not path.startswith("/") or "://" in path:
         raise ValueError("relative metabolic path required")

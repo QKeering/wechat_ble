@@ -1,0 +1,28 @@
+{
+  "complete": false,
+  "date": "2026-11-05",
+  "product": "WeChat Mini Program source H5 supplement",
+  "pages": [
+    "P061",
+    "P067",
+    "P077"
+  ],
+  "browser": [
+    "Before fix: display bottom return from unrelated/direct entry landed on Help, contradicting P077 explicit return to appearance.",
+    "After fix: same actual bottom CTA lands on appearance P061; existing appearance instance preserved by handler when directly preceding.",
+    "Signed-out privacy in H5 reports unsupported permission read as error and expanded Bluetooth/location show not read; no permission granted or denied inferred."
+  ],
+  "pending": [
+    "Privacy message-connection CTA did not visibly navigate; no new console error. This route remains unverified and needs follow-up; no claim of completion."
+  ],
+  "verification": [
+    "verify-display-return.mjs passed existing/unrelated/direct/failed-back branches",
+    "display save and preference checks passed",
+    "type check and Mini build/artifact passed; source main2086441 bytes, headroom10711, actual preview unverified"
+  ],
+  "limits": [
+    "H5 functional evidence only; no native or full-state acceptance.",
+    "No real login, health data, permission setting or service action."
+  ],
+  "deployed": false
+}

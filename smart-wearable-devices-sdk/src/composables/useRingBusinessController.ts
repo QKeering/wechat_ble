@@ -1,3 +1,5 @@
+import { bleConnectionTraceContext } from '@/utils/bleConnectionTrace';
+import { matchesScanIdentityPair } from '@/utils/scanIdentityCompatibility';
 import { computed, getCurrentScope, onScopeDispose, ref, watch } from 'vue';
 import {
   getLegacyBleHistoryExclusiveSnapshot,
@@ -35,6 +37,7 @@ export interface UseRingBusinessControllerOptions extends UseRingBleSdkOptions {
 }
 
 export interface ConnectBusinessRingOptions {
+  allowScanIdentityFallback?: boolean;
   forceProtocol?: RingProtocolKind;
   refreshAfterConnect?: boolean;
   replaceBinding?: boolean;
@@ -970,6 +973,11 @@ const createRingBusinessController = (options: UseRingBusinessControllerOptions 
         () => ({ success: false, timedOut: true })
       );
       if (result.timedOut) {
+        appendRingDiagnosticLog('RW FLOW', 'restore-timeout-before-cancel', {
+          ...bleConnectionTraceContext('business.restore-timeout'), timeoutMs,
+          deviceId: ble.deviceInfo.value.deviceId || boundDevice?.deviceId || '',
+          boundDeviceId: boundDevice?.deviceId, protocol: getCurrentOrBoundProtocol()
+        });
         await ble.cancelPendingConnection();
         lastRefreshResult.value = createRestoreTimeoutResult();
         appendRingDiagnosticLog('RW FLOW', 'restore-timeout', {
@@ -1547,6 +1555,7 @@ const createRingBusinessController = (options: UseRingBusinessControllerOptions 
         deviceName,
         uniMacId: device.mac || device.advertis?.macInfo || device.uniMacId || stableIdentity,
         fromScan: true,
+        allowScanIdentityFallback: connectOptions.allowScanIdentityFallback === true,
         bindAfterConnected: true,
         replaceBinding: connectOptions.replaceBinding === true,
         protocol,
@@ -1567,10 +1576,12 @@ const createRingBusinessController = (options: UseRingBusinessControllerOptions 
     }
 
     if (!isReady.value) {
-      await ble.cancelPendingConnection(platformDeviceId);
       appendRingDiagnosticLog('RW FLOW', 'connect-not-ready', {
-        deviceInfo: ble.deviceInfo.value
+        deviceInfo: { ...ble.deviceInfo.value },
+        communicationFieldsReady: hasBusinessCommunicationFields(ble.deviceInfo.value),
+        cachedReady: isReady.value
       });
+      await ble.cancelPendingConnection(platformDeviceId);
       throw new Error('\u8bbe\u5907\u901a\u4fe1\u672a\u5c31\u7eea\uff0c\u8bf7\u91cd\u65b0\u8fde\u63a5');
     }
 
@@ -2089,6 +2100,10 @@ function isReadyBusinessDeviceMatchedBoundMac(
   if (!expectedMacKey) return true;
 
   const rawScanMacKey = normalizeBusinessFullBleMacKey(getBusinessRawScannedAdvertisedMac(currentDevice));
+  const compatibleScanPair = resolveRingProtocol(currentDevice) === 'legacy' &&
+    normalizeBusinessFullBleMacKey(getExplicitBusinessMac(currentDevice)) === expectedMacKey &&
+    matchesScanIdentityPair(currentDevice.deviceId, expectedMacKey, rawScanMacKey);
+  if (compatibleScanPair) return true;
   if (rawScanMacKey && rawScanMacKey !== expectedMacKey) return false;
 
   const runtimeScanMacKey = normalizeBusinessFullBleMacKey((currentDevice as Record<string, any>).__scanMatchedMac);

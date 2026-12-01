@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onBeforeUnmount } from 'vue';
 import { ref, computed, watch } from 'vue';
 import { onLoad, onPageScroll, onShow, onUnload } from '@dcloudio/uni-app';
 import { baseOption } from '@/homeDetail/vitalSigns/echartOptions';
@@ -203,13 +204,14 @@ const formatTemperatureStat = (value: unknown, fallback = '00') => {
   return `${numeric.toFixed(1)}°C`;
 };
 // 开始测量
+const reopenActiveMeasurement = () => {
+  if (isVitalMeasurementLocked.value && vitalMeasurementLockKind.value === 'temperature') { popup.value?.open?.(); }
+};
+uni.$on('qkeer:reopen-vital-measurement', reopenActiveMeasurement);
+onBeforeUnmount(() => uni.$off('qkeer:reopen-vital-measurement', reopenActiveMeasurement));
 const handleMeasure = () => {
   if (isVitalMeasurementLocked.value) {
-    if (measureStatus.value === 'measuring' && vitalMeasurementLockKind.value === 'temperature') {
-      popup.value?.open?.();
-    } else {
-      showVitalMeasurementBusy();
-    }
+    uni.$emit('qkeer:reopen-vital-measurement');
     return;
   }
   // 如果勾选了不再提示，直接开始测量

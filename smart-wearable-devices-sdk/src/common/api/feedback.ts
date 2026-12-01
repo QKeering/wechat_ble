@@ -13,6 +13,7 @@ export type FeedbackCategory =
   | 'other';
 
 export type FeedbackPayload = {
+  operationKey?: string;
   category: FeedbackCategory;
   categoryLabel: string;
   description: string;
@@ -55,6 +56,20 @@ export const submitFeedback = async (data: FeedbackPayload): Promise<FeedbackSub
   return normalizeFeedbackResult(await (uni as any).$uv.http.post('/app/feedback/submit', data));
 };
 
+export const submitFeedbackSnapshot = (data: FeedbackPayload, token: string): Promise<FeedbackSubmitResult> =>
+  new Promise((resolve,reject)=>uni.request({url:`${API_BASE}/app/feedback/submit`,method:'POST',data,timeout:30000,header:{Authorization:token,token},success:r=>{
+    const body=r.data as any;
+    if(r.statusCode===200&&body?.code===200)resolve(normalizeFeedbackResult(body));
+    else reject(Object.assign(new Error(typeof body?.detail==='string'?body.detail:body?.msg||'反馈暂未提交'),{status:r.statusCode}));
+  },fail:()=>reject(new Error('提交结果未确认，请重试本次反馈'))}));
+
+export const getFeedbackSubmissionCapability = (token: string): Promise<void> =>
+  new Promise((resolve,reject)=>uni.request({url:`${API_BASE}/app/feedback/capabilities`,method:'GET',timeout:15000,header:{Authorization:token,token},success:r=>{
+    const body=r.data as any;
+    if(r.statusCode===200&&body?.code===200&&body?.data?.idempotentRequest===true&&body?.data?.protocol==='feedback-preview-v1')resolve();
+    else reject(new Error('反馈提交服务暂不可用，内容已保留，请稍后重试'));
+  },fail:()=>reject(new Error('提交服务尚未确认，内容已保留，请重试'))}));
+
 export const getCustomerServiceConfig = async (): Promise<FeedbackSubmitResult> => {
   return normalizeFeedbackResult(await (uni as any).$uv.http.get('/app/config/customerService'));
 };
@@ -65,7 +80,7 @@ const normalizeUploadUrl = (url: string) => {
   return `${API_BASE}${url.startsWith('/') ? url : `/${url}`}`;
 };
 
-export const uploadFeedbackImage = (filePath: string): Promise<string> => {
+export const uploadFeedbackImage = (filePath: string, snapshotToken?: string): Promise<string> => {
   const userStore = useUserStore();
   return new Promise((resolve, reject) => {
     uni.uploadFile({
@@ -73,8 +88,8 @@ export const uploadFeedbackImage = (filePath: string): Promise<string> => {
       filePath,
       name: 'file',
       header: {
-        Authorization: userStore.token || '',
-        token: userStore.token || ''
+        Authorization: snapshotToken ?? userStore.token ?? '',
+        token: snapshotToken ?? userStore.token ?? ''
       },
       success: (res) => {
         try {

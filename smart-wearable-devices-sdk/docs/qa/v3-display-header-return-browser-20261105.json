@@ -1,0 +1,23 @@
+{
+  "complete": false,
+  "date": "2026-11-05",
+  "product": "XiaoQing V3",
+  "reference": "P061.png",
+  "sourceCheck": "Full character contact sheet is part of reference; retained rather than cropped.",
+  "issue": "Header return did not retain latest avatar/motion edits, unlike explicit bottom navigation.",
+  "fix": "Selection changes synchronously update session draft; persistence/application still requires explicit save.",
+  "browser": [
+    "Before: elf draft survived readability return; selecting classic then header back and reopening incorrectly restored older elf draft.",
+    "After: selecting classic then header back and reopening retains classic. Home continued to show saved modern avatar, confirming preview not applied."
+  ],
+  "verification": [
+    "verify-display-draft.mjs passed, covering selection handlers, no implicit persistence and save failures.",
+    "Production build passed; 28 protected runtime files unchanged."
+  ],
+  "limits": [
+    "No saved preference changed during browser check.",
+    "150% scale was existing QA preference; no full 100% source or native pixel acceptance.",
+    "Screenshots inspected inline only."
+  ],
+  "deployed": false
+}

@@ -1,0 +1,30 @@
+{
+  "product": "XiaoQing V3",
+  "directory": "E:/qkeer/code/xiaoqing3",
+  "page": "P090",
+  "environment": "localhost 5193 frontend and local synthetic QA backend; no real user data",
+  "observed": [
+    "existing QA topic review loaded saved version 1",
+    "entered clearly synthetic unsaved draft",
+    "left via main return and reentered through chat tools",
+    "same unsaved text restored with unsaved-draft notice",
+    "reload displayed explicit replacement confirmation",
+    "selected keep-current; text unchanged",
+    "saved version remained 1; save button never clicked"
+  ],
+  "layout": {
+    "devicePreview": "iPhone",
+    "scale": 1.5,
+    "rootClientWidth": 393,
+    "rootScrollWidth": 393,
+    "inlineScreenshotInspected": true
+  },
+  "notVerified": [
+    "production provider or real account",
+    "all P090 source states",
+    "full matched-scale visual acceptance",
+    "durable screenshot artifact"
+  ],
+  "screenshotPath": null,
+  "leftState": "P090 with clearly synthetic unsaved draft retained only in page session"
+}

@@ -1,0 +1,14 @@
+{
+  "environment": "Local XiaoQing V3 at 127.0.0.1:5193; synthetic QA backend, no real health/user data",
+  "scope": "P013 date handoff, P031 scope disclosure hierarchy, P034 return origin",
+  "observations": [
+    "Opened scope entry with selected date 2026-10-22; chose existing synthetic topic. Date field retained 2026-10-22; sleep and feeling unchecked.",
+    "After source change, header is ordinary scope confirmation and report block is collapsed with zero selected, despite available synthetic report.",
+    "Opened memory from scope, memory permission remained unchecked; header return restored scope with same date and unchecked fields."
+  ],
+  "limitations": [
+    "Only local browser/device-shell runtime checked; native Mini/WebView complete acceptance remains unverified.",
+    "Screenshots inspected inline via CUA, not claimed as saved image artifacts.",
+    "No scope grant, diary/health write, memory change, audio permission or model/chat request performed."
+  ]
+}

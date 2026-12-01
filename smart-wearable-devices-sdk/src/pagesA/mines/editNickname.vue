@@ -1,6 +1,8 @@
 <script setup>
 import { useAppearancePage } from '@/appearance/useAppearance';
 const { isV13 } = useAppearancePage();
+import {useDisplayPreferences} from '@/appearance/displayPreferences';
+const {displayStyle,motionClass}=useDisplayPreferences();
 import { ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { useUserStore } from '@/stores/user';
@@ -53,7 +55,7 @@ onLoad((e) => {
 </script>
 
 <template>
-  <view class="p-30" :class="{ 'v13-page v13-subpage v13-mine-detail': isV13 }">
+  <view class="p-30" :class="[{ 'v13-page v13-subpage v13-mine-detail': isV13 },isV13?motionClass:'']" :style="isV13?displayStyle:undefined">
     <view class="bg-white p-40 r-50">
       <uv-input maxlength="20" border="none" placeholder="请输入内容" v-model="nickName" :customStyle="{ fontSize: '36rpx' }"></uv-input>
     </view>

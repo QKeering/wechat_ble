@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { useAppearancePage } from '@/appearance/useAppearance';
 const { isV13 } = useAppearancePage();
-import { computed, ref } from 'vue';
+import {useDisplayPreferences} from '@/appearance/displayPreferences';
+const {displayStyle,motionClass}=useDisplayPreferences();
+import { computed, getCurrentInstance, ref, watch } from 'vue';
 import { onLoad, onUnload } from '@dcloudio/uni-app';
 import { getBoundRingDevice } from '@/api/ringDevice';
 import {
   getCustomerServiceConfig,
   submitFeedback,
+  submitFeedbackSnapshot,
+  getFeedbackSubmissionCapability,
   uploadFeedbackImage,
+  type FeedbackPayload,
   type FeedbackCategory,
   type FeedbackSubmitResult
 } from '@/common/api/feedback';
@@ -19,6 +24,7 @@ type FeedbackCategoryOption = {
   label: string;
 };
 
+const feedbackInstance=getCurrentInstance()?.proxy as any;
 const MAX_IMAGE_COUNT = 3;
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 const DESCRIPTION_PLACEHOLDER = '请描述出现问题的页面、操作步骤、设备状态或提示内容，至少10个字';
@@ -41,8 +47,17 @@ const keyboardHeight = ref(0);
 const contact = ref('');
 const imagePaths = ref<string[]>([]);
 const sourcePage = ref('');
+const usesPreviewFlow=computed(()=>isV13.value||sourcePage.value==='v2_help');
 const sourceFaqId = ref('');
 const sourceFaqTitle = ref('');
+const previewSubmitReady=ref(false);
+const includeDevice=ref(false),previewing=ref(false),previewError=ref(''),submitUncertain=ref(false);
+type FeedbackPreview={payload:FeedbackPayload;paths:string[];uploaded:string[];owner:string;token:string};
+const feedbackPreview=ref<FeedbackPreview|null>(null);
+const account=useUserStore();
+const feedbackSourceLabel=computed(()=>feedbackPreview.value?.payload.sourcePage==='v2_help'?'帮助与反馈':feedbackPreview.value?.payload.sourcePage==='mine_menu'?'我的 · 在线反馈':'应用内反馈入口');
+watch(()=>JSON.stringify([account.userInfo?.id,account.token]),()=>{feedbackPreview.value=null;submitted.value=false;submitResult.value={};category.value='';devicePreview.value={name:'-',mac:'-',version:'-'};description.value='';contact.value='';imagePaths.value=[];includeDevice.value=false;previewError.value='账号已切换，请重新填写并核对';submitUncertain.value=false;previewSubmitReady.value=false;previewing.value=false;submitting.value=false;},{flush:'sync'});
+const changeIncludeDevice=(e:any)=>{includeDevice.value=e.detail.value===true;};
 const submitting = ref(false);
 const submitted = ref(false);
 const submitResult = ref<FeedbackSubmitResult>({});
@@ -52,7 +67,7 @@ const devicePreview = ref({
   version: '-'
 });
 
-const descriptionLength = computed(() => description.value.trim().length);
+const descriptionLength = computed(() => Array.from(description.value.trim()).length);
 const selectedCategoryLabel = computed(() => categoryOptions.find((item) => item.value === category.value)?.label || '');
 const canAddImage = computed(() => imagePaths.value.length < MAX_IMAGE_COUNT);
 const feedbackPageStyle = computed(() => ({
@@ -93,6 +108,7 @@ const getFirstText = (source: Record<string, any>, keys: string[]) => {
 };
 
 const collectFeedbackContext = async () => {
+  const identity=JSON.stringify([account.userInfo?.id,account.token]);
   const userStore = useUserStore();
   const userInfo = userStore.userInfo || uni.getStorageSync('userInfo') || {};
   const ring = (await getBoundRingDevice()) || {};
@@ -118,6 +134,7 @@ const collectFeedbackContext = async () => {
     sourceFaqId: sourceFaqId.value,
     sourceFaqTitle: sourceFaqTitle.value
   };
+  if(identity!==JSON.stringify([account.userInfo?.id,account.token]))return context;
   devicePreview.value = {
     name: context.deviceName || '-',
     mac: context.deviceMac || '-',
@@ -128,11 +145,13 @@ const collectFeedbackContext = async () => {
 
 const chooseImages = () => {
   if (!canAddImage.value) return;
+  const identity=JSON.stringify([account.userInfo?.id,account.token]);
   uni.chooseImage({
     count: MAX_IMAGE_COUNT - imagePaths.value.length,
     sizeType: ['compressed', 'original'],
     sourceType: ['album', 'camera'],
     success: (res) => {
+      if(identity!==JSON.stringify([account.userInfo?.id,account.token]))return;
       const files = (res.tempFiles || []) as Array<{ path?: string; size?: number }>;
       const validPaths: string[] = [];
       for (const file of files) {
@@ -179,7 +198,38 @@ const uploadImages = async () => {
   return urls;
 };
 
+const prepareFeedbackPreview=async()=>{
+ if(previewing.value||submitting.value||!validateForm())return;
+ if(!account.token||account.userInfo?.id==null){uni.showToast({title:'请先登录后提交反馈',icon:'none'});return;}
+ previewing.value=true;previewSubmitReady.value=false;previewError.value='';
+ const owner=String(account.userInfo.id),token=account.token;
+ try{
+  const context=includeDevice.value?await collectFeedbackContext():null;
+  if(owner!==String(account.userInfo?.id)||token!==account.token)return;
+  const selectedContext=context?{deviceMac:context.deviceMac,deviceName:context.deviceName,deviceModel:context.deviceModel,firmwareVersion:context.firmwareVersion,appVersion:context.appVersion,platform:context.platform,systemInfo:Object.fromEntries(['brand','model','system','platform','version','SDKVersion'].filter(k=>context.systemInfo[k]!=null).map(k=>[k,context.systemInfo[k]]))}:{};
+  feedbackPreview.value={owner,token,paths:[...imagePaths.value],uploaded:[],payload:{category:category.value as FeedbackCategory,categoryLabel:selectedCategoryLabel.value,description:description.value.trim(),contact:contact.value.trim(),sourcePage:sourcePage.value,sourceFaqId:sourceFaqId.value,sourceFaqTitle:sourceFaqTitle.value,operationKey:`fb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,...selectedContext}};
+  uni.hideKeyboard();uni.pageScrollTo({scrollTop:0,duration:0});
+  await getFeedbackSubmissionCapability(token);
+  if(owner===String(account.userInfo?.id)&&token===account.token)previewSubmitReady.value=true;
+ }catch(e){if(owner===String(account.userInfo?.id)&&token===account.token)previewError.value=formatBleErrorMessage(e,'预览准备失败，请重试');}finally{if(owner===String(account.userInfo?.id)&&token===account.token)previewing.value=false;}
+};
+const retryFeedbackCapability=async()=>{const snapshot=feedbackPreview.value;if(!snapshot||previewing.value)return;previewing.value=true;previewError.value='';try{await getFeedbackSubmissionCapability(snapshot.token);if(snapshot.owner===String(account.userInfo?.id)&&snapshot.token===account.token)previewSubmitReady.value=true;}catch(e){if(snapshot.owner===String(account.userInfo?.id)&&snapshot.token===account.token)previewError.value=formatBleErrorMessage(e,'提交服务暂未确认');}finally{if(snapshot.owner===String(account.userInfo?.id)&&snapshot.token===account.token)previewing.value=false;}};
+const confirmPreview=async()=>{
+ const snapshot=feedbackPreview.value;if(!snapshot||submitting.value||!previewSubmitReady.value)return;
+ const sameAccount=()=>snapshot.owner===String(account.userInfo?.id)&&snapshot.token===account.token;
+ if(!sameAccount()){feedbackPreview.value=null;previewError.value='账号已切换，请重新核对';return;}
+ submitting.value=true;previewError.value='';
+ try{
+  for(let i=snapshot.uploaded.length;i<snapshot.paths.length;i++){if(!sameAccount())throw Error('账号已切换');snapshot.uploaded.push(await uploadFeedbackImage(snapshot.paths[i],snapshot.token));}
+  if(!sameAccount())throw Error('账号已切换');
+  const result=await submitFeedbackSnapshot({...snapshot.payload,images:[...snapshot.uploaded]},snapshot.token);
+  if(!sameAccount())return;
+  if(typeof result?.feedbackId!=='string'||!result.feedbackId.trim()||result.feedbackId.length>128)throw Error('未取得反馈编号，请重试本次请求核对结果');
+  submitResult.value=result;submitted.value=true;submitUncertain.value=false;
+ }catch(e:any){if(sameAccount()){submitUncertain.value=![400,401,403,404,409,422].includes(Number(e?.status||e?.statusCode||e?.code));previewError.value=formatBleErrorMessage(e,'提交结果未确认，请重试本次反馈');}}finally{if(sameAccount())submitting.value=false;}
+};
 const handleSubmit = async () => {
+  if(usesPreviewFlow.value){await prepareFeedbackPreview();return;}
   if (submitting.value || !validateForm()) return;
   submitting.value = true;
   try {
@@ -236,39 +286,49 @@ const saveCustomerServiceQr = () => {
   });
 };
 
-const backToPrevious = () => {
-  uni.navigateBack({
-    fail: () => {
-      uni.switchTab({ url: '/pages/mine/mine' });
-    }
-  });
-};
+function backToPrevious(){const fallback=()=>uni.switchTab({url:'/pages/mine/mine'});try{if(getCurrentPages().length<=1){fallback();return;}uni.navigateBack({fail:fallback});}catch{fallback();}}
 
 const goHome = () => {
   uni.switchTab({ url: '/pages/awareness/awareness' });
 };
 
+const feedbackQueryText=(value:unknown,limit:number,decode=false)=>{
+  if(typeof value!=='string')return '';
+  let text=value;
+  if(decode){try{text=decodeURIComponent(text);}catch{/* Already-decoded percent text remains readable. */}}
+  return Array.from(text).slice(0,limit).join('');
+};
+let feedbackPageActive=true;
+
 onLoad(async (query = {}) => {
   (uni as any).onKeyboardHeightChange?.(handleKeyboardHeightChange);
-  sourcePage.value = String((query as any).source || '');
-  sourceFaqId.value = String((query as any).faqId || '');
-  sourceFaqTitle.value = decodeURIComponent(String((query as any).faqTitle || ''));
+  sourcePage.value = feedbackQueryText((query as any).source,64);
+  sourceFaqId.value = feedbackQueryText((query as any).faqId,64);
+  sourceFaqTitle.value = feedbackQueryText((query as any).faqTitle,160,true);
+  feedbackInstance?.getOpenerEventChannel?.().on('prefillFeedback',(draft:any)=>{
+    if(!feedbackPageActive||typeof draft?.description!=='string'||!usesPreviewFlow.value)return;
+    description.value=draft.description.slice(0,500);category.value='other';
+    void prepareFeedbackPreview();
+  });
+  const configIdentity=JSON.stringify([account.userInfo?.id,account.token]);
   try {
     const config = await getCustomerServiceConfig();
+    if(!feedbackPageActive||configIdentity!==JSON.stringify([account.userInfo?.id,account.token]))return;
     submitResult.value = { ...submitResult.value, ...(config || {}) };
   } catch {
     // 客服配置获取失败不影响用户提交反馈。
   }
-  await collectFeedbackContext();
+  if(feedbackPageActive)await collectFeedbackContext();
 });
 
 onUnload(() => {
+  feedbackPageActive=false;
   (uni as any).offKeyboardHeightChange?.(handleKeyboardHeightChange);
 });
 </script>
 
 <template>
-  <view class="feedback-page" :style="feedbackPageStyle" :class="{ 'v13-page v13-subpage v13-mine-detail': isV13 }">
+  <view class="feedback-page" :style="[feedbackPageStyle,usesPreviewFlow?displayStyle:undefined]" :class="[{ 'v13-page v13-subpage v13-mine-detail': usesPreviewFlow },usesPreviewFlow?motionClass:'']">
     <view v-if="submitted" class="success-card">
       <view class="success-icon">✓</view>
       <view class="success-title">反馈已提交</view>
@@ -293,6 +353,11 @@ onUnload(() => {
       <button class="secondary-button" @tap="goHome">返回首页</button>
     </view>
 
+    <view v-else-if="usesPreviewFlow&&feedbackPreview" class="feedback-preview">
+      <view class="section-card"><view class="section-title">先核对，再发送。</view><text class="preview-copy">以下仅为本次反馈，不自动附带健康记录或开启AI使用。</text><view class="preview-row"><text>问题类型</text><text>{{feedbackPreview.payload.categoryLabel}}</text></view><text class="preview-copy">{{feedbackPreview.payload.description}}</text><view class="preview-row"><text>联系方式</text><text>{{feedbackPreview.payload.contact||'未填写'}}</text></view><view class="preview-row"><text>账号关联</text><text>当前登录账号</text></view><view class="preview-row"><text>来源页面</text><text>{{feedbackSourceLabel}}</text></view><text v-if="feedbackPreview.payload.sourceFaqTitle" class="preview-copy">问题来源：{{feedbackPreview.payload.sourceFaqTitle}}</text><view class="image-list"><image v-for="path in feedbackPreview.paths" :key="path" :src="path" mode="aspectFit" class="preview-image"/></view><text v-if="!feedbackPreview.paths.length" class="preview-copy">未附图片</text></view>
+      <view class="section-card"><view class="section-title">本次附带资料</view><template v-if="feedbackPreview.payload.deviceMac||feedbackPreview.payload.systemInfo"><text class="preview-copy">设备：{{feedbackPreview.payload.deviceName||'未提供'}} · {{feedbackPreview.payload.deviceModel||'未提供'}}</text><text class="preview-copy">MAC：{{feedbackPreview.payload.deviceMac||'未提供'}}</text><text class="preview-copy">固件：{{feedbackPreview.payload.firmwareVersion||'未提供'}}</text><text class="preview-copy">系统：{{feedbackPreview.payload.systemInfo?.brand}} {{feedbackPreview.payload.systemInfo?.model}} {{feedbackPreview.payload.systemInfo?.system}}</text><text class="preview-copy">微信：{{feedbackPreview.payload.systemInfo?.version||'未提供'}} · SDK {{feedbackPreview.payload.systemInfo?.SDKVersion||'未提供'}}</text></template><text v-else class="preview-copy">未附带设备或系统信息</text></view>
+      <text v-if="previewError" class="preview-copy" role="status">{{previewError}}</text><button class="submit-button" :loading="submitting" :disabled="submitting||!previewSubmitReady" @tap="confirmPreview">{{submitting?'正在提交…':submitUncertain?'重试本次反馈':'确认发送这份反馈'}}</button><button v-if="!previewSubmitReady" class="secondary-button" :disabled="previewing" @tap="retryFeedbackCapability">重新核对提交服务</button><button class="secondary-button" :disabled="submitting||submitUncertain" @tap="feedbackPreview=null">返回修改</button>
+    </view>
     <view v-else>
       <view class="section-card">
         <view class="section-title">问题类型 <text class="required">*</text></view>
@@ -367,12 +432,10 @@ onUnload(() => {
         </view>
       </view>
 
-      <view class="privacy-note">
-        提交后会自动附带账号、设备、系统和来源页面信息，仅用于定位和处理本次问题。
-      </view>
+      <view v-if="usesPreviewFlow" class="privacy-note"><view class="preview-row"><text>附带设备与系统信息（可选）</text><switch :checked="includeDevice" color="#225b83" @change="changeIncludeDevice"/></view><text>当前账号用于关联本次反馈。图片由你选择，不自动附带健康记录。下一步先预览，不会立即上传或发送。</text></view><view v-else class="privacy-note">提交后会自动附带账号、设备、系统和来源页面信息，仅用于定位和处理本次问题。</view><text v-if="usesPreviewFlow&&previewError" class="preview-copy" role="status">{{previewError}}</text>
 
-      <button class="submit-button" :loading="submitting" :disabled="submitting" @tap="handleSubmit">
-        {{ submitting ? '提交中...' : '提交反馈' }}
+      <button class="submit-button" :loading="submitting" :disabled="submitting||previewing" @tap="handleSubmit">
+        {{ submitting ? '提交中...' : previewing ? '正在准备预览…' : usesPreviewFlow ? '预览反馈内容' : '提交反馈' }}
       </button>
     </view>
   </view>
@@ -638,3 +701,5 @@ onUnload(() => {
   line-height: 56rpx;
 }
 </style>
+
+<style scoped>.preview-copy{display:block;font-size:var(--v2-caption-size,26rpx);line-height:1.85;color:#526b7c;margin:24rpx 0;white-space:pre-wrap;overflow-wrap:anywhere}.preview-row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:20rpx;min-height:44px;align-items:center;font-size:var(--v2-body-size,30rpx);color:#163348}.preview-image{width:180rpx;height:180rpx}.feedback-preview .section-title{font-size:var(--v2-heading-size,40rpx);line-height:1.7}.feedback-preview button[disabled]{opacity:.5}</style>

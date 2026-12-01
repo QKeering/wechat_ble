@@ -4,8 +4,12 @@ import { useAppearance } from '@/appearance/useAppearance';
 import V13Header from '@/appearance/V13Header.vue';
 import V13SleepRecord from '@/appearance/V13SleepRecord.vue';
 const { isV13 } = useAppearance();
+const sleepRecordReturnLabel=()=>{const pages=getCurrentPages();return pages[pages.length-2]?.route==='pages/awareness/awareness'?'回到这晚的解读':'返回刚才的记录';};
+function returnFromV13SleepRecord(){uni.navigateBack({fail:()=>uni.switchTab({url:'/pages/health/health'})});}
+
 import { computed, ref } from 'vue';
 import { onLoad, onPageScroll, onShow, onPullDownRefresh, onUnload } from '@dcloudio/uni-app';
+import SleepInsight from './components/SleepInsight.vue';
 import sleepTime from '@/homeDetail/sleepPage/components/sleepTime.vue';
 import sleepRage from '@/homeDetail/sleepPage/components/sleepRage.vue';
 import sleepScore from '@/homeDetail/sleepPage/components/sleepScore.vue';
@@ -87,8 +91,10 @@ const sleepGoalMinutes = ref<number | null>(null);
 const scoreSleepOverview = computed(() => ({ ...sleepOverviewObj.value, targetSleepMinutes: sleepGoalMinutes.value }));
 let goalLoadId = 0;
 const onSleepGoalUpdated = (payload: unknown) => {
+  const minutes = getSleepGoalMinutes(payload);
+  if (minutes == null) return; // A step-only update does not change the sleep goal.
   goalLoadId += 1;
-  sleepGoalMinutes.value = getSleepGoalMinutes(payload);
+  sleepGoalMinutes.value = minutes;
 };
 const loadSleepGoal = async () => {
   const id = ++goalLoadId;
@@ -471,6 +477,7 @@ const mainSleepAnalysis = computed(() => getMainSleepAnalysis(sleepDetailObj.val
 
 const displaySleepDetailObj = computed(() => {
   const detail = sleepDetailObj.value || {};
+  if ((detail as any).source === 'all-day-sleep-v1') return detail;
   const analysis = mainSleepAnalysis.value;
   const displayMinutes = getDisplaySleepDurationMinutes(detail as sleepDetail, sleepSegmentObj.value);
   return {
@@ -482,6 +489,7 @@ const displaySleepDetailObj = computed(() => {
 
 const displaySleepSegmentObj = computed(() => {
   const segment = sleepSegmentObj.value || {};
+  if ((segment as any).source === 'all-day-sleep-v1') return segment;
   const analysis = mainSleepAnalysis.value;
   const segmentSection = Array.isArray(segment.chartDataSection) ? segment.chartDataSection : [];
   const analysisSection = Array.isArray(analysis.chartDataSection) ? analysis.chartDataSection : [];
@@ -498,6 +506,7 @@ const displaySleepSegmentObj = computed(() => {
 
 const displaySleepTimelineSegmentObj = computed(() => {
   const segment = displaySleepSegmentObj.value || {};
+  if ((segment as any).source === 'all-day-sleep-v1') return segment;
   const analysis = mainSleepAnalysis.value;
   return {
     ...segment,
@@ -1199,12 +1208,13 @@ const getsleepSummaryData = async (currentDate = new Date(), loadId?: number) =>
   }
 };
 const openTimePicker = () => {
+  if(isV13.value){uni.navigateTo({url:`/pagesA/mines/historyDate?date=${formatLocalDate(selectedSleepPageDate.value)}`,events:{selectedDate:(event:{date:string})=>{void confirm({fulldate:event.date});}}});return;}
   calendar.value.open();
 };
 const confirm = async (date: any) => {
   // 处理选择的日期，date可能是数组或单个日期对象
   let selectedDate;
-  selectedDate = new Date(date.fulldate);
+  selectedDate = new Date(`${date.fulldate}T12:00:00`);
   const todayEnd = new Date();
   todayEnd.setHours(23, 59, 59, 999);
   if (Number.isNaN(selectedDate.getTime()) || selectedDate.getTime() > todayEnd.getTime()) {
@@ -1368,7 +1378,8 @@ defineExpose({
     </view>
 
     <view v-else>
-      <V13SleepRecord id="v13-sleep-record" v-if="isV13 && !hasSuspiciousRwSleepData" :date="formatLocalDate(selectedSleepPageDate)" :detail="displaySleepDetailObj" :overview="scoreSleepOverview" :segment="displaySleepSegmentObj" :heart-rate="rawSleepHeartRate" :hrv="rawSleepHrv" :temperature="rawSleepTemperature" :temperature-unsupported="isCurrentTemperatureUnsupported()" :expanded="v13MoreMetrics" @calendar="openTimePicker" @expand="v13MoreMetrics = !v13MoreMetrics" @review="openV13Review" />
+      <SleepInsight v-if="!hasSuspiciousRwSleepData" :day="formatLocalDate(selectedSleepPageDate)" @refresh="loadSleepPageData(selectedSleepPageDate, {waitSecondary:true,trigger:'sleep-confirmed'})" />
+      <V13SleepRecord id="v13-sleep-record" v-if="isV13 && !hasSuspiciousRwSleepData" :date="formatLocalDate(selectedSleepPageDate)" :detail="displaySleepDetailObj" :overview="scoreSleepOverview" :segment="displaySleepSegmentObj" :heart-rate="rawSleepHeartRate" :hrv="rawSleepHrv" :temperature="rawSleepTemperature" :temperature-unsupported="isCurrentTemperatureUnsupported()" :expanded="v13MoreMetrics" :return-label="sleepRecordReturnLabel()" @back="returnFromV13SleepRecord" @calendar="openTimePicker" @expand="v13MoreMetrics = !v13MoreMetrics" @review="openV13Review" />
       <view v-if="hasSuspiciousRwSleepData" class="sleep-data-quality-notice">
         <text class="sleep-data-quality-notice__title">本次睡眠数据待确认</text>
         <text class="sleep-data-quality-notice__body">检测到戒指在醒来后仍持续记录睡眠。本次睡眠时长、区间和评分暂不展示，也不作为健康结论。</text>
@@ -1382,7 +1393,7 @@ defineExpose({
         <sleepRage v-else-if="cardId === 'sleepInterval'" :sleepSegmentObj="displaySleepSegmentObj">
           <DetailInfo id="sleep_stages" v-model:isPopupActive="isPopupActive" style="margin-left: 2rpx"></DetailInfo>
         </sleepRage>
-        <sleepScore v-else-if="cardId === 'sleepScore'" :sleepOverviewObj="scoreSleepOverview" :sleepSegmentObj="displaySleepSegmentObj" :sleepHeartRate="rawSleepHeartRate" :sleepHrv="rawSleepHrv" :sleepTemperature="rawSleepTemperature" :temperatureUnsupported="isCurrentTemperatureUnsupported()" @update:isPopupActive="onSleepFactorsChange">
+        <sleepScore :currentDate="formatLocalDate(selectedSleepPageDate)" v-else-if="cardId === 'sleepScore'" :sleepOverviewObj="scoreSleepOverview" :sleepSegmentObj="displaySleepSegmentObj" :sleepHeartRate="rawSleepHeartRate" :sleepHrv="rawSleepHrv" :sleepTemperature="rawSleepTemperature" :temperatureUnsupported="isCurrentTemperatureUnsupported()" @update:isPopupActive="onSleepFactorsChange">
           <DetailInfo id="sleep_score" v-model:isPopupActive="isPopupActive" style="margin-left: 2rpx"></DetailInfo>
         </sleepScore>
         <HeartRate v-else-if="cardId === 'heartRate'" :heartRateData="displayHeartRateObj" :isHeartTate="false" :sleepSegmentObj="displaySleepSegmentObj">
@@ -1395,8 +1406,8 @@ defineExpose({
           <DetailInfo id="heart_rate_variability" v-model:isPopupActive="isPopupActive" style="margin-left: 6rpx"></DetailInfo>
         </heartRateVariability>
         <temperature v-else-if="cardId === 'skinTemperature'" :temperatureData="displayTemperatureObj" :isHeartTate="false" />
-        <sleepNap v-else-if="cardId === 'napRecord'" @refresh="getSleepNapList" :sleepNapList="sleepNapList" :currentDate="selectedSleepPageDate" />
-        <eventSummary v-else-if="cardId === 'activitySummary'" :sleepSummaryObj="sleepSummaryObj" />
+        <sleepNap v-else-if="cardId === 'napRecord'" @refresh="getSleepNapList(selectedSleepPageDate)" :sleepNapList="sleepNapList" :currentDate="selectedSleepPageDate" />
+        <eventSummary v-else-if="cardId === 'activitySummary'" :sleepSummaryObj="sleepSummaryObj" :currentDate="selectedSleepPageDate" />
         </template>
       </view>
       <view @tap="jumpEdit" class="bg-white r-50 flex ai-center jc-center p-30">

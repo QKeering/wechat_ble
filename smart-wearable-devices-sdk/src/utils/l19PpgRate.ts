@@ -116,3 +116,11 @@ export function summarizeL19Transport(arrivals: PpgArrival[]) {
   longestSegmentMs=Math.max(longestSegmentMs,(arrivals[arrivals.length-1]?.at??segmentStart)-segmentStart);
   return { sequenceCuts,sameTimestamp,longGaps,maximumGapMs,longestSegmentSeconds:longestSegmentMs/1000,sequenceSteps };
 }
+
+// Arrival gaps describe delivery delay, not device sampling continuity.
+export function l19TailReady(elapsedSeconds: number, idleMs: number, maximumGapMs: number, durationSeconds = 120, graceSeconds = 15): boolean {
+  if (elapsedSeconds < durationSeconds) return false;
+  if (elapsedSeconds >= durationSeconds + graceSeconds) return true;
+  const settleMs = Math.max(2000, Math.min(10000, maximumGapMs + 1000));
+  return idleMs >= settleMs;
+}

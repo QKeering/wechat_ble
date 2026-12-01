@@ -16,11 +16,11 @@ from datetime import date, datetime, time, timedelta, timezone
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from time import perf_counter
-from typing import Callable
+from typing import Any, Callable
 from urllib.parse import urlencode
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, Header, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from redis import Redis
 from sqlalchemy import select, text
@@ -32,7 +32,7 @@ from app.core.responses import error, not_migrated, success, table
 from app.api.rw_debug import RW_DEBUG_TABLE, initialize_rw_debug_schema, json_text, now_app_time
 from app.db.redis import get_redis
 from app.db.session import SessionLocal, get_db
-from app.services import ai_growth, ai_lab, app_auth, family, health
+from app.services import ai_growth, ai_lab, app_auth, family, health, ring_size_recognition, ring_size_records
 from app.services.crud import camelize_dict, clean_payload, get_row, get_table, list_rows
 
 router = APIRouter(prefix="/app", tags=["app"])
@@ -259,7 +259,7 @@ RAW_SERIES_FIELD_RANGES = {
     "blood_sugar": (1.0, 33.3),
     "systolic": (50, 260),
     "diastolic": (30, 180),
-    "motion_intensity": (0, 4),
+    "motion_intensity": (0, 255),
 }
 
 RAW_SERIES_ISOLATED_SPIKE_THRESHOLDS = {
@@ -1021,26 +1021,12 @@ def coerce_datetime(value) -> datetime | None:
 
 
 def sleep_metric_window(db: Session, user_id: int, date_value: str | None) -> tuple[datetime | None, datetime | None]:
-    records = sleep_records(db, user_id, date_value)
-    start_times = []
-    end_times = []
-    for row in records:
-        item = dict(row._mapping)
-        start_time = coerce_datetime(item.get("start_time"))
-        end_time = coerce_datetime(item.get("end_time"))
-        if start_time:
-            start_times.append(start_time)
-        if end_time:
-            end_times.append(end_time)
-    if start_times and end_times:
-        return min(start_times), max(end_times)
-    if date_value:
-        raw_summary = health.sleep_summary_from_raw(db, user_id, date_value)
-        start_time = coerce_datetime(raw_summary.get("sleep_start_time"))
-        end_time = coerce_datetime(raw_summary.get("sleep_end_time"))
-        if start_time and end_time:
-            return start_time, end_time
-    return (None, None)
+    if not date_value:return None,None
+    from app.api.sleep_insight import collect
+    day=date.fromisoformat(str(date_value))
+    values,_=collect(db,user_id,day)
+    primary=max((v for v in values if v['record_date']==day.isoformat() and v['kind']=='long_sleep'),key=lambda v:v['sleep_minutes'],default=None)
+    return (primary['start'],primary['end']) if primary else (None,None)
 
 
 def stress_records(db: Session, user_id: int, date_value: str | None = None, days: int | None = None, include_hrv_only: bool = False):
@@ -1266,6 +1252,10 @@ def raw_step_total(db: Session, user_id: int, date_value: str | None) -> int:
 
 
 def summary_steps_or_raw(db: Session, user_id: int, date_value: str | None, summary: dict | None) -> int:
+    if date_value:
+        activity = health.daily_activity_steps(db, user_id, date_value)
+        if activity["has_rw"]:
+            return activity["total"]
     summary_steps = int((summary or {}).get("totalSteps") or 0)
     if summary_steps > 0 or not date_value:
         return summary_steps
@@ -1980,7 +1970,7 @@ def health_report_payload(db: Session, user: dict, request: Request) -> dict:
             "spo2": str(summary.get("spo2Score") or spo2 or 0),
             "hrv": str(summary.get("hrvScore") or hrv or 0),
             "heartRate": str(summary.get("heartRateScore") or heart_rate or 0),
-            "sleep": str(summary.get("sleepScore") or 0),
+            "sleep": str(summary["sleepScore"]) if summary.get("sleepScore") is not None else None,
             "temperature": str(summary.get("temperatureScore") or temperature or 0),
         },
         "indicators": {
@@ -2152,6 +2142,9 @@ def compact_level_text_key(value: str) -> str:
 COMPACT_LEVEL_TEXT_MAP = {compact_level_text_key(source): target for source, target in LEVEL_TEXT_MAP.items()}
 
 NON_LOCALIZED_PAYLOAD_KEYS = {
+    "metricsource",
+    "hrvsource",
+    "displaymode",
     "stagecode",
     "stage_code",
     "sleepstagecode",
@@ -2322,7 +2315,10 @@ def summaries_between(db: Session, user_id: int, start: date, end: date, refresh
         ),
         {"user_id": user_id, "start_date": start.isoformat(), "end_date": end.isoformat()},
     ).all()
-    return [camelize_dict(dict(row._mapping)) for row in rows]
+    result=[camelize_dict(dict(row._mapping)) for row in rows]
+    for row in result:
+        row['sleepScore']=upstream_sleep_page_score(db,user_id,str(row['recordDate']))[0]
+    return result
 
 
 def avg_value(items: list[dict], field: str, positive: bool = True) -> float | None:
@@ -2335,7 +2331,9 @@ def avg_value(items: list[dict], field: str, positive: bool = True) -> float | N
 
 
 def overview_payload(score_value: int | float | None = 0, prev_score: int | float | None = None, start: date | None = None, end: date | None = None, level_func=None) -> dict:
-    value = int(round(score_value or 0))
+    if score_value is None:
+        return {'level':None,'trend':None,'trendValue':None,'dateRange':week_range_label(start,end) if start and end else ''}
+    value = int(round(score_value))
     level_func = level_func or score_level
     trend_value = int(round(value - prev_score)) if prev_score is not None and prev_score > 0 else 0
     if trend_value > 0:
@@ -2636,10 +2634,25 @@ def post_json(url: str, payload: dict, timeout: int = 20) -> dict:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        if url.rstrip('/').endswith('/physicalHealth/sleepScore'):
+            import ssl
+            import certifi
+            # Explicit trust bundle: independent of BaoTa shell/env loading.
+            context = ssl.create_default_context(cafile=certifi.where())
+            connection = urllib.request.urlopen(request, timeout=timeout, context=context)
+        else:
+            connection = urllib.request.urlopen(request, timeout=timeout)
+        with connection as response:
             body = response.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="ignore")
+        if exc.code == 422 and url.rstrip('/').endswith('/physicalHealth/sleepScore'):
+            try:
+                rejected=json.loads(body)
+                if isinstance(rejected,dict):
+                    return {key:rejected[key] for key in ('score','diagnostics','metrics','requestId','algorithmVersion','scoreExplanation','durationDetails','level') if key in rejected} | {'httpStatus':422}
+            except (ValueError,TypeError):
+                pass
         raise RuntimeError(f"算法接口请求失败: HTTP {exc.code} {body}") from exc
     except urllib.error.URLError as exc:
         raise RuntimeError(f"算法接口连接失败: {exc.reason}") from exc
@@ -2651,7 +2664,7 @@ def algorithm_enabled() -> bool:
 
 
 def algorithm_path(path: str) -> str:
-    base_url = settings.other_api_base_url.rstrip("/")
+    base_url = (settings.sleep_score_base_url if path == "/physicalHealth/sleepScore" else settings.other_api_base_url).rstrip("/")
     return base_url + path
 
 
@@ -2702,7 +2715,7 @@ def algorithm_payload_with_user_id(payload: dict, context: dict | None = None) -
 
 def call_algorithm(path: str, payload: dict, default: dict | None = None, context: dict | None = None, timeout: int = 20) -> dict:
     payload = algorithm_payload_with_user_id(payload, context)
-    if not algorithm_enabled():
+    if not (bool(settings.sleep_score_base_url) if path == "/physicalHealth/sleepScore" else algorithm_enabled()):
         write_algorithm_log("disabled", path=path, context=context or {}, payload=payload)
         return default or {}
     call_id = uuid4().hex
@@ -2715,6 +2728,14 @@ def call_algorithm(path: str, payload: dict, default: dict | None = None, contex
         return result
     except Exception as exc:
         write_algorithm_log("error", callId=call_id, path=path, url=url, context=context or {}, error=str(exc), payload=payload)
+        if path == '/physicalHealth/sleepScore':
+            import ssl
+            cause = getattr(exc, '__cause__', None)
+            reason = getattr(cause, 'reason', cause)
+            code = ('tls_certificate_failed' if isinstance(reason, ssl.SSLCertVerificationError) else
+                    'upstream_timeout' if isinstance(reason, TimeoutError) or isinstance(exc, TimeoutError) else
+                    'upstream_request_failed')
+            return {'diagnostics': {'outcome':'failed','issues':[{'code':code}]}}
         return default or {}
 
 
@@ -3567,7 +3588,7 @@ async def phone_login(request: Request, db: Session = Depends(get_db), redis: Re
         )
         return success({"token": token}, "鐧诲綍鎴愬姛")
     except app_auth.AppAuthError as exc:
-        return error(str(exc))
+        return app_auth.auth_error_response(exc)
     except RuntimeError as exc:
         return error(str(exc))
 
@@ -3579,7 +3600,7 @@ def wx_login(openIdCode: str, request: Request, db: Session = Depends(get_db), r
         token = app_auth.login_by_open_id(db, redis, open_id, request_ip(request))
         return success({"token": token}, "鐧诲綍鎴愬姛")
     except app_auth.AppAuthError as exc:
-        return error(str(exc))
+        return app_auth.auth_error_response(exc)
     except RuntimeError as exc:
         return error(str(exc))
 
@@ -3590,12 +3611,42 @@ async def wechat_login(request: Request, db: Session = Depends(get_db), redis: R
     open_id_code = str(payload.get("openidCode") or payload.get("openIdCode") or "")
     phone_code = str(payload.get("phoneCode") or "")
     try:
-        open_id = wechat_open_id(open_id_code)
-        phone = wechat_phone_number(phone_code)
+        ticket = str(payload.get("switchTicket") or "")
+        if ticket:
+            if redis is None or payload.get("confirmSwitch") is not True:
+                raise app_auth.AppAuthError("请重新授权并确认账号切换")
+            cached = redis.eval("local v=redis.call('GET',KEYS[1]); if v then redis.call('DEL',KEYS[1]); end; return v", 1, "qkeer:wechat-switch:" + ticket)
+            if not cached:
+                raise app_auth.AppAuthError("账号切换确认已过期，请重新授权")
+            verified = json.loads(cached)
+            open_id, phone = verified["openId"], verified["phone"]
+            current = app_auth.user_by_open_id(db, open_id) or {}
+            target = app_auth.user_by_phone(db, phone) or {}
+            if (current.get("id") != verified["oldUserId"] or target.get("id") != verified["targetUserId"]
+                    or current.get("phone") != verified["oldPhone"]):
+                raise app_auth.AppAuthError("账号关联已变化，请重新授权确认")
+        else:
+            open_id = wechat_open_id(open_id_code)
+            phone = wechat_phone_number(phone_code)
+            current = app_auth.user_by_open_id(db, open_id) or {}
+            app_auth.ensure_account_active(current)
+            app_auth.ensure_account_active(app_auth.user_by_phone(db,phone))
+            if current and not app_auth.is_shadow_phone(current.get("phone")) and str(current.get("phone")) != phone:
+                if redis is None:
+                    raise app_auth.AppAuthError("账号切换服务暂不可用，请稍后重试")
+                target = app_auth.user_by_phone(db, phone) or {}
+                ticket = app_auth.uuid4().hex
+                redis.setex("qkeer:wechat-switch:" + ticket, 180, json.dumps({
+                    "openId": open_id, "phone": phone, "oldUserId": current.get("id"),
+                    "oldPhone": current.get("phone"), "targetUserId": target.get("id")
+                }))
+                return success({"requiresConfirmation": True, "switchTicket": ticket,
+                                "oldPhone": str(current.get("phone"))[:3] + "****" + str(current.get("phone"))[-4:],
+                                "newPhone": phone[:3] + "****" + phone[-4:]})
         token = app_auth.login_by_wechat_identity(db, redis, open_id, phone, request_ip(request))
         return success({"token": token}, "鐧诲綍鎴愬姛")
     except app_auth.AppAuthError as exc:
-        return error(str(exc))
+        return app_auth.auth_error_response(exc)
     except RuntimeError as exc:
         return error(str(exc))
 
@@ -3650,6 +3701,11 @@ def privacy_policy(db: Session = Depends(get_db)):
 @router.get("/login/userAgreement")
 def user_agreement(db: Session = Depends(get_db)):
     return success(configuration_content(db, "APP_SYSTEM_USER", DEFAULT_USER_AGREEMENT))
+
+
+@router.post('/user/cancelAccount')
+def cancel_current_account(user: dict = Depends(app_user), db: Session = Depends(get_db)):
+    return success(app_auth.cancel_account(db,int(user['id'])),'账号已注销')
 
 
 @router.get("/user/getInfo")
@@ -3831,10 +3887,32 @@ async def device_battery_log_report(request: Request, user: dict = Depends(app_u
             "source": source,
         },
     )
+    # A battery reply is a live device observation, independent from a health
+    # history sync. Preserve every observation above and also refresh the
+    # bound device's current real battery so operations can monitor L19/RW
+    # consumption without waiting for a separate device-data upload.
+    device_update = db.execute(
+        text(
+            """
+            update device
+            set battery=:real_battery,
+                update_time=now()
+            where user_id=:user_id
+              and del_flag=0
+              and lower(replace(replace(replace(replace(coalesce(mac,''), ':', ''), '-', ''), '"', ''), '''', ''))=:device_mac_norm
+            """
+        ),
+        {
+            "user_id": user_id,
+            "device_mac_norm": device_mac_norm,
+            "real_battery": real_battery,
+        },
+    )
     db.commit()
     return success(
         {
             "saved": True,
+            "currentDeviceUpdated": bool(device_update.rowcount),
             "realBattery": real_battery,
             "displayBattery": display_battery,
             "recordTime": record_time.isoformat(sep=" "),
@@ -4675,6 +4753,19 @@ def bind_device_authoritatively(payload: dict, user: dict, db: Session, redis: R
     target_device_id = device_data.get("id")
     target_bound_user_id = parse_positive_int(device_data.get("user_id"))
 
+    def ownership_conflict(source_table: str, record_id=None):
+        # Do not bypass ownership when the device row and family binding disagree.
+        # Record the exact source instead of returning an indistinguishable error.
+        write_backend_diagnostic_log(
+            "device_binding_conflict", source="BACKEND DEVICE BIND",
+            user_id=current_user_id, device_id=mac,
+            details={"deviceMac": mac, "operatorUserId": current_user_id,
+                     "reasonCode": "DEVICE_BOUND_BY_OTHER", "conflictSource": source_table,
+                     "conflictRecordId": record_id},
+        )
+        return binding_conflict("该设备已被其他用户绑定，请先解除原绑定", "DEVICE_BOUND_BY_OTHER",
+                                {"conflictSource": source_table})
+
     bound_by_other_device = db.execute(
         text(
             f"""
@@ -4690,7 +4781,7 @@ def bind_device_authoritatively(payload: dict, user: dict, db: Session, redis: R
         {"mac_norm": mac_norm, "user_id": current_user_id},
     ).first()
     if bound_by_other_device:
-        return binding_conflict("该设备已被其他用户绑定，请先解除原绑定", "DEVICE_BOUND_BY_OTHER")
+        return ownership_conflict("device", bound_by_other_device._mapping.get("id"))
 
     if current_device_data and current_mac_norm and current_mac_norm != mac_norm and not replace:
         return binding_conflict(
@@ -4701,11 +4792,11 @@ def bind_device_authoritatively(payload: dict, user: dict, db: Session, redis: R
 
     if device_row:
         if target_bound_user_id and target_bound_user_id != current_user_id:
-            return binding_conflict("该设备已被其他用户绑定，请先解除原绑定", "DEVICE_BOUND_BY_OTHER")
+            return ownership_conflict("device", target_device_id)
     family_binding = db.execute(
         text(
             f"""
-            select data_user_id
+            select id, data_user_id
             from family_member_device
             where {FAMILY_DEVICE_MAC_NORM_SQL}=:mac_norm and del_flag=0 and status='active'
             order by update_time desc limit 1
@@ -4716,9 +4807,10 @@ def bind_device_authoritatively(payload: dict, user: dict, db: Session, redis: R
     if family_binding:
         family_data_user_id = parse_positive_int(family_binding._mapping.get("data_user_id"))
         if family_data_user_id and family_data_user_id != current_user_id:
-            return binding_conflict("该设备已被其他用户绑定，请先解除原绑定", "DEVICE_BOUND_BY_OTHER")
+            return ownership_conflict("family_member_device", family_binding._mapping.get("id"))
 
     if current_device_data and current_mac_norm and current_mac_norm != mac_norm and replace:
+        release_personal_family_device_binding(db, current_mac_norm, current_user_id)
         db.execute(
             text("update device set user_id=null, update_time=now() where id=:id and user_id=:user_id"),
             {"id": current_device_data.get("id"), "user_id": current_user_id},
@@ -4829,6 +4921,20 @@ def bind_device_get(mac: str, serviceId: str = "", deviceName: str = "", user: d
         return binding_conflict("该设备或用户已存在有效绑定，请刷新后重试", "BINDING_UNIQUE_CONFLICT")
 
 
+def release_personal_family_device_binding(db: Session, mac_norm: str, user_id: int) -> int:
+    # A device may be linked from either side of a family relationship.  When the
+    # current user unbinds it, release every active family-device link they own or
+    # receive data for; otherwise a stale relation can block the next binding.
+    result = db.execute(text(f"""
+        update family_member_device
+        set status='unbound', del_flag=2, update_time=now()
+        where {FAMILY_DEVICE_MAC_NORM_SQL}=:mac_norm
+          and (data_user_id=:user_id or owner_user_id=:user_id)
+          and del_flag=0 and status='active'
+    """), {"mac_norm": mac_norm, "user_id": user_id})
+    return max(0, int(result.rowcount or 0))
+
+
 def unbind_device_authoritatively(payload: dict, user: dict, db: Session, redis: Redis | None):
     mac = clean_device_text(payload.get("mac") or payload.get("deviceMac"))
     mac_norm = normalize_device_mac_norm(mac)
@@ -4854,8 +4960,9 @@ def unbind_device_authoritatively(payload: dict, user: dict, db: Session, redis:
         ),
         {"mac_norm": mac_norm, "user_id": current_user_id},
     )
-    if target:
-        target_data = dict(target._mapping)
+    family_released = release_personal_family_device_binding(db, mac_norm, current_user_id)
+    if target or family_released:
+        target_data = dict(target._mapping) if target else {}
         write_device_bind_log(
             db,
             device_id=target_data.get("id"),
@@ -4870,7 +4977,7 @@ def unbind_device_authoritatively(payload: dict, user: dict, db: Session, redis:
     redis_delete_key(redis, f"{app_auth.DEVICE_NAME_KEY}{user['id']}")
     redis_delete_key(redis, f"{app_auth.DEVICE_BLE_NAME_KEY}{user['id']}")
     db.commit()
-    return success((result.rowcount or 0) > 0)
+    return success((result.rowcount or 0) > 0 or family_released > 0)
 
 
 @router.post("/device/unbind")
@@ -4889,7 +4996,7 @@ def unbind_device_get(mac: str, user: dict = Depends(app_user), db: Session = De
 
 @router.get("/family/member/list")
 def family_member_list(user: dict = Depends(app_user), db: Session = Depends(get_db)):
-    return success(family.list_members(db, int(user["id"])))
+    return success([family.public_member(member) for member in family.list_members(db, int(user["id"]))])
 
 
 @router.get("/family/home")
@@ -4984,6 +5091,12 @@ def family_users_search(phone: str, user: dict = Depends(app_user), db: Session 
 @router.get("/family/invite/list")
 def family_invite_list(user: dict = Depends(app_user), db: Session = Depends(get_db)):
     return success(family.list_invites(db, user))
+
+
+@router.get("/family/invite/capabilities")
+def family_invite_capabilities(user: dict = Depends(app_user)):
+    from app.services.family_invite_scope import PROTOCOL, KEYS
+    return success({"scopeProtocol":PROTOCOL,"permissionKeys":list(KEYS),"dateRange":False})
 
 
 @router.post("/family/invite")
@@ -5164,12 +5277,12 @@ def family_guardians(user: dict = Depends(app_user), db: Session = Depends(get_d
 @router.post("/family/member/add")
 async def family_member_add(request: Request, user: dict = Depends(app_user), db: Session = Depends(get_db)):
     payload = await request.json()
-    return success(family.create_member(db, user, payload))
+    return success(family.public_member(family.create_member(db, user, payload)))
 
 
 @router.get("/family/member/detail")
 def family_member_detail(memberId: int, user: dict = Depends(app_user), db: Session = Depends(get_db)):
-    return success(family.require_member(db, int(user["id"]), memberId))
+    return success(family.public_member(family.require_member(db, int(user["id"]), memberId)))
 
 
 @router.post("/family/member/remove")
@@ -5183,14 +5296,14 @@ async def family_member_remove(request: Request, user: dict = Depends(app_user),
 async def family_share_update_permissions(request: Request, user: dict = Depends(app_user), db: Session = Depends(get_db)):
     payload = await request.json()
     member_id = int(payload.get("memberId") or payload.get("id") or 0)
-    return success(family.update_permissions(db, int(user["id"]), member_id, payload.get("permissions") or {}))
+    return success(family.public_member(family.update_permissions(db, int(user["id"]), member_id, payload.get("permissions") or {})))
 
 
 @router.post("/family/device/bind")
 async def family_device_bind(request: Request, user: dict = Depends(app_user), db: Session = Depends(get_db)):
     payload = await request.json()
     try:
-        return success(family.bind_device(db, user, payload))
+        return success(family.public_member(family.bind_device(db, user, payload)))
     except ValueError as exc:
         db.rollback()
         return error(str(exc))
@@ -5270,9 +5383,10 @@ def family_sleep_overview(memberId: int, request: Request, user: dict = Depends(
             ),
         })
     return localized_success({
-        "sleepDuration": str(total_sleep_time),
-        "sleepQuality": str(int(calculate_sleep_efficiency(awake, rem, light, deep, nap))),
-        "sleepScore": calculate_sleep_score(awake, rem, light, deep, nap),
+        "sleepDuration": score_info.get("metrics",{}).get("totalSleepMinutes"),
+        "sleepQuality": score_info.get("metrics",{}).get("sleepEfficiency"),
+        "unknownMinutes": score_info.get("metrics",{}).get("unknownMinutes"),
+        "sleepScore": upstream_sleep_page_score(db,user_id,date_value)[0],
         "awakeCount": awake_count,
         "deepSleepDuration": deep,
         "lightSleepDuration": light,
@@ -5378,6 +5492,88 @@ async def upload_image(file: UploadFile, _: dict = Depends(app_user)):
     return data
 
 
+@router.post(
+    "/ring-size/recognize",
+    description=(
+        "Measure a hand photo without retaining the source image on this server. "
+        f"Recognition release: {ring_size_recognition.RING_SIZE_RECOGNITION_RELEASE}."
+    ),
+)
+async def recognize_ring_size(
+    file: UploadFile,
+    finger: str = Form(...),
+    user: dict = Depends(app_user),
+    db: Session = Depends(get_db),
+):
+    """Measure a hand photo without retaining the source image on this server."""
+    def save_personal_measurement(result: dict[str, Any]) -> None:
+        """Keep the successful numeric result in the owner's history, never the uploaded photo."""
+        try:
+            record_id = ring_size_records.store_record(
+                db,
+                user_id=user.get("id"),
+                result=result,
+                image_file_size=0,
+                elapsed_ms=0,
+            )
+            if record_id:
+                result["referenceRecordId"] = record_id
+        except Exception as exc:
+            db.rollback()
+            logger.exception("ring-size personal measurement storage failed: %s", exc)
+
+    try:
+        content = await file.read()
+        result = ring_size_recognition.recognize(content, file.content_type, file.filename, finger)
+        result["recognitionRelease"] = ring_size_recognition.RING_SIZE_RECOGNITION_RELEASE
+        save_personal_measurement(result)
+        return success(result)
+    except ring_size_recognition.RingSizeRecognitionError as exc:
+        result = {
+            "status": "error",
+            "message": str(exc),
+            "provider": "dashscope",
+            "model": settings.ring_size_vision_model,
+            "recognitionRelease": ring_size_recognition.RING_SIZE_RECOGNITION_RELEASE,
+            "targetFinger": finger,
+        }
+        return success(result)
+    except Exception as exc:
+        logger.exception("ring-size recognition failed: %s", exc)
+        result = {
+            "status": "error",
+            "message": "自动识别服务异常，请稍后重试。",
+            "provider": "dashscope",
+            "model": settings.ring_size_vision_model,
+            "recognitionRelease": ring_size_recognition.RING_SIZE_RECOGNITION_RELEASE,
+            "targetFinger": finger,
+        }
+        return success(result)
+
+
+@router.post("/ring-size/records/{record_id}/correction")
+async def submit_ring_size_correction(
+    record_id: int,
+    request: Request,
+    user: dict = Depends(app_user),
+    db: Session = Depends(get_db),
+):
+    """Mark one personal measurement as a user-confirmed reference sample."""
+    try:
+        payload = await request.json()
+        result = ring_size_records.submit_correction(
+            db,
+            record_id=record_id,
+            user_id=user.get("id"),
+            corrected_ring_size=payload.get("correctedRingSize"),
+            correction_note=payload.get("correctionNote"),
+        )
+        return success(result)
+    except ValueError as exc:
+        db.rollback()
+        return error(str(exc))
+
+
 FEEDBACK_CATEGORIES = {
     "connect_failed": "连接不上",
     "sync_failed": "数据同步失败",
@@ -5474,6 +5670,11 @@ def customer_service_config(_: dict = Depends(app_user)):
     return success(_customer_service_payload())
 
 
+@router.get("/feedback/capabilities")
+def feedback_capabilities(user: dict = Depends(app_user)):
+    return success({"protocol":"feedback-preview-v1","idempotentRequest":True,"imageUploadAfterConfirmation":True})
+
+
 @router.post("/feedback/submit")
 async def submit_feedback(request: Request, db: Session = Depends(get_db), user: dict = Depends(app_user)):
     try:
@@ -5499,13 +5700,18 @@ async def submit_feedback(request: Request, db: Session = Depends(get_db), user:
         images = []
     images = [_feedback_text(item, 500) for item in images if _feedback_text(item, 500)][:3]
 
-    user_id = _feedback_user_id(user if isinstance(user, dict) else None, payload)
+    user_id = _feedback_user_id(user if isinstance(user, dict) else None, {} if payload.get("operationKey") is not None else payload)
     device = payload.get("device") if isinstance(payload.get("device"), dict) else {}
     source = payload.get("source") if isinstance(payload.get("source"), dict) else {}
     system_info = payload.get("systemInfo") if isinstance(payload.get("systemInfo"), dict) else {}
 
-    feedback_no = f"FB{datetime.now(APP_TIMEZONE).strftime('%Y%m%d%H%M%S')}{random.randint(1000, 9999)}"
     ensure_feedback_schema(db)
+    from app.services import feedback_request
+    operation_key, existing_receipt = feedback_request.begin(db, user_id, payload)
+    if existing_receipt is not None:
+        return success(existing_receipt)
+
+    feedback_no = f"FB{datetime.now(APP_TIMEZONE).strftime('%Y%m%d%H%M%S')}{random.randint(1000, 9999)}"
     db.execute(
         text(
             """
@@ -5583,10 +5789,10 @@ async def submit_feedback(request: Request, db: Session = Depends(get_db), user:
             ),
         },
     )
-    db.commit()
-
     result = {"feedbackId": feedback_no}
     result.update(_customer_service_payload())
+    feedback_request.finish(db, user_id, operation_key, payload, result)
+    db.commit()
     return success(result)
 
 
@@ -6071,13 +6277,20 @@ def java_sync_health_raw_values(table, item, user_id: int, device_mac: str | Non
             30,
             180,
         ),
-        "motion_intensity": (("motionIntensity", "motion_intensity", "intensity", "intensityLevel", "intensity_level"), 0, 4),
+        "motion_intensity": (("motionIntensity", "motion_intensity", "intensity", "intensityLevel", "intensity_level"), 0, 255),
         "perfusion_index": (("perfusionIndex", "perfusion_index", "pi"), 0, 20),
     }
     for column, (key, min_value, max_value) in ranged_fields.items():
         value = sync_temperature_value(item, key) if column == "temperature" else value_in_range(item, key, min_value, max_value)
         if value is not None:
             values[column] = value
+    if "step_count" in values:
+        values["step_count_source"] = (
+            "rw_device_hour_increment"
+            if item.get("stepCountSource") == "rw_device_hour_increment"
+            and item.get("rawDataType") == "ab_activity_jl2_device_hour"
+            else "cumulative"
+        )
     if "temperature" not in values and is_rw_sync_item(item):
         values["temperature"] = RW_FALLBACK_TEMPERATURE_CELSIUS
 
@@ -7385,6 +7598,12 @@ async def data_sync(
         return error(result.get("message") or "上传设备绑定无效", code=409, data=result)
     target_user_id = int(binding["dataUserId"])
     resolved_device_mac = binding.get("deviceMac") or device_mac
+    from app.services import sleep_publication
+    def publication_baseline():
+        rows=[dict(r) for r in db.execute(text('SELECT * FROM sleep_record WHERE user_id=:owner AND start_time>=:since'),{'owner':target_user_id,'since':datetime.now()-timedelta(days=30)}).mappings()]
+        raw=[dict(r) for r in db.execute(text('SELECT id,device_mac,record_time,sleep_state,hrv,spo2 FROM health_raw WHERE user_id=:owner AND record_time>=:since'),{'owner':target_user_id,'since':datetime.now()-timedelta(days=30)}).mappings()]
+        return rows,raw
+    sleep_publication.begin(db,target_user_id,upload_session_id,publication_baseline)
     battery = payload.get("battery")
     raw_store_result = None
     if raw_frames:
@@ -7577,6 +7796,16 @@ async def data_sync(
     result["rawFrameCount"] = raw_frame_count
     result["canDeleteDeviceBlocks"] = can_delete_device_blocks
     result["elapsedMs"] = round((perf_counter() - started_at) * 1000)
+    try:
+        publication_count=int(payload.get('publicationBatchCount') or 0)
+        publication_index=int(payload.get('publicationBatchIndex',-1))
+    except (ValueError,TypeError):publication_count,publication_index=0,-1
+    # Older single-request clients have no batch manifest; explicit completion
+    # flags permit one batch only when they are not deferring a later finalize.
+    if not publication_count and history_completed and device_read_done and not partial_upload and not defer_summary_finalize:
+        publication_count,publication_index=1,0
+    sleep_publication.acknowledge(db,target_user_id,upload_session_id,publication_index,publication_count,
+        history_completed and device_read_done and not partial_upload,not has_gap)
     if batch_id:
         result = save_device_upload_batch_receipt(
             db,
@@ -7779,17 +8008,7 @@ def data_balance_score(request: Request, user: dict = Depends(app_user), db: Ses
     date_value = date_from_request(request)
     summary = daily_summary(db, user_id, date_value) or {}
     records = sleep_records(db, user_id, date_value)
-    if records:
-        sleep_values = sleep_minutes_by_type(records)
-        sleep_score = calculate_sleep_score(
-            sleep_values["AWAKE"],
-            sleep_values["REM"],
-            sleep_values["LIGHT"],
-            sleep_values["DEEP"],
-            sleep_values["NAP"],
-        )
-    else:
-        sleep_score = summary.get("sleepScore")
+    sleep_score = upstream_sleep_page_score(db,user_id,date_value)[0]
     activity_score = summary.get("motionScore")
     relax_score = summary.get("stressScore")
     vital_scores = [summary.get("heartRateScore"), summary.get("spo2Score"), summary.get("temperatureScore"), summary.get("hrvScore")]
@@ -8059,7 +8278,7 @@ def health_sleep_preparation(user: dict = Depends(app_user), db: Session = Depen
         "hrvChange": {"currentValue": int(round(avg_value(current, "hrvAvg") or 0)), "currentDirection": "保持不变", "avgValue": int(round(avg_value(previous, "hrvAvg") or 0)), "avgDirection": "保持不变"},
     })
     summaries = recent_summaries(db, int(user["id"]))
-    current = int((summaries[0] if summaries else {}).get("sleepScore") or 0)
+    current = (summaries[0] if summaries else {}).get("sleepScore")
     return localized_success({
         "overview": overview_payload(current),
         "trendChart": trend_chart(summaries, "sleepScore"),
@@ -8089,7 +8308,7 @@ def health_sleep_rhythm(user: dict = Depends(app_user), db: Session = Depends(ge
         "regularityChart": regularity_chart,
     })
     summaries = recent_summaries(db, int(user["id"]))
-    current = int((summaries[0] if summaries else {}).get("sleepScore") or 0)
+    current = (summaries[0] if summaries else {}).get("sleepScore")
     return localized_success({
         "overview": overview_payload(current),
         "trendChart": trend_chart(summaries, "sleepScore"),
@@ -8114,7 +8333,7 @@ def health_sleep_recovery(user: dict = Depends(app_user), db: Session = Depends(
     })
     summaries = recent_summaries(db, int(user["id"]))
     current_item = summaries[0] if summaries else {}
-    current = int(current_item.get("sleepScore") or 0)
+    current = current_item.get("sleepScore")
     minutes = int(current_item.get("sleepTotalTime") or 0)
     return localized_success({
         "overview": overview_payload(current),
@@ -8139,7 +8358,7 @@ def health_sleep_activation(user: dict = Depends(app_user), db: Session = Depend
         "level": score_level(int(current_score or 0)),
     })
     summaries = recent_summaries(db, int(user["id"]))
-    current = int((summaries[0] if summaries else {}).get("sleepScore") or 0)
+    current = (summaries[0] if summaries else {}).get("sleepScore")
     return localized_success({
         "overview": overview_payload(current),
         "trendChart": trend_chart(summaries, "sleepScore"),
@@ -8450,9 +8669,10 @@ def motion_overview(request: Request, user: dict = Depends(app_user), db: Sessio
     date_value = date_from_request(request)
     summary = daily_summary(db, user_id, date_value) or {}
     targets = user_goal_targets(db, user_id)
+    activity = health.daily_activity_steps(db, user_id, date_value)
     return success({
         "step": summary_steps_or_raw(db, user_id, date_value, summary),
-        "calorie": round(float(summary.get("totalCalorie") or 0)),
+        "calorie": round(activity["total"] * 0.04) if activity["has_rw"] else round(float(summary.get("totalCalorie") or 0)),
         "calorieUnit": CALORIE_UNIT,
         "motionTime": int(summary.get("activeTime") or 0),
         **targets,
@@ -8465,6 +8685,9 @@ def motion_calorie(request: Request, user: dict = Depends(app_user), db: Session
     date_value = date_from_request(request)
     summary = daily_summary(db, user_id, date_value) or {}
     total_calorie = round(float(summary.get("totalCalorie") or 0))
+    activity = health.daily_activity_steps(db, user_id, date_value)
+    if activity["has_rw"]:
+        total_calorie = round(activity["total"] * 0.04)
     targets = user_goal_targets(db, user_id)
     return success({
         "totalCalorie": total_calorie,
@@ -8472,14 +8695,20 @@ def motion_calorie(request: Request, user: dict = Depends(app_user), db: Session
         "targetCalorie": targets["targetCalorie"],
         "motionCalorie": total_calorie,
         "basalCalorie": 0,
-        "motionCalorieChart": raw_points(db, user_id, date_value, "step_count"),
+        "motionCalorieChart": activity["calories"],
+        "motionCalorieSource": "steps_estimate",
         "basalCalorieChart": [],
     })
 
 
 @router.get("/data/motion/motionIntensity")
 def motion_intensity(request: Request, user: dict = Depends(app_user), db: Session = Depends(get_db)):
-    counts = motion_intensity_counts(db, int(user["id"]), date_from_request(request))
+    owner=int(user['id']);day=request_date_or_today(request).isoformat()
+    from app.services.activity_signal import native_activity_points
+    native=native_activity_points(db,owner,day)
+    timeline=native  # Only provenance-verified sleep-cycle activity counters.
+    raw_scale=True
+    counts=motion_intensity_counts(db,owner,day) if not raw_scale else dict(inactive=0,low=0,moderate=0,high=0)
     total = sum(counts.values())
     labels = [
         ("inactive", "静息"),
@@ -8487,12 +8716,19 @@ def motion_intensity(request: Request, user: dict = Depends(app_user), db: Sessi
         ("moderate", "中等强度"),
         ("high", "高强度"),
     ]
-    return localized_success({
-        "motionChart": [{"time": label, "value": str(counts[key])} for key, label in labels],
+    return success({
+        "motionChart": [{"time": coerce_datetime(row.get('recordTime')).strftime('%H:%M'),
+                         "value": float(row['value']) if raw_scale else round(min(3,max(0,float(row['value'])))*100/3,2)}
+                        for row in timeline if coerce_datetime(row.get('recordTime')) is not None],
+        "motionChartType": "time_series",
+        "motionIntensityScale": 255 if raw_scale else 100,
+        "motionValueMode": "device_raw" if raw_scale else "classified",
+        "motionClassificationAvailable": not raw_scale,
+        "motionSource": "native_history_frame" if native else "health_raw",
         "motionRatioChart": [
             {"time": label, "value": str(round((counts[key] / total) * 100) if total else 0)}
             for key, label in labels
-        ],
+        ] if not raw_scale else [],
         "inactiveDuration": counts["inactive"],
         "lowIntensityDuration": counts["low"],
         "moderateIntensityDuration": counts["moderate"],
@@ -8550,105 +8786,79 @@ def motion_summary(request: Request, user: dict = Depends(app_user), db: Session
     })
 
 
+@router.get("/data/sleep/temperatureDetail")
+def sleep_temperature_detail(request: Request, user: dict = Depends(app_user), db: Session = Depends(get_db)):
+    # Use the actual overnight window, not a whole-calendar-day temperature average.
+    payload = sleep_metric_detail_response(db, int(user["id"]), date_from_request(request), "temperature")
+    return localized_success(payload)
+
+
+def upstream_sleep_page_score(db, user_id, date_value, start_time=None, end_time=None):
+    from app.services.sleep_algorithm_score import resolve_score
+    return resolve_score(db,user_id,date_value)
+
+
+def _uncached_upstream_sleep_score(db, user_id, date_value, start_time, end_time):
+    from app.services.sleep_algorithm_score import score_result,metric_streams
+    records=[];rows=[]
+    if date_value:
+        window_start,window_end=health.l19_sleep_window_for_date(date_value)
+        rows=db.execute(text("""select record_time,hrv,spo2,motion_intensity,sleep_state from health_raw
+            where user_id=:owner and record_time>=:start and record_time<:end order by record_time"""),
+            {'owner':user_id,'start':window_start,'end':window_end}).mappings().all()
+        for row in rows:
+            key=sleep_type_key(row['sleep_state'])
+            stage={'AWAKE':0,'LIGHT':1,'DEEP':2,'REM':3}.get(key)
+            stamp=epoch_seconds(row['record_time'])
+            if stage is None or not stamp:continue
+            record={'ts':stamp,'sleepType':stage}
+            hrv=valid_range(row['hrv'],1,200)
+            if hrv is not None:record['hrv']=hrv
+            activity=row['motion_intensity']
+            if activity is not None:record['activity']=float(activity)
+            records.append(record)
+    # Use real start/end intervals only; never expand change points or fill gaps.
+    segments=[]
+    for row in sleep_records(db,user_id,date_value):
+        item=dict(row._mapping)
+        stage={'AWAKE':0,'LIGHT':1,'DEEP':2,'REM':3}.get(sleep_type_key(item.get('type')))
+        start=epoch_seconds(item.get('start_time'));end=epoch_seconds(item.get('end_time'))
+        if stage is not None and start and end and end>start:
+            segments.append({'startTs':start,'endTs':end,'sleepType':stage})
+    segments=list({(r['startTs'],r['endTs'],r['sleepType']):r for r in segments}.values())
+    metrics=metric_streams(rows,epoch_seconds)
+    if not segments:
+        return None,{'source':'upstream','status':'insufficient_data','reason':'real_sleep_segments_required'}
+    context={'source':'sleepOverview','userId':user_id,'date':date_value}
+    return score_result(dedupe_records(records),lambda payload:call_algorithm('/physicalHealth/sleepScore',payload,context=context,timeout=8),bool(settings.sleep_score_base_url),metrics,False,segments=segments)
+
+
 @router.get("/data/sleep/sleepOverview")
 def sleep_overview(request: Request, user: dict = Depends(app_user), db: Session = Depends(get_db)):
-    date_value = date_from_request(request)
-    user_id = int(user["id"])
-    records = sleep_records(db, user_id, date_value)
-    values, prefer_raw_sleep = resolved_sleep_values(db, user_id, date_value, records)
-    start_time, end_time = sleep_values_time_range(db, user_id, date_value, records, prefer_raw_sleep)
-    values = clamp_awake_to_sleep_range(values, start_time, end_time)
-    awake = values["AWAKE"]
-    rem = values["REM"]
-    light = values["LIGHT"]
-    deep = values["DEEP"]
-    nap = values["NAP"]
-    total_sleep_time = rem + light + deep + nap
-    awake_count = resolved_sleep_awake_count(db, user_id, date_value, records, prefer_raw_sleep)
-    return localized_success({
-        "sleepDuration": str(total_sleep_time),
-        "sleepQuality": str(int(calculate_sleep_efficiency(awake, rem, light, deep, nap))),
-        "sleepScore": calculate_sleep_score(awake, rem, light, deep, nap),
-        "awakeCount": awake_count,
-        "algorithm": {},
-    })
+    from app.api.sleep_insight import canonical_payload
+    day = date.fromisoformat(date_from_request(request) or date.today().isoformat())
+    return localized_success(canonical_payload(db, int(user["id"]), day, "overview"))
 
 
 @router.get("/data/sleep/sleepDetail")
 def sleep_detail(request: Request, user: dict = Depends(app_user), db: Session = Depends(get_db)):
-    date_value = date_from_request(request)
-    user_id = int(user["id"])
-    records = sleep_records(db, user_id, date_value)
-    values, prefer_raw_sleep = resolved_sleep_values(db, user_id, date_value, records)
-    summary = daily_summary(db, user_id, date_value) or {}
-    chart_data = raw_sleep_chart_data(db, user_id, date_value) if prefer_raw_sleep else sleep_record_chart_data(records)
-    if not chart_data:
-        chart_data = raw_sleep_chart_data(db, user_id, date_value)
-    return localized_success({
-        "healthScore": summary.get("healthScore"),
-        "latestDesc": summary.get("healthLevel"),
-        "sleepDuration": values["REM"] + values["LIGHT"] + values["DEEP"] + values["NAP"],
-        "type": request.query_params.get("type") or "day",
-        "startDate": date_value,
-        "endDate": date_value,
-        "chartData": chart_data,
-    })
+    from app.api.sleep_insight import canonical_payload
+    day = date.fromisoformat(date_from_request(request) or date.today().isoformat())
+    return localized_success(canonical_payload(db, int(user["id"]), day, "detail"))
 
 
 @router.get("/data/sleep/sleepSegment")
 def sleep_segment(request: Request, user: dict = Depends(app_user), db: Session = Depends(get_db)):
-    date_value = date_from_request(request)
-    user_id = int(user["id"])
-    records = sleep_records(db, user_id, date_value)
-    values, prefer_raw_sleep = resolved_sleep_values(db, user_id, date_value, records)
-    labels = [
-        ("DEEP", "深睡"),
-        ("LIGHT", "浅睡"),
-        ("REM", "快速眼动"),
-        ("AWAKE", "清醒"),
-        ("NAP", "小睡"),
-    ]
-    start_time, end_time = sleep_values_time_range(db, user_id, date_value, records, prefer_raw_sleep)
-    values = clamp_awake_to_sleep_range(values, start_time, end_time)
-    total = sum(values.values())
-    return localized_success({
-        "startTime": start_time,
-        "endTime": end_time,
-        "chartData": [
-            {"time": label, "value": str(round((values[key] / total) * 100) if total else 0)}
-            for key, label in labels
-        ],
-        "chartDataSection": [
-            {"time": label, "value": str(values[key])}
-            for key, label in labels
-        ],
-    })
+    from app.api.sleep_insight import canonical_payload
+    day = date.fromisoformat(date_from_request(request) or date.today().isoformat())
+    return localized_success(canonical_payload(db, int(user["id"]), day, "segment"))
 
 
 @router.get("/data/sleep/sleepSummary")
 def sleep_summary(request: Request, user: dict = Depends(app_user), db: Session = Depends(get_db)):
-    date_value = date_from_request(request)
-    user_id = int(user["id"])
-    records = sleep_records(db, user_id, date_value)
-    values, prefer_raw_sleep = resolved_sleep_values(db, user_id, date_value, records)
-    start_time, end_time = sleep_values_time_range(db, user_id, date_value, records, prefer_raw_sleep)
-    values = clamp_awake_to_sleep_range(values, start_time, end_time)
-    awake = values["AWAKE"]
-    rem = values["REM"]
-    light = values["LIGHT"]
-    deep = values["DEEP"]
-    nap = values["NAP"]
-    sleep_minutes = rem + light + deep + nap
-    bed_time = sleep_range_minutes(start_time, end_time)
-    return localized_success({
-        "sleepMinutes": str(sleep_minutes),
-        "avgSleepMinutes7d": str(sleep_minutes),
-        "bedTime": str(bed_time),
-        "sleepEfficiency": f"{calculate_sleep_efficiency(awake, rem, light, deep, nap):.2f}",
-        "sleepHeartRate": "0",
-        "sleepScore": str(calculate_sleep_score(awake, rem, light, deep, nap)),
-        "lastNightSleepMinutes": "0",
-    })
+    from app.api.sleep_insight import canonical_payload
+    day = date.fromisoformat(date_from_request(request) or date.today().isoformat())
+    return localized_success(canonical_payload(db, int(user["id"]), day, "summary"))
 
 
 @router.get("/data/sleep/raw")
@@ -8660,9 +8870,16 @@ def sleep_raw(request: Request, user: dict = Depends(app_user), db: Session = De
 
 @router.get("/data/sleep/napList")
 def nap_list(request: Request, user: dict = Depends(app_user), db: Session = Depends(get_db)):
-    rows = sleep_records(db, int(user["id"]), date_from_request(request))
-    naps = [row for row in rows if sleep_type_key(dict(row._mapping).get("type")) == "NAP"]
-    return success([camelize_dict(dict(row._mapping)) for row in sorted(naps, key=lambda row: dict(row._mapping).get("start_time") or datetime.min, reverse=True)])
+    owner=int(user['id']);day=request_date_or_today(request)
+    rows=sleep_records(db,owner,day.isoformat())
+    naps=[camelize_dict(dict(row._mapping)) for row in rows if sleep_type_key(dict(row._mapping).get('type'))=='NAP']
+    from app.api.sleep_insight import confirmed_nap_records
+    # Keep manual entries; avoid showing the exact same interval twice.
+    intervals={(coerce_datetime(v.get('startTime')),coerce_datetime(v.get('endTime'))) for v in naps}
+    for nap in confirmed_nap_records(db,owner,day):
+        key=(coerce_datetime(nap['startTime']),coerce_datetime(nap['endTime']))
+        if key not in intervals:naps.append(nap);intervals.add(key)
+    return success(sorted(naps,key=lambda v:coerce_datetime(v.get('startTime')) or datetime.min,reverse=True))
 
 
 @router.post("/data/sleep/addNap")
@@ -8730,7 +8947,10 @@ async def add_nap(request: Request, user: dict = Depends(app_user), db: Session 
 
 
 @router.delete("/data/sleep/deleteNap")
-def delete_nap(id: int, user: dict = Depends(app_user), db: Session = Depends(get_db)):
+def delete_nap(id: str, user: dict = Depends(app_user), db: Session = Depends(get_db)):
+    if id.startswith('confirmed:'):
+        from app.api.sleep_insight import revoke_confirmed_nap
+        return success(revoke_confirmed_nap(db,int(user['id']),id[len('confirmed:'):]))
     result = db.execute(text("delete from sleep_record where id=:id and user_id=:user_id"), {"id": id, "user_id": user["id"]})
     db.commit()
     return success((result.rowcount or 0) > 0)

@@ -1,10 +1,19 @@
 <script setup>
 import { ref } from 'vue';
-import { onPageScroll } from '@dcloudio/uni-app';
+import { useAppearancePage } from '@/appearance/useAppearance';
+import { useDisplayPreferences } from '@/appearance/displayPreferences';
+import V13Header from '@/appearance/V13Header.vue';
+const {isV13}=useAppearancePage();
+const {displayStyle}=useDisplayPreferences();
+const loginError=ref('');
+let live=true;
+onUnload(()=>{live=false;if(isLoggingIn.value||sendingCode.value)uni.hideLoading();});
+import { onPageScroll, onUnload } from '@dcloudio/uni-app';
 import { phoneLogin, getPhoneCode } from '@/common/api/login';
 import { useUserStore } from '@/stores/user';
 import { formatBleErrorMessage } from '@/utils/bleError';
 import { getWechatProfileForNickname } from '@/utils/wechatProfile';
+import { returnAfterLogin } from './returnAfterLogin';
 const userStore = useUserStore();
 
 const scrollTop = ref(0);
@@ -14,16 +23,20 @@ onPageScroll((e) => {
 
 // 协议是否已勾选
 const agreementChecked = ref(false);
+const changeAgreement=(event)=>{if(!isLoggingIn.value)agreementChecked.value=Array.isArray(event.detail?.value)&&event.detail.value.includes('accepted');};
 
 const tips = ref('');
 const seconds = ref(60);
 const codeRef = ref(null);
 const isLoggingIn = ref(false);
+const sendingCode=ref(false);
 const codeChange = (e) => {
   tips.value = typeof e === 'string' ? e : '';
 };
 const start = () => {};
 const showToast = (title) => {
+  if(!live)return;
+  loginError.value=title;
   uni.showToast({
     title,
     icon: 'none',
@@ -32,6 +45,7 @@ const showToast = (title) => {
 };
 const getErrorMessage = (error, fallback) => formatBleErrorMessage(error, fallback);
 const getCode = async () => {
+  if(sendingCode.value||isLoggingIn.value)return;
   // 校验手机号
   if (!phone.value) {
     showToast('请输入手机号');
@@ -42,6 +56,7 @@ const getCode = async () => {
     return;
   }
   if (codeRef.value?.canGetCode) {
+    sendingCode.value=true;
     uni.showLoading({
       title: '正在获取验证码'
     });
@@ -56,12 +71,14 @@ const getCode = async () => {
           }
         }
       );
+      if(!live)return;
       showToast('验证码已发送');
       codeRef.value?.start();
     } catch (error) {
       showToast(getErrorMessage(error, '验证码发送失败'));
     } finally {
-      uni.hideLoading();
+      sendingCode.value=false;
+      if(live)uni.hideLoading();
     }
   } else {
     showToast('倒计时结束后再发送');
@@ -71,7 +88,8 @@ const getCode = async () => {
 const phone = ref('');
 const code = ref('');
 const handlePhoneLogin = async () => {
-  if (isLoggingIn.value) return;
+  if (isLoggingIn.value||sendingCode.value) return;
+  if(userStore.isUploading){showToast('请等待当前设备同步结束后再登录');return;}
   // 校验手机号
   if (!phone.value) {
     showToast('请输入手机号');
@@ -94,14 +112,19 @@ const handlePhoneLogin = async () => {
     showToast('请先同意用户协议');
     return;
   }
+  const loginPhone=String(phone.value).trim(),loginCode=String(code.value);
+  let loginApplied=false;
   isLoggingIn.value = true;
   try {
-    const wxProfile = await getWechatProfileForNickname();
+    const wxProfile = isV13.value ? null : await getWechatProfileForNickname();
+    if(!live)return;
     const res1 = await wx.login();
+    if(!live)return;
+    if(!res1?.code)throw Error('登录凭证获取失败，请重试');
     const res2 = await phoneLogin(
       {
-        phone: phone.value,
-        code: code.value,
+        phone: loginPhone,
+        code: loginCode,
         openIdCode: res1.code
       },
       {
@@ -110,16 +133,20 @@ const handlePhoneLogin = async () => {
         }
       }
     );
-    await userStore.applyLoginResponse(res2, { wxProfile });
+    if(!live)return;
+    await userStore.applyLoginResponse(res2, { wxProfile, resetAccountContext: true });
+    loginApplied=true;
+    if(!live)return;
     uni.showToast({
       title: '登录成功',
       icon: 'success'
     });
+    const lotteryReturn=uni.getStorageSync('qkeer-lottery-return');if(lotteryReturn&&/^[a-f0-9]{32}$/.test(lotteryReturn.id)&&Date.now()-lotteryReturn.at<1800000){uni.removeStorageSync('qkeer-lottery-return');uni.reLaunch({url:'/pagesA/mines/activity-lottery?id='+lotteryReturn.id});return;}if(isV13.value){await returnAfterLogin();return;}
     uni.switchTab({
       url: '/pages/awareness/awareness'
     });
   } catch (error) {
-    showToast(getErrorMessage(error, '登录失败，请稍后再试'));
+    showToast(loginApplied?'账号已登录，但原页面未能打开，请返回后重试':getErrorMessage(error, '登录失败，请稍后再试'));
   } finally {
     isLoggingIn.value = false;
   }
@@ -137,52 +164,61 @@ const validatePhoneNumber = (phone) => {
 };
 
 const leftClick = () => {
-  uni.navigateBack();
+  const fallback=()=>uni.switchTab({url:'/pages/mine/mine'});
+  try{if(getCurrentPages().length<=1){fallback();return;}uni.navigateBack({fail:fallback});}catch{fallback();}
 };
 </script>
 
 <template>
-  <view style="position: relative" class="min-h-screen bg-white">
-    <uv-navbar placeholder @leftClick="leftClick" leftIcon="arrow-left" title="登录" :bgColor="scrollTop > 0 ? '#f1f3f6' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
-    <view style="position: absolute; top: 0; left: 0; width: 100%">
+  <view :style="isV13 ? displayStyle : {}" style="position: relative" class="min-h-screen bg-white" :class="{'v2-account':isV13}">
+    <V13Header v-if="isV13" title="账户与登录" back :back-action="leftClick"/>
+    <uv-navbar v-else placeholder @leftClick="leftClick" leftIcon="arrow-left" title="登录" :bgColor="scrollTop > 0 ? '#f1f3f6' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
+    <view v-if="!isV13" style="position: absolute; top: 0; left: 0; width: 100%">
       <uv-image src="/static/images/bg01.png" width="100%" mode="widthFix"></uv-image>
     </view>
     <view class="pl-30 pr-30 pt-100 pb-100 relative" style="z-index: 1; box-sizing: border-box">
       <view>
         <view class="pb-90 tc-010101">
-          <view class="fs-56 mb-30">手机号</view>
-          <view class="fs-48">登录/注册</view>
+          <view class="fs-56 mb-30">{{isV13?'回到自己的记录前，':'手机号'}}</view>
+          <view class="fs-48">{{isV13?'先确认账号。':'登录/注册'}}</view>
         </view>
         <view>
+          <text v-if="isV13" class="account-label">手机号</text>
           <view class="form-row flex ai-center r-50 bg-white p-40">
-            <view class="country-code fs-36">+86</view>
-            <view class="ml-30 mr-30">|</view>
-            <input v-model="phone" type="number" placeholder="请输入手机号" class="input-phone flex-1 fs-36" :maxlength="11" />
+            <view v-if="!isV13" class="country-code fs-36">+86</view>
+            <view v-if="!isV13" class="ml-30 mr-30">|</view>
+            <input v-model="phone" :disabled="isLoggingIn || sendingCode" type="number" placeholder="请输入手机号" class="input-phone flex-1 fs-36" :maxlength="11" />
           </view>
+          <text v-if="isV13" class="account-label">验证码</text>
           <view class="form-row flex ai-center r-50 bg-white p-40 mt-50">
-            <input v-model="code" type="number" placeholder="请输入验证码" class="input-code flex-1 fs-36" :maxlength="6" />
+            <input v-model="code" :disabled="isLoggingIn" type="number" placeholder="请输入验证码" class="input-code flex-1 fs-36" :maxlength="6" />
             <uv-toast ref="toast"></uv-toast>
             <uv-code ref="codeRef" :seconds="seconds" @start="start" @change="codeChange"></uv-code>
-            <view class="btn-get-code fs-36 t-2e70fc" @click="getCode">{{ tips || '获取验证码' }}</view>
+            <view class="btn-get-code fs-36 t-2e70fc" @click="getCode">{{ sendingCode ? '正在发送…' : tips || '获取验证码' }}</view>
           </view>
 
+          <checkbox-group v-if="isV13" @change="changeAgreement"><view class="agreement-row account-agreement">
+            <label><checkbox value="accepted" :checked="agreementChecked" :disabled="isLoggingIn" color="#225b83"/><text>我已阅读并同意</text></label><view class="fs-24"><text class="t-2e70fc" @click="$uv.route('/pages/login/agreement?type=user')">《用户协议》</text>和<text class="t-2e70fc" @click="$uv.route('/pages/login/agreement?type=privacy')">《隐私政策》</text></view>
+          </view></checkbox-group>
+          <text v-if="loginError" class="login-status" role="status">{{loginError}}</text>
           <view class="flex jc-center ai-center mt-60">
             <view class="flex-1">
               <uv-button
-                :text="isLoggingIn ? '登录中' : '手机号登录'"
-                color="#2E70FC"
-                :customTextStyle="{ 'font-size': '36rpx' }"
+                :text="isLoggingIn ? '登录中' : isV13 ? '确认账号并登录' : '手机号登录'"
+                :color="isV13 ? '#d5e7f3' : '#2E70FC'"
+                :customTextStyle="{ 'font-size': isV13 ? 'var(--v2-body-size,32rpx)' : '36rpx', color:isV13?'#225b83':'#fff' }"
                 :customStyle="{
                   'border-radius': '50rpx',
                   padding: '64rpx 0'
                 }"
-                :disabled="isLoggingIn"
+                :disabled="isLoggingIn || sendingCode"
                 @click="handlePhoneLogin"
               ></uv-button>
             </view>
           </view>
         </view>
-        <view @click="agreementChecked = !agreementChecked" class="agreement-row flex ai-center jc-center footer" style="bottom: 100rpx">
+        <button v-if="isV13" class="account-privacy" @tap="$uv.route('/pagesA/mines/v2Center?section=privacy')">阅读隐私与权限说明 ›</button>
+        <view v-if="!isV13" @click="!isLoggingIn && (agreementChecked = !agreementChecked)" role="checkbox" :aria-checked="agreementChecked" class="agreement-row flex ai-center jc-center footer" style="bottom: 100rpx">
           <view :class="['agreement-checkbox', { checked: agreementChecked }]">
             <text v-if="agreementChecked" class="agreement-checkmark">✓</text>
           </view>
@@ -233,4 +269,36 @@ const leftClick = () => {
   line-height: 1;
   font-weight: 700;
 }
+</style>
+
+<style scoped>
+.v2-account{background:linear-gradient(160deg,#e0edf4 0,#edf5f8 450rpx,#f7fafb 1140rpx)!important;color:#163348;overflow:visible;min-height:100vh}
+.v2-account .login-page{padding:0 46rpx 60rpx;min-height:0}
+.v2-account .login-hero{text-align:left;margin:56rpx 0 36rpx;color:#163348}
+.v2-account .login-title{font-size:var(--v2-heading-size,44rpx);font-weight:500;line-height:1.7;letter-spacing:0}
+.v2-account .login-subtitle{font-size:var(--v2-body-size,30rpx);line-height:1.8;margin-top:24rpx;color:#526b7c;font-weight:400}
+.v2-account .login-btn-primary{background:#d5e7f3;color:#225b83;border-radius:24rpx;font-size:var(--v2-body-size,32rpx)}
+.v2-account .login-mobile-entry{color:#225b83;font-size:var(--v2-body-size,32rpx)}
+.v2-account .agreement-row{position:static!important;margin-top:40rpx;align-items:flex-start;justify-content:flex-start;line-height:1.8}
+.v2-account .agreement-text,.v2-account .agreement-row .fs-24{font-size:var(--v2-caption-size,25rpx);color:#526b7c!important;line-height:1.8}
+.v2-account .agreement-link,.v2-account .t-2e70fc{color:#225b83}
+.v2-account .form-row{border:0;border-bottom:1rpx solid #cadce6;border-radius:0;background:transparent;padding:24rpx 0;flex-wrap:wrap;gap:12rpx}
+.v2-account .form-row input{font-size:var(--v2-body-size,30rpx);min-height:44px;min-width:0}
+.v2-account .country-code,.v2-account .btn-get-code{font-size:var(--v2-body-size,28rpx);line-height:1.8}
+.v2-account .pt-100{padding-top:40rpx}.v2-account .pb-90{padding-bottom:24rpx}.v2-account .fs-56,.v2-account .fs-48{font-size:var(--v2-heading-size,44rpx);font-weight:400;line-height:1.7}
+.login-status{display:block;color:#526b7c;font-size:var(--v2-caption-size,27rpx);line-height:1.8;margin:24rpx 0;overflow-wrap:anywhere}
+</style>
+
+<style scoped>
+.v2-account .account-label{display:block;font-size:var(--v2-caption-size,26rpx);line-height:1.8;color:#526b7c;margin:32rpx 0 14rpx}
+.v2-account .form-row{background:rgba(255,255,255,.8);border:0;border-radius:20rpx;padding:22rpx 28rpx;margin-top:0;gap:16rpx}
+.v2-account .account-agreement{display:flex;gap:16rpx;margin-top:32rpx;min-height:44px}
+.v2-account .agreement-checkbox{border-radius:4rpx;flex:0 0 32rpx;width:32rpx;height:32rpx;margin-top:8rpx;border-color:#526b7c}
+.v2-account .agreement-checkbox.checked{background:#225b83;border-color:#225b83}
+.v2-account .pl-30{padding-left:46rpx}.v2-account .pr-30{padding-right:46rpx}
+.v2-account .btn-get-code{min-height:44px;display:flex;align-items:center}
+</style>
+
+<style scoped>
+.v2-account .account-agreement{display:flex;flex-wrap:wrap;gap:8rpx 14rpx;min-height:44px;justify-content:flex-start}.v2-account .account-agreement label{display:flex;align-items:center;gap:12rpx;font-size:var(--v2-caption-size,26rpx);line-height:1.8;min-height:44px}.v2-account .account-agreement checkbox{flex-shrink:0}.v2-account .account-agreement .agreement-text,.v2-account .account-agreement .fs-24{min-height:44px;display:flex;align-items:center;flex-wrap:wrap}.v2-account .account-privacy{background:transparent;color:#225b83;text-align:left;font-size:var(--v2-body-size,32rpx);line-height:1.7;min-height:44px;height:auto;white-space:normal;margin:32rpx 0;padding:20rpx 0}.account-privacy::after{border:0}
 </style>

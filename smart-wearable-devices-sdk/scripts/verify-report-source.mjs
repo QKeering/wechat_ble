@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {transform} from 'esbuild';
+const code=(await transform(fs.readFileSync('src/pagesA/mines/components/reportSource.ts','utf8'),{loader:'ts',format:'esm'})).code;
+const {sourceValue,sourceValidity,sourceTime}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+assert.equal(sourceValue(0),'0');assert.equal(sourceValue('0'),'0');assert.equal(sourceValue(null),'未提供');assert.equal(sourceValue({}),'内容待核对');
+assert.equal(sourceValidity({validity:'review_required'}),'来源与有效性待核验');assert.equal(sourceValidity({withdrawn:true}),'已停止使用');assert.equal(sourceValidity({sourceVerified:true}),'有效性尚未确认');
+const record={declared:{sampledAt:'2026-11-01T00:30:00Z',timezone:'-02:00'}};
+assert.equal(sourceTime(record),'2026-10-31 22:30:00（UTC-02:00）');
+assert.equal(sourceTime({declared:{sampledAt:'2026-11-01T00:30:00+00:00',timezone:'UTC'}}),'2026-11-01 00:30:00（UTC）');
+for(const declared of [{},{sampledAt:'2026-02-30T00:00:00Z',timezone:'+08:00'},{sampledAt:'2026-11-01T24:00:00Z',timezone:'+08:00'},{sampledAt:'2026-11-01T00:00:00',timezone:'+08:00'},{sampledAt:'bad',timezone:'+08:00'},{...record.declared,timezone:'+15:00'}])assert.equal(sourceTime({declared}),'时间与时区待核对');
+console.log('PASS actual Mini report source: raw zero retained, unknown validity never promoted, original timezone/day preserved, missing/naive/invalid dates remain unknown');

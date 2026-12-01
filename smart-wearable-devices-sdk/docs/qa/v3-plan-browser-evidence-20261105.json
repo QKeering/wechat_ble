@@ -1,0 +1,35 @@
+{
+  "product": "XiaoQing V3",
+  "directory": "E:/qkeer/code/xiaoqing3",
+  "pages": [
+    "P004",
+    "P040",
+    "P041"
+  ],
+  "environment": "isolated local QA, synthetic account/plan only",
+  "verified": [
+    "Separate date and start-time fields rendered",
+    "181 minutes rejected by preview validation",
+    "20 minute draft enters preview with explicit unconfirmed state",
+    "Retaining draft returns to list with continue-draft action",
+    "After viewing a different saved plan, original draft title/time/20-minute duration restored"
+  ],
+  "sourceRequirementsApplied": [
+    "P040 title/context and separate date/time",
+    "1 to 180 minute new/edit frontend limit; existing backend compatibility retained",
+    "P004 preview heading and content summary",
+    "P041 saved receipt heading separate from reminder choice"
+  ],
+  "notPerformed": [
+    "No plan save/stop/feedback request in this check",
+    "No notification permission or sender call",
+    "No production deployment"
+  ],
+  "notVerified": [
+    "All state variants",
+    "Physical devices and other viewport layouts",
+    "Live reminder service"
+  ],
+  "complete": false,
+  "screenshots": "Reviewed inline only; no durable image file"
+}
