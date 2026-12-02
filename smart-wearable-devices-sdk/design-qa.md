@@ -92,3 +92,16 @@ Compared photo/requirements/pending source images. Added phase captions, unselec
 
 ### 2026-11-05 P055 / P056 — partial source implementation
 Compared both report source images. Result/unit ordering, source disclosures, normal typography and independent explanation stage implemented. Explicit explanation return preserves selected report. Source/report regression, type-check and build passed. Native visual and all back-navigation paths remain pending.
+
+## 2026-12-02 — 顶部月历样式
+
+- Scope: `src/components/RecordDateCalendar.vue`, used by the Mini Program home, sleep, activity, vital signs and stress pages.
+- Reference: user-supplied `codex-clipboard-1f8bb4fd-e9ed-479d-9053-663874444ad9.jpg`.
+- Visual evidence: in-app browser rendered the actual component in a local synthetic-data harness; comparison page `http://127.0.0.1:8767/compare.html` displayed source and implementation side by side at 390px CSS width. No production account or health data was used.
+- Reference density normalized to 390px width. Header positioning intentionally reserves the Mini Program status/navigation area; device chrome and the surrounding home page are outside this component scope.
+- Initial comparison found date rows too compact and date weight too light. Changed row height from 104rpx to 128rpx and date weight from 500 to 600; captured and compared again.
+- Post-fix check: white top panel, rounded lower corners, centered Chinese month title, existing library arrow icons in circular controls, Monday-first columns, solid blue record dots and lower-right today button match the requested design direction. No invented pale markers for dates without indexed data.
+- Browser interaction: next/previous month worked; selecting 2026-03-09 closed the panel and returned that exact date; browser console errors: none.
+- Generated Mini Program regression: validates date payload, panel closure, future-date guard, Monday-first March layout, record markers and stale-response exclusion.
+- Visual QA result: passed for the component preview. Native WeChat/device visual verification remains required; browser preview does not certify native scrolling or device safe-area behavior.
+- final result: passed
