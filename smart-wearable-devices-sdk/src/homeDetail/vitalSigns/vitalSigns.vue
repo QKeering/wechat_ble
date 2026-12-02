@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RecordDateCalendar from '@/components/RecordDateCalendar.vue';
 import { useAppearance } from '@/appearance/useAppearance';
 const { isV13 } = useAppearance();
 import {useDisplayPreferences} from '@/appearance/displayPreferences';
@@ -921,7 +922,7 @@ const openTimePicker = () => {
         </view>
       </view>
     </view>
-    <uni-calendar
+    <RecordDateCalendar
       ref="calendar"
       :insert="false"
       :end-date="calendarEndDate"

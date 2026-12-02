@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RecordDateCalendar from '@/components/RecordDateCalendar.vue';
 import V13Today from '@/appearance/V13Today.vue';
 import { useAppearancePage } from '@/appearance/useAppearance';
 import { getSleepGoalMinutes } from '@/utils/goalSettings';
@@ -12319,7 +12320,7 @@ onPullDownRefresh(async () => {
       </view>
       <!-- <uv-calendar ref="calendar" :minDate="minDate" :maxDate="maxDate" @confirm="confirm"></uv-calendar> -->
       <!-- <uv-calendar ref="calendar" mode="single" @confirm="confirm"></uv-calendar> -->
-      <uni-calendar
+      <RecordDateCalendar
         ref="calendar"
         :insert="false"
         :end-date="calendarEndDate"

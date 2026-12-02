@@ -9,7 +9,7 @@
 		}"
 	 @click="choiceDate(weeks)">
 		<view class="uni-calendar-item__weeks-box-item">
-			<text v-if="selected&&weeks.extraInfo" class="uni-calendar-item__weeks-box-circle"></text>
+			<text v-if="selected&&weeks.extraInfo" class="uni-calendar-item__weeks-box-circle" :class="{'uni-calendar-item__record-dot': weeks.extraInfo.data && weeks.extraInfo.data.recordDate}"></text>
 			<text class="uni-calendar-item__weeks-box-text" :class="{
 				'uni-calendar-item--isDay-text': weeks.isDay,
 				'uni-calendar-item--isDay':calendar.fullDate === weeks.fullDate && weeks.isDay,
@@ -144,6 +144,14 @@
 		background-color: $uni-color-error;
 
 	}
+
+    .uni-calendar-item__record-dot {
+        background-color: #2f70ff;
+        border: 1px solid #fff;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+    }
 
 	.uni-calendar-item--disable {
 		background-color: rgba(249, 249, 249, $uni-opacity-disabled);

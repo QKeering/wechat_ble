@@ -6,7 +6,7 @@
 				<view class="uni-calendar__header-btn-box" @click="close">
 					<text class="uni-calendar__header-text uni-calendar--fixed-width">{{cancelText}}</text>
 				</view>
-				<view class="uni-calendar__header-btn-box" @click="confirm">
+				<view v-if="!directSelect" class="uni-calendar__header-btn-box" @click="confirm">
 					<text class="uni-calendar__header-text uni-calendar--fixed-width">{{okText}}</text>
 				</view>
 			</view>
@@ -95,6 +95,7 @@
 		},
 		emits:['close','confirm','change','monthSwitch'],
 		props: {
+            directSelect: { type: Boolean, default: false },
 			date: {
 				type: String,
 				default: ''
@@ -275,7 +276,10 @@
 			 * 变化触发
 			 */
 			change() {
-				if (!this.insert) return
+				if (!this.insert) {
+                    if (this.directSelect && !this.range) this.confirm()
+                    return
+                }
 				this.setEmit('change')
 			},
 			/**

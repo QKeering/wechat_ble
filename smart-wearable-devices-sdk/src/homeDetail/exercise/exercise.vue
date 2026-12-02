@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RecordDateCalendar from '@/components/RecordDateCalendar.vue';
 // @ts-nocheck
 import { useAppearance } from '@/appearance/useAppearance';
 import V13Header from '@/appearance/V13Header.vue';
@@ -315,7 +316,7 @@ defineExpose({
         </view>
       </view>
     </view>
-    <uni-calendar
+    <RecordDateCalendar
       ref="calendar"
       :insert="false"
       :end-date="calendarEndDate"
