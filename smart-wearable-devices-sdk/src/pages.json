@@ -23,20 +23,21 @@
         "enablePullDownRefresh": true
       }
     },
-    {
-      "path": "pages/health/growth-girlfriend",
-      "style": {
-        "navigationBarTitleText": "Ai lab",
-        "navigationStyle": "custom"
-      }
-    },
-    {
-      "path": "pages/awareness/aiApply",
-      "style": {
-        "navigationBarTitleText": "AI Lab申请",
-        "navigationStyle": "custom"
-      }
-    },
+    // AI 智能体相关页面暂时下线，入口已从健康页移除。
+    // {
+    //   "path": "pages/health/growth-girlfriend",
+    //   "style": {
+    //     "navigationBarTitleText": "Ai lab",
+    //     "navigationStyle": "custom"
+    //   }
+    // },
+    // {
+    //   "path": "pages/awareness/aiApply",
+    //   "style": {
+    //     "navigationBarTitleText": "AI Lab申请",
+    //     "navigationStyle": "custom"
+    //   }
+    // },
     {
       "path": "pages/mine/mine",
       "style": {

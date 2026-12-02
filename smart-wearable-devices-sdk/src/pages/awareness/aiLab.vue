@@ -104,14 +104,16 @@ const handleApplyClick = () => {
       title: t('申请未通过'),
       content: t('拒绝原因：{remark}', { remark: remark.value }),
       confirmText: t('重新申请'),
-      success: ({ confirm }) => {
-        if (confirm) uni.navigateTo({ url: '/pages/awareness/aiApply' });
+      success: () => {
+        // AI 智能体页面路由已注释下线（见 src/pages.json），暂不跳转。
+        // if (confirm) uni.navigateTo({ url: '/pages/awareness/aiApply' });
       }
     });
     return;
   }
 
-  uni.navigateTo({ url: '/pages/awareness/aiApply' });
+  // AI 智能体页面路由已注释下线（见 src/pages.json），暂不跳转。
+  // uni.navigateTo({ url: '/pages/awareness/aiApply' });
 };
 
 const fetchApplyStatus = async () => {

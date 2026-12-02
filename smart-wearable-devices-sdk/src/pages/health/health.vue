@@ -9,7 +9,6 @@ import { useUserStore } from '@/stores/user';
 import { useRingStore } from '@/stores';
 import { useRingBLE } from '@/composables/useRingBLE';
 import { getBindInfo } from '@/common/api/device';
-import AiLab from '../awareness/aiLab.vue';
 import { formatBleErrorMessage } from '@/utils/bleError';
 import { normalizeHealthLevel } from '@/utils/healthText';
 import { formatHealthDateRangeText, formatHealthTrendText } from '@/utils/healthOverviewText';
@@ -330,11 +329,6 @@ onPullDownRefresh(async () => {
           <view class="period-date">{{ healthDateRangeDisplay }}</view>
           <view class="period-label fs-24">{{ t('本周') }}</view>
         </view>
-      </view>
-
-      <!-- AI 健康智能体 -->
-      <view class="module mt-30">
-        <AiLab />
       </view>
 
       <view class="score-card mt-30 r-50 bg-white p-40">
