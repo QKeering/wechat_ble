@@ -6,6 +6,7 @@ import { moveCalendarMonth } from '@/pagesA/mines/components/historyCalendar';
 import { useUserStore } from '@/stores/user';
 
 defineOptions({ inheritAttrs: false });
+const emit = defineEmits(['confirm', 'change', 'close', 'monthSwitch']);
 const calendar = ref<any>(null);
 const user = useUserStore();
 const markedDates = ref<any[]>([]);
@@ -40,6 +41,12 @@ function open() {
 
 function monthSwitch(value: { year: number; month: number }) {
   void loadDates(value.year, value.month);
+  emit('monthSwitch', value);
+}
+
+function confirmDate(value: any) {
+  ++requestVersion;
+  emit('confirm', value);
 }
 
 function close() {
@@ -52,5 +59,6 @@ defineExpose({ open, close });
 
 <template>
   <UniCalendar ref="calendar" v-bind="$attrs" :direct-select="true"
-    :selected="markedDates" @monthSwitch="monthSwitch" />
+    :selected="markedDates" @monthSwitch="monthSwitch" @confirm="confirmDate"
+    @change="emit('change', $event)" @close="emit('close', $event)" />
 </template>
