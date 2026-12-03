@@ -693,6 +693,17 @@ const isLegacyHistoryUploadSafeToDelete = (uploadResult: unknown) => {
   return Number(result.count) > 0 || Number(result.storedCount) > 0;
 };
 
+// RW uploads may be intentionally skipped (for example on a device mismatch)
+// while still resolving. Treat that as a failed notification instead of a
+// successful upload so the UI and retry logic do not advance.
+const isRwHistoryUploadSuccessful = (uploadResult: unknown) => {
+  if (!uploadResult) return false;
+  if (typeof uploadResult !== 'object') return true;
+  const result = uploadResult as Record<string, any>;
+  if (result.skipped === true || result.uploaded === false || result.backendUploaded === false) return false;
+  return true;
+};
+
 export const syncLegacyHistory = async (adapter: LegacyRingAdapter, runtime?: RingBleRuntime, options: SyncLegacyHistoryOptions = {}): Promise<SyncLegacyHistoryResult> => {
   const sinceTimestamp = options.sinceTimestamp;
   const timeoutMs = options.timeoutMs ?? 20000;
@@ -748,10 +759,12 @@ export const syncLegacyHistory = async (adapter: LegacyRingAdapter, runtime?: Ri
         runtime?.onParsedData?.(parsedWithDevice);
 
         let uploadResult: unknown;
+        let uploadSucceeded = false;
         if (recordsWithDevice.length > 0 && options.skipUpload !== true) {
           notifyUploadStatus('uploading');
           uploadResult = await runtime?.uploadHistoricalRecords?.(recordsWithDevice, parsedWithDevice);
-          notifyUploadStatus('success');
+          uploadSucceeded = isRwHistoryUploadSuccessful(uploadResult);
+          notifyUploadStatus(uploadSucceeded ? 'success' : 'failed');
         }
 
         let deleted = false;
@@ -774,7 +787,7 @@ export const syncLegacyHistory = async (adapter: LegacyRingAdapter, runtime?: Ri
           status: parsedWithDevice.status || (recordsWithDevice.length > 0 ? 'success' : 'empty'),
           records: recordsWithDevice,
           parsed: parsedWithDevice,
-          uploaded: Boolean(uploadResult),
+          uploaded: uploadSucceeded,
           deleted
         };
       } catch (error) {
@@ -1639,6 +1652,24 @@ const isMacSameAsDeviceId = (mac?: unknown, deviceId?: unknown) => {
 
 const attachDeviceIdentityToParsed = (parsed: RingParsedData, device?: RingDeviceInfo): RingParsedData => {
   const identity = getDeviceIdentityPayload(device);
+  const isRwDevice = resolveRingProtocol(device || parsed) === 'rw';
+  if (isRwDevice && identity.mac) {
+    // RW uploads are matched by the stable MAC. Never let a compact or
+    // deviceId-derived identity override it, otherwise history is dropped or
+    // attributed to another account.
+    return {
+      ...parsed,
+      deviceId: parsed.deviceId || identity.deviceId,
+      uniMacId: identity.mac,
+      mac: identity.mac,
+      deviceName: parsed.deviceName || identity.deviceName,
+      advertis: {
+        ...(parsed.advertis && typeof parsed.advertis === 'object' ? parsed.advertis : {}),
+        ...(identity.advertis && typeof identity.advertis === 'object' ? identity.advertis : {}),
+        macInfo: identity.mac
+      }
+    };
+  }
   return {
     ...parsed,
     deviceId: parsed.deviceId || identity.deviceId,
@@ -1651,6 +1682,21 @@ const attachDeviceIdentityToParsed = (parsed: RingParsedData, device?: RingDevic
 
 const attachDeviceIdentityToRecord = (record: Record<string, any>, device?: RingDeviceInfo) => {
   const identity = getDeviceIdentityPayload(device);
+  const isRwDevice = resolveRingProtocol(device || record) === 'rw';
+  if (isRwDevice && identity.mac) {
+    return {
+      ...record,
+      deviceId: record.deviceId || identity.deviceId,
+      uniMacId: identity.mac,
+      mac: identity.mac,
+      deviceName: record.deviceName || identity.deviceName,
+      advertis: {
+        ...(record.advertis && typeof record.advertis === 'object' ? record.advertis : {}),
+        ...(identity.advertis && typeof identity.advertis === 'object' ? identity.advertis : {}),
+        macInfo: identity.mac
+      }
+    };
+  }
   return {
     ...record,
     deviceId: record.deviceId || identity.deviceId,

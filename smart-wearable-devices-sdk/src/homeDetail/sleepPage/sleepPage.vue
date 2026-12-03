@@ -10,6 +10,7 @@ import sleepScore from '@/homeDetail/sleepPage/components/sleepScore.vue';
 import sleepNap from '@/homeDetail/sleepPage/components/sleepNap.vue';
 
 import { getDateInfo, getYesterday, getBeforeYesterday, formatLocalDate } from '@/utils/utils.js';
+import { isSuspiciousRwSleepRecord } from '@/utils/sleepDataQuality';
 import HeartRate from '@/homeDetail/vitalSigns/components/heartRate.vue';
 import oxyGen from '@/homeDetail/vitalSigns/components/oxyGen.vue';
 import heartRateVariability from '@/homeDetail/vitalSigns/components/heartRateVariability.vue';
@@ -462,6 +463,25 @@ const displaySleepSegmentObj = computed(() => {
     chartDataSection: hasAnalysisSection ? analysisSection : hasBackendSection ? segment.chartDataSection : fallbackSection
   };
 });
+
+const getSleepStageMinutes = (section: any[] | undefined, stageName: string) => {
+  if (!Array.isArray(section)) return 0;
+  return section.reduce((total, item: any) => (item?.time === stageName ? total + toPositiveNumber(item?.value) : total), 0);
+};
+
+const hasSuspiciousRwSleepData = computed(() => {
+  const overviewMinutes = getOverviewSleepDurationMinutes();
+  const displayMinutes = toPositiveNumber(displaySleepDetailObj.value?.sleepDuration);
+  const section = displaySleepSegmentObj.value?.chartDataSection;
+  return isSuspiciousRwSleepRecord({
+    protocol: getCurrentRingProtocol(),
+    durationMinutes: Math.max(overviewMinutes, displayMinutes),
+    awakeMinutes: getSleepStageMinutes(section, '清醒'),
+    awakeCount: (sleepOverviewObj.value as any)?.awakeCount
+  });
+});
+
+const isSleepQualityCard = (cardId: string) => ['sleepScore', 'sleepInterval', 'subjectiveSleepScore'].includes(cardId);
 
 const displaySleepTimelineSegmentObj = computed(() => {
   const segment = displaySleepSegmentObj.value || {};
@@ -1304,7 +1324,12 @@ defineExpose({
     </view>
 
     <view v-else>
+      <view v-if="hasSuspiciousRwSleepData" class="sleep-data-quality-notice">
+        <text class="sleep-data-quality-notice__title">{{ t('本次睡眠数据待确认') }}</text>
+        <text class="sleep-data-quality-notice__body">{{ t('检测到戒指在醒来后仍持续记录睡眠。本次睡眠时长、区间和评分暂不展示，也不作为健康结论。') }}</text>
+      </view>
       <view v-for="cardId in visibleListData" :key="cardId">
+        <template v-if="!hasSuspiciousRwSleepData || !isSleepQualityCard(cardId)">
         <sleepTime v-if="cardId === 'subjectiveSleepScore'" :sleepDetailObj="displaySleepDetailObj" :sleepSegmentObj="displaySleepTimelineSegmentObj">
           <DetailInfo id="sleep_duration" v-model:isPopupActive="isPopupActive" size="small" style="margin-left: 6rpx"></DetailInfo>
         </sleepTime>
@@ -1326,6 +1351,7 @@ defineExpose({
         <temperature v-else-if="cardId === 'skinTemperature'" :temperatureData="displayTemperatureObj" :isHeartTate="false" />
         <sleepNap v-else-if="cardId === 'napRecord'" @refresh="getSleepNapList" :sleepNapList="sleepNapList" :currentDate="selectedSleepPageDate" />
         <eventSummary v-else-if="cardId === 'activitySummary'" :sleepSummaryObj="sleepSummaryObj" />
+        </template>
       </view>
       <view @tap="jumpEdit" class="bg-white r-50 flex ai-center jc-center p-30">
         <view class="flex ai-center jc-center">
@@ -1397,5 +1423,25 @@ defineExpose({
 }
 .calendar-day--selected {
   background: #2e70fc;
+}
+.sleep-data-quality-notice {
+  display: flex;
+  margin-bottom: 30rpx;
+  padding: 30rpx;
+  flex-direction: column;
+  border: 2rpx solid #ffd8a8;
+  border-radius: 32rpx;
+  background: #fff8ed;
+}
+.sleep-data-quality-notice__title {
+  color: #b65a00;
+  font-size: 32rpx;
+  font-weight: 600;
+}
+.sleep-data-quality-notice__body {
+  margin-top: 12rpx;
+  color: #8b5a2b;
+  font-size: 26rpx;
+  line-height: 1.6;
 }
 </style>

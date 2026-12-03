@@ -72,6 +72,7 @@ const getIsIOS = () => {
 const RW_BUSINESS_HISTORY_PAGE_TIMEOUT_MS = 5000;
 const SLEEP_HISTORY_LOOKBACK_DAYS = 1;
 const EMPTY_HISTORY_FALLBACK_TIMEOUT_MS = 5000;
+const RW_MISSING_STEP_SLEEP_FALLBACK_TIMEOUT_MS = 12000;
 const MISSING_VITAL_HISTORY_FALLBACK_TIMEOUT_MS = 5000;
 const HISTORY_PAGE_LOCAL_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const HISTORY_PAGE_UPLOAD_ENDPOINT = '/app/data/sync';
@@ -83,6 +84,10 @@ const HISTORY_PAGE_PENDING_UPLOAD_STORAGE_KEY = 'qkeer:rw-history-page-pending-u
 const HISTORY_PAGE_PENDING_UPLOAD_MAX_COUNT = 300;
 const HISTORY_PAGE_UPLOADED_RECORD_KEYS_STORAGE_KEY = 'qkeer:rw-history-page-uploaded-record-keys:v1';
 const HISTORY_PAGE_UPLOADED_RECORD_KEYS_MAX_COUNT = 2000;
+// Records the backend keeps rejecting are retried a bounded number of times.
+// After that the pending set is quarantined (kept in storage, excluded from
+// uploads) so it cannot block every future sync or the publication barrier.
+const HISTORY_PAGE_PENDING_MAX_ATTEMPTS = 5;
 const HISTORY_PAGE_SLEEP_BACKFILL_SECONDS = 24 * 60 * 60;
 const HISTORY_PAGE_VITAL_BACKFILL_SECONDS = 24 * 60 * 60;
 const HISTORY_PAGE_BACKEND_UPLOAD_ALLOWED_PAGES = new Set(['awareness', 'home']);
@@ -159,7 +164,12 @@ const shiftHistoryPageLocalDate = (date: string, deltaDays: number) => {
 };
 
 const hasSleepHistoryDataType = (dataTypes: RwHistoryDataName[]) =>
-  dataTypes.some((type) => `${type || ''}`.toLowerCase().replace(/[\s_-]/g, '').includes('sleep'));
+  dataTypes.some((type) =>
+    `${type || ''}`
+      .toLowerCase()
+      .replace(/[\s_-]/g, '')
+      .includes('sleep')
+  );
 
 const hasStepOrSleepHistoryDataType = (dataTypes: RwHistoryDataName[]) =>
   dataTypes.some((type) => {
@@ -219,8 +229,7 @@ const getExpectedVitalHistoryMetrics = (dataTypes: RwHistoryDataName[]) => {
 const getMissingVitalHistoryMetrics = (dataTypes: RwHistoryDataName[], metricCounts: Record<string, number>) =>
   getExpectedVitalHistoryMetrics(dataTypes).filter((metric) => !metricCounts[metric]);
 
-const getVitalFallbackDataTypes = (metrics: HistoryPageVitalMetric[]) =>
-  Array.from(new Set(metrics.flatMap((metric) => HISTORY_PAGE_VITAL_METRIC_DATA_TYPES[metric] || [])));
+const getVitalFallbackDataTypes = (metrics: HistoryPageVitalMetric[]) => Array.from(new Set(metrics.flatMap((metric) => HISTORY_PAGE_VITAL_METRIC_DATA_TYPES[metric] || [])));
 
 const getHistoryPageStartDate = (date: string, dataTypes: RwHistoryDataName[], readAll = false) => {
   const trimmed = `${date || ''}`.trim();
@@ -380,11 +389,7 @@ const countHistoryPageRecordMetrics = (records: Array<Record<string, any>> = [])
       bump('bloodPressure');
     }
     if (isPlausibleTemperature(metrics.temperature) || (/temperature|temp/.test(typeText) && isPlausibleTemperature(typedValue))) bump('temperature');
-    if (
-      isValidSleepState(metrics.sleepState) ||
-      isPositiveMetric(metrics.sleepDuration) ||
-      (/sleep/.test(typeText) && isValidSleepState(typedValue))
-    ) {
+    if (isValidSleepState(metrics.sleepState) || isPositiveMetric(metrics.sleepDuration) || (/sleep/.test(typeText) && isValidSleepState(typedValue))) {
       bump('sleep');
     }
   });
@@ -400,6 +405,11 @@ interface HistoryPagePendingUpload {
   dataList: RingHistorySubmitRecord[];
   updatedAt: number;
   attemptCount: number;
+  // Retry identity: reusing the same session/batch id lets the backend replay
+  // a request whose response was lost instead of processing it twice.
+  uploadSessionId?: string;
+  batchId?: string;
+  recordSetHash?: string;
 }
 
 interface HistoryPageUploadedRecordKeys {
@@ -421,7 +431,10 @@ const readHistoryPagePendingUpload = (): HistoryPagePendingUpload | null => {
       deviceMac: String(record.deviceMac),
       dataList,
       updatedAt: Number(record.updatedAt || 0),
-      attemptCount: Number(record.attemptCount || 0)
+      attemptCount: Number(record.attemptCount || 0),
+      uploadSessionId: record.uploadSessionId ? String(record.uploadSessionId) : undefined,
+      batchId: record.batchId ? String(record.batchId) : undefined,
+      recordSetHash: record.recordSetHash ? String(record.recordSetHash) : undefined
     };
   } catch {
     return null;
@@ -448,8 +461,36 @@ const getHistoryPageSubmitRecordKey = (record: RingHistorySubmitRecord) =>
     dateRef: record.dateRef
   });
 
+const hashHistoryPageUploadText = (value: string) => {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+};
+
+// The record-set hash identifies one exact pending payload (order-sensitive).
+// It lets a retry reuse the same batch id without ever reusing it for a
+// different payload, which the backend would reject as a batch id conflict.
+const getHistoryPageSubmitRecordSetHash = (records: RingHistorySubmitRecord[]) => hashHistoryPageUploadText(records.map(getHistoryPageSubmitRecordKey).join('|'));
+
+const areHistoryPageRecordSetsIdentical = (left: RingHistorySubmitRecord[], right: RingHistorySubmitRecord[]) =>
+  left.length === right.length && left.every((record, index) => getHistoryPageSubmitRecordKey(record) === getHistoryPageSubmitRecordKey(right[index]));
+
+const buildHistoryPageBatchId = (uploadSessionId: string, deviceMac: string, records: RingHistorySubmitRecord[]) => {
+  const timestamps = records.map((record) => getRingHistoryRecordSyncUnixTime(record) || 0).filter((timestamp) => timestamp > 0);
+  const fromTimestamp = timestamps.length ? Math.min(...timestamps) : 0;
+  const toTimestamp = timestamps.length ? Math.max(...timestamps) : 0;
+  const normalizedMac = normalizeHistoryPageSignatureMac(deviceMac) || 'unknown';
+  return `${normalizedMac}:${uploadSessionId}:1:${fromTimestamp}-${toTimestamp}:${getHistoryPageSubmitRecordSetHash(records)}`;
+};
+
 const normalizeHistoryPageSignatureMac = (deviceMac: string) =>
-  `${deviceMac || ''}`.trim().toUpperCase().replace(/[^0-9A-F]/g, '');
+  `${deviceMac || ''}`
+    .trim()
+    .toUpperCase()
+    .replace(/[^0-9A-F]/g, '');
 
 const pruneHistoryPageUploadSignatures = (now = Date.now()) => {
   runningHistoryPageUploadSignatures.forEach((startedAt, signature) => {
@@ -464,12 +505,7 @@ const pruneHistoryPageUploadSignatures = (now = Date.now()) => {
   });
 };
 
-const getHistoryPageUploadSignature = (
-  deviceMac: string,
-  protocol: string,
-  submitRecords: RingHistorySubmitRecord[],
-  rawFrames: RingRawHistoryFrame[]
-) => {
+const getHistoryPageUploadSignature = (deviceMac: string, protocol: string, submitRecords: RingHistorySubmitRecord[], rawFrames: RingRawHistoryFrame[]) => {
   const submitKeys = submitRecords
     .filter((record) => Boolean(record?.recordTime))
     .map((record) => getHistoryPageSubmitRecordKey(record))
@@ -480,12 +516,7 @@ const getHistoryPageUploadSignature = (
     .map((hash) => String(hash))
     .sort();
   if (submitKeys.length === 0 && rawKeys.length === 0) return '';
-  return [
-    normalizeHistoryPageSignatureMac(deviceMac),
-    `${protocol || 'legacy'}`.toLowerCase(),
-    submitKeys.join('|'),
-    rawKeys.join('|')
-  ].join('::');
+  return [normalizeHistoryPageSignatureMac(deviceMac), `${protocol || 'legacy'}`.toLowerCase(), submitKeys.join('|'), rawKeys.join('|')].join('::');
 };
 
 const claimHistoryPageUploadSignature = (signature: string) => {
@@ -526,13 +557,18 @@ const mergeHistoryPageSubmitRecords = (...groups: RingHistorySubmitRecord[][]) =
 const writeHistoryPagePendingUpload = (
   deviceMac: string,
   dataList: RingHistorySubmitRecord[],
-  attemptCount: number
+  attemptCount: number,
+  identity: { uploadSessionId?: string; batchId?: string; recordSetHash?: string } = {}
 ): HistoryPagePendingUpload | null => {
+  const mergedDataList = mergeHistoryPageSubmitRecords(dataList);
   const pending: HistoryPagePendingUpload = {
     deviceMac,
-    dataList: mergeHistoryPageSubmitRecords(dataList),
+    dataList: mergedDataList,
     updatedAt: Date.now(),
-    attemptCount
+    attemptCount,
+    uploadSessionId: identity.uploadSessionId,
+    batchId: identity.batchId,
+    recordSetHash: identity.recordSetHash || getHistoryPageSubmitRecordSetHash(mergedDataList)
   };
   if (pending.dataList.length === 0) return null;
   try {
@@ -583,10 +619,7 @@ const writeHistoryPageUploadedRecordKeys = (deviceMac: string, keys: string[]) =
   }
 };
 
-const filterAlreadyUploadedHistoryPageRecords = (
-  records: RingHistorySubmitRecord[],
-  uploadedKeys: Set<string>
-) => {
+const filterAlreadyUploadedHistoryPageRecords = (records: RingHistorySubmitRecord[], uploadedKeys: Set<string>) => {
   const submitRecords: RingHistorySubmitRecord[] = [];
   const alreadyUploadedRecords: RingHistorySubmitRecord[] = [];
   records.forEach((record) => {
@@ -604,12 +637,7 @@ const isHistoryPageSleepSubmitRecord = (record: RingHistorySubmitRecord) => {
   const sourceType = String((record as Record<string, any>)?.sourceType || '').toLowerCase();
   if (sourceType === 'l19_sleep_segment' || sourceType.startsWith('rw_sleep')) return true;
   return Boolean(
-    record.sleepState != null ||
-      record.sleepType != null ||
-      record.sleepDuration != null ||
-      (record as Record<string, any>).sleepTime != null ||
-      record.startTime ||
-      record.endTime
+    record.sleepState != null || record.sleepType != null || record.sleepDuration != null || (record as Record<string, any>).sleepTime != null || record.startTime || record.endTime
   );
 };
 
@@ -661,6 +689,9 @@ const summarizeHistoryPageSubmitResponse = (response: unknown) => {
     healthCount: summarySource.healthCount,
     sleepCount: summarySource.sleepCount,
     failCount: summarySource.failCount,
+    acceptedCount: summarySource.acceptedCount,
+    dataStatus: summarySource.dataStatus,
+    hasGap: summarySource.hasGap,
     healthWriteMs: summarySource.healthWriteMs,
     sleepWriteMs: summarySource.sleepWriteMs,
     deviceUpdateMs: summarySource.deviceUpdateMs,
@@ -690,13 +721,7 @@ const isHistoryPageRawPersistedBySubmit = (response: unknown, expectedRawFrameCo
   const rawFrameCount = Number(summary.rawFrameCount || 0);
   const rawStoredCount = Number(summary.rawStoredCount || 0);
   const rawUpdatedCount = Number(summary.rawUpdatedCount || 0);
-  return (
-    summary.rawStored === true ||
-    rawStatus === 'done' ||
-    rawStoredCount > 0 ||
-    rawUpdatedCount > 0 ||
-    rawFrameCount >= expectedRawFrameCount
-  );
+  return summary.rawStored === true || rawStatus === 'done' || rawStoredCount > 0 || rawUpdatedCount > 0 || rawFrameCount >= expectedRawFrameCount;
 };
 
 const isHistoryPageSubmitResponseSuccessful = (response: unknown) => {
@@ -705,6 +730,33 @@ const isHistoryPageSubmitResponseSuccessful = (response: unknown) => {
   if (Number.isFinite(code) && code !== 0 && code !== 200) return false;
   if (summary.success === false) return false;
   return summary.hasResponse;
+};
+
+// HTTP 200 does not mean every record was stored: /data/sync reports rejected
+// records through failCount/dataStatus/hasGap while still returning code 200.
+// Treat any partial acceptance as a failed batch so the records stay pending
+// instead of being marked uploaded and silently dropped.
+const getHistoryPageSubmitAcceptanceFailure = (response: unknown, expectedCount: number): { reason: string; detail: Record<string, unknown> } | null => {
+  const summary = summarizeHistoryPageSubmitResponse(response);
+  const failCount = Number(summary.failCount);
+  const acceptedCount = Number(summary.acceptedCount);
+  const dataStatus = String(summary.dataStatus || '').toLowerCase();
+  if (Number.isFinite(failCount) && failCount > 0) {
+    return {
+      reason: 'fail-count',
+      detail: { failCount, acceptedCount: Number.isFinite(acceptedCount) ? acceptedCount : undefined }
+    };
+  }
+  if (Number.isFinite(acceptedCount) && acceptedCount < expectedCount) {
+    return { reason: 'accepted-count-short', detail: { acceptedCount, expectedCount } };
+  }
+  if (dataStatus === 'failed') {
+    return { reason: 'data-status-failed', detail: { dataStatus } };
+  }
+  if (summary.hasGap === true) {
+    return { reason: 'accepted-with-gap', detail: {} };
+  }
+  return null;
 };
 
 const createHistoryPageSubmitResponseError = (response: unknown) => {
@@ -778,15 +830,7 @@ const summarizeHistoryPageQueryResponse = (response: unknown) => {
           'glucose',
           'sugar'
         ]),
-        bloodPressure: pickHistoryPageRecordValue(payloadObject, [
-          'bloodPressure',
-          'blood_pressure',
-          'bloodPressureValue',
-          'blood_pressure_value',
-          'bp',
-          'bpValue',
-          'bp_value'
-        ]),
+        bloodPressure: pickHistoryPageRecordValue(payloadObject, ['bloodPressure', 'blood_pressure', 'bloodPressureValue', 'blood_pressure_value', 'bp', 'bpValue', 'bp_value']),
         systolic: pickHistoryPageRecordValue(payloadObject, ['systolic', 'systolicValue', 'systolicAvg', 'sbp', 'sp', 'highPressure', 'bloodPressureHigh']),
         diastolic: pickHistoryPageRecordValue(payloadObject, ['diastolic', 'diastolicValue', 'diastolicAvg', 'dbp', 'dp', 'lowPressure', 'bloodPressureLow']),
         stepCount: pickHistoryPageRecordValue(payloadObject, ['stepCount', 'steps', 'totalSteps'])
@@ -810,15 +854,9 @@ export const useRingBusinessHistoryPageSync = () => {
   const ringStore = useRingStore();
   const userStore = useUserStore();
 
-  const hasProtocolCandidate = (device?: Record<string, unknown> | null) =>
-    Boolean(device?.protocol || device?.deviceId || device?.mac || device?.name || device?.deviceName);
+  const hasProtocolCandidate = (device?: Record<string, unknown> | null) => Boolean(device?.protocol || device?.deviceId || device?.mac || device?.name || device?.deviceName);
   const getProtocolCandidate = () => {
-    const candidates = [
-      ringBle.deviceInfo.value,
-      ringStore.deviceInfo,
-      userStore.deviceInfo,
-      ringStore.boundDevice
-    ];
+    const candidates = [ringBle.deviceInfo.value, ringStore.deviceInfo, userStore.deviceInfo, ringStore.boundDevice];
     const candidate = candidates.find((device) => hasProtocolCandidate(device as Record<string, unknown>)) as RingDeviceInfo | undefined;
     if (!candidate) return {};
     return {
@@ -876,33 +914,32 @@ export const useRingBusinessHistoryPageSync = () => {
     return Array.from(keyedFrames.values());
   };
 
+  // Every result that contributes records must itself be a complete read.
+  // A focused fallback finishing successfully must not upgrade a partially
+  // read primary result to "device read done" — that would let the backend
+  // publish summaries computed from incomplete data.
   const isHistoryPageDeviceReadDone = (results: Array<unknown>) => {
     if (!results.length) return false;
-    return results.some((result) => {
+    return results.every((result) => {
       const candidates: Array<Record<string, any>> = [];
       if (result && typeof result === 'object') {
         candidates.push(result as Record<string, any>);
         const parsed = (result as Record<string, any>).parsed;
         if (parsed && typeof parsed === 'object') candidates.push(parsed as Record<string, any>);
       }
+      if (
+        candidates.some(
+          (candidate) => String(candidate.status || '').toLowerCase() === 'partial' || candidate.partial === true || candidate.complete === false || candidate.isComplete === false
+        )
+      ) {
+        return false;
+      }
       return isRingHistoryReadComplete(candidates as any);
     });
   };
 
-  const uploadHistoryPageRecords = async (
-    records: Array<Record<string, any>>,
-    details: Record<string, unknown>,
-    sinceTimestamp: number,
-    rawResults: Array<unknown> = []
-  ) => {
-    const deviceMac = getRingSubmitDeviceMac(
-      userStore,
-      getIsIOS(),
-      ringBle.deviceInfo.value,
-      ringStore.deviceInfo,
-      ringStore.boundDevice,
-      getProtocolCandidate()
-    );
+  const uploadHistoryPageRecords = async (records: Array<Record<string, any>>, details: Record<string, unknown>, sinceTimestamp: number, rawResults: Array<unknown> = []) => {
+    const deviceMac = getRingSubmitDeviceMac(userStore, getIsIOS(), ringBle.deviceInfo.value, ringStore.deviceInfo, ringStore.boundDevice, getProtocolCandidate());
     if (!deviceMac) {
       appendRingDiagnosticLog('RW PAGE', 'history-page-upload-skip', {
         ...details,
@@ -917,9 +954,7 @@ export const useRingBusinessHistoryPageSync = () => {
     const uploadDeviceReadDone = isHistoryPageDeviceReadDone(rawResults);
     const uploadCoverageStatus = uploadDeviceReadDone ? 'complete' : 'partial';
     const uploadPartial = !uploadDeviceReadDone;
-    let rawSubmitResponse: unknown = rawFrames.length > 0
-      ? { rawStatus: 'pending', rawFrameCount: rawFrames.length }
-      : { rawStatus: 'none', rawFrameCount: 0 };
+    let rawSubmitResponse: unknown = rawFrames.length > 0 ? { rawStatus: 'pending', rawFrameCount: rawFrames.length } : { rawStatus: 'none', rawFrameCount: 0 };
     if (false && rawFrames.length > 0) {
       try {
         rawSubmitResponse = await submitRingHistoryRawFrames({ deviceMac, frames: rawFrames }, getHistoryPageSilentRequestConfig());
@@ -944,38 +979,72 @@ export const useRingBusinessHistoryPageSync = () => {
       const unixTime = getRingHistoryRecordSyncUnixTime(record);
       return !unixTime || unixTime <= maxVisibleTimestamp;
     });
-    const filteredRecords = visibleRecords.filter((record) => {
-      const unixTime = getRingHistoryRecordSyncUnixTime(record);
-      const recordSubmitPreview = buildRingHistorySubmitRecords([record] as any, sinceTimestamp);
-      const recordSinceTimestamp =
-        sinceTimestamp && recordSubmitPreview.length > 0
-          ? Math.min(...recordSubmitPreview.map((item) => getHistoryPageRecordBackfillSinceTimestamp(item, sinceTimestamp)))
-          : sinceTimestamp;
-      if (recordSinceTimestamp && unixTime && unixTime < recordSinceTimestamp) return true;
-      return recordSubmitPreview.length === 0;
-    });
     const currentSubmitRecords = buildRingHistorySubmitRecords(visibleRecords as any, sinceTimestamp);
     const uploadCheckpointProtocol = uploadProtocol;
     const uploadLastReadTimestamp = getDeviceHistoryCheckpoint(deviceMac, uploadCheckpointProtocol);
-    const lastReadFilteredRecords = uploadLastReadTimestamp > 0
-      ? currentSubmitRecords.filter((record) => {
-          return !isHistoryPageRecordAfterLastReadWindow(record, uploadLastReadTimestamp);
-        })
-      : [];
-    const currentCandidateRecords = uploadLastReadTimestamp > 0
-      ? currentSubmitRecords.filter((record) => {
-          return isHistoryPageRecordAfterLastReadWindow(record, uploadLastReadTimestamp);
-        })
-      : currentSubmitRecords;
+    const lastReadFilteredRecords =
+      uploadLastReadTimestamp > 0
+        ? currentSubmitRecords.filter((record) => {
+            return !isHistoryPageRecordAfterLastReadWindow(record, uploadLastReadTimestamp);
+          })
+        : [];
+    const currentCandidateRecords =
+      uploadLastReadTimestamp > 0
+        ? currentSubmitRecords.filter((record) => {
+            return isHistoryPageRecordAfterLastReadWindow(record, uploadLastReadTimestamp);
+          })
+        : currentSubmitRecords;
     const uploadedRecordKeys = readHistoryPageUploadedRecordKeys(deviceMac);
-    const currentUploadSplit = filterAlreadyUploadedHistoryPageRecords(currentCandidateRecords, uploadedRecordKeys);
     const pendingUpload = readHistoryPagePendingUpload();
-    const pendingRecords: RingHistorySubmitRecord[] = pendingUpload && pendingUpload.deviceMac === deviceMac
-      ? pendingUpload.dataList.filter((record) => !uploadedRecordKeys.has(getHistoryPageSubmitRecordKey(record)))
-      : [];
     const pendingDroppedForOtherDevice = Boolean(pendingUpload && pendingUpload.deviceMac !== deviceMac);
     if (pendingDroppedForOtherDevice) clearHistoryPagePendingUpload(pendingUpload?.deviceMac || '');
+    const pendingIsQuarantined = Boolean(pendingUpload && pendingUpload.deviceMac === deviceMac && pendingUpload.attemptCount >= HISTORY_PAGE_PENDING_MAX_ATTEMPTS);
+    if (pendingIsQuarantined) {
+      appendRingDiagnosticLog('RW PAGE', 'history-page-pending-quarantined', {
+        ...details,
+        deviceMac,
+        attemptCount: pendingUpload?.attemptCount,
+        pendingUploadCount: pendingUpload?.dataList.length,
+        pendingRecordSetHash: pendingUpload?.recordSetHash
+      });
+      // After the bounded attempts the records are terminally rejected by the
+      // backend. Remember their keys as processed and drop the pending blob:
+      // otherwise every fresh device read resubmits the same records and the
+      // sync can never make progress or advance the history checkpoint.
+      const quarantinedRecordKeys = Array.from(new Set((pendingUpload?.dataList || []).map(getHistoryPageSubmitRecordKey)));
+      if (quarantinedRecordKeys.length > 0) {
+        quarantinedRecordKeys.forEach((key) => uploadedRecordKeys.add(key));
+        writeHistoryPageUploadedRecordKeys(deviceMac, quarantinedRecordKeys);
+        clearHistoryPagePendingUpload(deviceMac);
+        appendRingDiagnosticLog('RW PAGE', 'history-page-pending-quarantine-promoted', {
+          ...details,
+          deviceMac,
+          quarantinedRecordCount: quarantinedRecordKeys.length
+        });
+      }
+    }
+    // Read the split after quarantine promotion so records promoted in this
+    // run are treated as processed instead of being resubmitted once more.
+    const currentUploadSplit = filterAlreadyUploadedHistoryPageRecords(currentCandidateRecords, uploadedRecordKeys);
+    const pendingRecords: RingHistorySubmitRecord[] =
+      pendingUpload && !pendingIsQuarantined && pendingUpload.deviceMac === deviceMac
+        ? pendingUpload.dataList.filter((record) => !uploadedRecordKeys.has(getHistoryPageSubmitRecordKey(record)))
+        : [];
     const submitPreviewRecords = mergeHistoryPageSubmitRecords(pendingRecords, currentUploadSplit.submitRecords);
+    const submitRecordSetHash = getHistoryPageSubmitRecordSetHash(submitPreviewRecords);
+    // Reuse the previous session/batch id only for the exact same payload so a
+    // lost response is replayed from the backend receipt instead of re-processed.
+    const reusePendingUploadIdentity = Boolean(
+      pendingUpload &&
+      pendingUpload.deviceMac === deviceMac &&
+      !pendingIsQuarantined &&
+      pendingUpload.uploadSessionId &&
+      pendingUpload.batchId &&
+      pendingUpload.recordSetHash === submitRecordSetHash &&
+      areHistoryPageRecordSetsIdentical(pendingUpload.dataList, submitPreviewRecords)
+    );
+    const uploadSessionId = reusePendingUploadIdentity && pendingUpload?.uploadSessionId ? pendingUpload.uploadSessionId : createUploadSessionId(uploadProtocol);
+    const uploadBatchId = reusePendingUploadIdentity && pendingUpload?.batchId ? pendingUpload.batchId : buildHistoryPageBatchId(uploadSessionId, deviceMac, submitPreviewRecords);
     const uploadSignature = getHistoryPageUploadSignature(deviceMac, uploadProtocol, submitPreviewRecords, rawFrames);
     const uploadSignatureClaim = claimHistoryPageUploadSignature(uploadSignature);
     if (!uploadSignatureClaim.ok) {
@@ -994,6 +1063,7 @@ export const useRingBusinessHistoryPageSync = () => {
         alreadyUploadedCount: currentUploadSplit.alreadyUploadedRecords.length,
         uploadedRecordKeyCount: uploadedRecordKeys.size,
         pendingUploadCount: pendingRecords.length,
+        pendingUploadQuarantined: pendingIsQuarantined,
         pendingDroppedForOtherDevice,
         rawMetricCounts: countHistoryPageRecordMetrics(records),
         submitMetricCounts: countHistoryPageRecordMetrics(submitPreviewRecords as any),
@@ -1003,9 +1073,34 @@ export const useRingBusinessHistoryPageSync = () => {
       return null;
     }
 
+    if (submitPreviewRecords.length === 0 && rawFrames.length === 0) {
+      releaseHistoryPageUploadSignature(uploadSignature);
+      appendRingDiagnosticLog('RW PAGE', 'history-page-upload-skip', {
+        ...details,
+        reason: pendingIsQuarantined ? 'pending-quarantined-no-other-records' : 'no-records-no-raw-frames',
+        deviceMac,
+        uploadProtocol,
+        currentSubmitRecordCount: currentSubmitRecords.length,
+        currentCandidateRecordCount: currentCandidateRecords.length,
+        uploadedRecordKeyCount: uploadedRecordKeys.size,
+        pendingUploadCount: pendingUpload?.dataList.length || 0,
+        pendingUploadQuarantined: pendingIsQuarantined
+      });
+      return null;
+    }
+
     const backendBinding = await assertBackendUploadBinding(deviceMac, getHistoryPageSilentRequestConfig() as any);
     if (!backendBinding.ok) {
       releaseHistoryPageUploadSignature(uploadSignature);
+      const shouldRetainPendingUpload = backendBinding.reasonCode === 'CURRENT_BINDING_REQUEST_FAILED' || backendBinding.reasonCode === 'CURRENT_BINDING_REQUEST_TIMEOUT';
+      const savedPending =
+        shouldRetainPendingUpload && submitPreviewRecords.length > 0
+          ? writeHistoryPagePendingUpload(deviceMac, submitPreviewRecords, pendingUpload?.recordSetHash === submitRecordSetHash ? (pendingUpload?.attemptCount || 0) + 1 : 1, {
+              uploadSessionId,
+              batchId: uploadBatchId,
+              recordSetHash: submitRecordSetHash
+            })
+          : null;
       appendRingDiagnosticLog('RW PAGE', 'history-page-upload-skip', {
         ...details,
         reason: 'backend-current-binding-invalid',
@@ -1019,6 +1114,11 @@ export const useRingBusinessHistoryPageSync = () => {
         rawFrameCount: rawFrames.length,
         rawRecordCount: records.length,
         submitRecordCount: submitPreviewRecords.length,
+        backendUploaded: false,
+        backendSubmitted: false,
+        pendingUploadSaved: Boolean(savedPending),
+        pendingUploadCount: savedPending?.dataList.length || submitPreviewRecords.length,
+        pendingAttemptCount: savedPending?.attemptCount || 1,
         rawRecordSample: records.slice(0, 2).map(summarizeHistoryPageRecord)
       });
       if (backendBinding.reasonCode === 'NO_ACTIVE_BINDING') {
@@ -1043,14 +1143,13 @@ export const useRingBusinessHistoryPageSync = () => {
         newSubmitRecordCount: currentUploadSplit.submitRecords.length,
         alreadyUploadedCount: currentUploadSplit.alreadyUploadedRecords.length,
         uploadedRecordKeyCount: uploadedRecordKeys.size,
-        filteredOutCount: filteredRecords.length,
         futureFilteredOutCount: futureFilteredRecords.length,
         pendingUploadCount: pendingRecords.length,
+        pendingUploadQuarantined: pendingIsQuarantined,
         pendingDroppedForOtherDevice,
         rawMetricCounts: countHistoryPageRecordMetrics(records),
         submitMetricCounts: countHistoryPageRecordMetrics(submitPreviewRecords as any),
         rawRecordSample: records.slice(0, 2).map(summarizeHistoryPageRecord),
-        filteredRecordSample: filteredRecords.slice(0, 2).map(summarizeHistoryPageRecord),
         futureFilteredRecordSample: futureFilteredRecords.slice(0, 2).map(summarizeHistoryPageRecord)
       });
       if (rawFrames.length > 0) {
@@ -1077,9 +1176,7 @@ export const useRingBusinessHistoryPageSync = () => {
           deviceMac,
           rawFrameCount: rawFrames.length
         });
-        void uploadPendingRawFramesInBackground(rawOnlySession, (params) =>
-          submitRingHistoryRawFrames(params, getHistoryPageSilentRequestConfig())
-        )
+        void uploadPendingRawFramesInBackground(rawOnlySession, (params) => submitRingHistoryRawFrames(params, getHistoryPageSilentRequestConfig()))
           .then((rawResponse) => {
             completeHistoryPageUploadSignature(uploadSignature);
             appendRingDiagnosticLog('RW PAGE', 'upload-result', {
@@ -1121,7 +1218,7 @@ export const useRingBusinessHistoryPageSync = () => {
       return null;
     }
     const uploadSession = stagePendingUploadSession({
-      uploadSessionId: createUploadSessionId(uploadProtocol),
+      uploadSessionId,
       deviceMac: String(deviceMac),
       protocol: uploadProtocol,
       bindingId: backendBinding.bindingId == null ? undefined : String(backendBinding.bindingId),
@@ -1173,13 +1270,23 @@ export const useRingBusinessHistoryPageSync = () => {
 
     let submitResponse: unknown;
     try {
-      submitResponse = await submitData({
-        deviceMac,
-        dataList: submitPreviewRecords,
-        ...buildParsedUploadSyncMeta(uploadSession)
-      }, getHistoryPageSilentRequestConfig());
+      submitResponse = await submitData(
+        {
+          deviceMac,
+          batchId: uploadBatchId,
+          dataList: submitPreviewRecords,
+          ...buildParsedUploadSyncMeta(uploadSession)
+        },
+        getHistoryPageSilentRequestConfig()
+      );
       if (!isHistoryPageSubmitResponseSuccessful(submitResponse)) {
         throw createHistoryPageSubmitResponseError(submitResponse);
+      }
+      const acceptanceFailure = getHistoryPageSubmitAcceptanceFailure(submitResponse, submitPreviewRecords.length);
+      if (acceptanceFailure) {
+        const error = new Error(`历史数据仅部分入库: ${acceptanceFailure.reason}`);
+        (error as any).acceptanceFailure = acceptanceFailure;
+        throw error;
       }
       markPendingUploadDataDone(uploadSession.uploadSessionId, submitResponse);
       if (isHistoryPageRawPersistedBySubmit(submitResponse, rawFrames.length)) {
@@ -1189,18 +1296,19 @@ export const useRingBusinessHistoryPageSync = () => {
     } catch (uploadError) {
       releaseHistoryPageUploadSignature(uploadSignature);
       markPendingUploadDataFailed(uploadSession.uploadSessionId, uploadError);
-      const savedPending = writeHistoryPagePendingUpload(
-        deviceMac,
-        submitPreviewRecords,
-        (pendingUpload?.attemptCount || 0) + 1
-      );
+      // Keep every record in pending until the backend confirms acceptance,
+      // including batches that returned HTTP 200 with failCount > 0.
+      const nextAttemptCount = pendingUpload?.recordSetHash === submitRecordSetHash ? (pendingUpload?.attemptCount || 0) + 1 : 1;
+      const savedPending = pendingIsQuarantined
+        ? null
+        : writeHistoryPagePendingUpload(deviceMac, submitPreviewRecords, nextAttemptCount, { uploadSessionId, batchId: uploadBatchId, recordSetHash: submitRecordSetHash });
       appendRingDiagnosticLog('RW PAGE', 'history-page-upload-failed', {
         ...uploadDetails,
         backendUploaded: false,
         backendSubmitted: false,
         pendingUploadSaved: Boolean(savedPending),
         pendingUploadCount: savedPending?.dataList.length || submitPreviewRecords.length,
-        pendingAttemptCount: savedPending?.attemptCount || (pendingUpload?.attemptCount || 0) + 1,
+        pendingAttemptCount: savedPending?.attemptCount || nextAttemptCount,
         error: formatBleErrorMessage(uploadError, HISTORY_PAGE_SUBMIT_FAILED_MESSAGE),
         rawError: getHistoryPageRawError(uploadError)
       });
@@ -1211,7 +1319,7 @@ export const useRingBusinessHistoryPageSync = () => {
         backendSubmitted: false,
         pendingUploadSaved: Boolean(savedPending),
         pendingUploadCount: savedPending?.dataList.length || submitPreviewRecords.length,
-        pendingAttemptCount: savedPending?.attemptCount || (pendingUpload?.attemptCount || 0) + 1,
+        pendingAttemptCount: savedPending?.attemptCount || nextAttemptCount,
         error: formatBleErrorMessage(uploadError, HISTORY_PAGE_SUBMIT_FAILED_MESSAGE),
         rawError: getHistoryPageRawError(uploadError)
       });
@@ -1229,9 +1337,7 @@ export const useRingBusinessHistoryPageSync = () => {
         deviceMac,
         rawFrameCount: rawFrames.length
       });
-      void uploadPendingRawFramesInBackground(uploadSession, (params) =>
-        submitRingHistoryRawFrames(params, getHistoryPageSilentRequestConfig())
-      )
+      void uploadPendingRawFramesInBackground(uploadSession, (params) => submitRingHistoryRawFrames(params, getHistoryPageSilentRequestConfig()))
         .then((rawResponse) => {
           appendRingDiagnosticLog('RW PAGE', 'upload-result', {
             ...details,
@@ -1262,7 +1368,9 @@ export const useRingBusinessHistoryPageSync = () => {
           });
         });
     }
-    clearHistoryPagePendingUpload(deviceMac);
+    // A quarantined pending set is kept for diagnostics; never delete it just
+    // because a later batch without those records succeeded.
+    if (!pendingIsQuarantined) clearHistoryPagePendingUpload(deviceMac);
     const uploadedRecordKeyCount = writeHistoryPageUploadedRecordKeys(
       deviceMac,
       submitPreviewRecords.map((record) => getHistoryPageSubmitRecordKey(record))
@@ -1293,6 +1401,7 @@ export const useRingBusinessHistoryPageSync = () => {
       endpoint: HISTORY_PAGE_UPLOAD_ENDPOINT,
       uploadTimeoutMs: HISTORY_PAGE_UPLOAD_TIMEOUT_MS,
       deviceMac,
+      batchId: uploadBatchId,
       submitted: true,
       uploaded: true,
       backendSubmitted: true,
@@ -1306,10 +1415,10 @@ export const useRingBusinessHistoryPageSync = () => {
       newSubmitRecordCount: currentUploadSplit.submitRecords.length,
       alreadyUploadedCount: currentUploadSplit.alreadyUploadedRecords.length,
       pendingUploadCount: pendingRecords.length,
+      pendingUploadQuarantined: pendingIsQuarantined,
       pendingAttemptCount: pendingUpload?.attemptCount || 0,
       submitRecordCount: submitPreviewRecords.length,
       uploadedRecordKeyCount,
-      filteredOutCount: filteredRecords.length,
       futureTimestampFilterEnabled: true,
       futureFilteredOutCount: futureFilteredRecords.length,
       maxVisibleTimestamp,
@@ -1321,7 +1430,6 @@ export const useRingBusinessHistoryPageSync = () => {
       uploadRawMetricCounts: countHistoryPageRecordMetrics(records),
       submitMetricCounts: countHistoryPageRecordMetrics(submitPreviewRecords as any),
       rawRecordSample: records.slice(0, 2).map(summarizeHistoryPageRecord),
-      filteredRecordSample: filteredRecords.slice(0, 2).map(summarizeHistoryPageRecord),
       futureFilteredRecordSample: futureFilteredRecords.slice(0, 2).map(summarizeHistoryPageRecord),
       submitResponse: summarizeHistoryPageSubmitResponse(submitResponse),
       submitRecordSample: submitPreviewRecords.slice(0, 2)
@@ -1331,6 +1439,7 @@ export const useRingBusinessHistoryPageSync = () => {
       stage: 'history-page-data-upload',
       endpoint: HISTORY_PAGE_UPLOAD_ENDPOINT,
       uploadSessionId: uploadSession.uploadSessionId,
+      batchId: uploadBatchId,
       uploadTimeoutMs: HISTORY_PAGE_UPLOAD_TIMEOUT_MS,
       deviceMac,
       submitted: true,
@@ -1353,6 +1462,7 @@ export const useRingBusinessHistoryPageSync = () => {
       count: submitPreviewRecords.length,
       maxTimestamp,
       uploadedRecordKeyCount,
+      batchId: uploadBatchId,
       submitResponse,
       records: submitPreviewRecords
     };
@@ -1475,10 +1585,14 @@ export const useRingBusinessHistoryPageSync = () => {
             missingMetrics: missingStepSleepMetrics
           });
         } else {
-          const fallbackTimeoutMs = clampHistoryPageForegroundTimeout(timeoutMs, EMPTY_HISTORY_FALLBACK_TIMEOUT_MS);
-          const fallbackEvents = records.length === 0
-            ? HISTORY_PAGE_EMPTY_FALLBACK_EVENTS
-            : HISTORY_PAGE_MISSING_STEP_SLEEP_FALLBACK_EVENTS;
+          // RW sleep blocks can arrive after the immediate AB-key ACK. Give the
+          // focused all-history fallback enough time to receive the file list and
+          // payload; keep the existing legacy/L19 foreground budget unchanged.
+          const fallbackTimeoutMs =
+            getCurrentProtocol() === 'rw'
+              ? Math.max(timeoutMs, RW_MISSING_STEP_SLEEP_FALLBACK_TIMEOUT_MS)
+              : clampHistoryPageForegroundTimeout(timeoutMs, EMPTY_HISTORY_FALLBACK_TIMEOUT_MS);
+          const fallbackEvents = records.length === 0 ? HISTORY_PAGE_EMPTY_FALLBACK_EVENTS : HISTORY_PAGE_MISSING_STEP_SLEEP_FALLBACK_EVENTS;
           const fallbackDetails = {
             ...logDetails,
             dataTypes: fallbackDataTypes,
@@ -1608,9 +1722,10 @@ export const useRingBusinessHistoryPageSync = () => {
         combinedRawRecordCount: combinedUploadRecords.length,
         combinedSubmitRecordCount: combinedSubmitRecords.length
       };
+      let backendUploadResult: Awaited<ReturnType<typeof uploadHistoryPageRecords>> = null;
       if (allowBackendUpload) {
         try {
-          await uploadHistoryPageRecords(combinedUploadRecords, uploadDetails, sinceTimestamp, uploadRawResults);
+          backendUploadResult = await uploadHistoryPageRecords(combinedUploadRecords, uploadDetails, sinceTimestamp, uploadRawResults);
         } catch (uploadError) {
           appendRingDiagnosticLog('RW PAGE', 'history-page-upload-failed', {
             ...uploadDetails,
@@ -1630,7 +1745,23 @@ export const useRingBusinessHistoryPageSync = () => {
         });
       }
 
-      return latestFallbackResult || result;
+      const deviceResult = (latestFallbackResult || result) as Record<string, any> | null;
+      const backendUploaded = backendUploadResult?.submitted === true;
+      const pendingUploadAfterAttempt = readHistoryPagePendingUpload();
+      const currentSubmitDeviceMac = getRingSubmitDeviceMac(userStore, getIsIOS(), ringBle.deviceInfo.value, ringStore.deviceInfo, ringStore.boundDevice, getProtocolCandidate());
+      const pendingUploadOwnedByCurrentDevice = Boolean(pendingUploadAfterAttempt && pendingUploadAfterAttempt.deviceMac === currentSubmitDeviceMac);
+      const pendingUploadSaved = Boolean(!backendUploaded && pendingUploadOwnedByCurrentDevice && pendingUploadAfterAttempt && pendingUploadAfterAttempt.dataList.length > 0);
+      const pendingUploadQuarantined = Boolean(
+        pendingUploadOwnedByCurrentDevice && pendingUploadAfterAttempt && pendingUploadAfterAttempt.attemptCount >= HISTORY_PAGE_PENDING_MAX_ATTEMPTS
+      );
+      return {
+        ...(deviceResult && typeof deviceResult === 'object' ? deviceResult : {}),
+        uploaded: backendUploaded,
+        backendUploaded,
+        backendSubmitted: backendUploaded,
+        pendingUploadSaved,
+        pendingUploadQuarantined
+      };
     } catch (error) {
       appendRingDiagnosticLog('RW PAGE', 'history-page-sync-failed', {
         ...logDetails,

@@ -93,6 +93,8 @@
   "睡眠评分因素": "Sleep score factors",
   "睡眠评分": "Sleep score",
   "睡眠时长": "Sleep duration",
+  "本次睡眠数据待确认": "This sleep data needs confirmation",
+  "检测到戒指在醒来后仍持续记录睡眠。本次睡眠时长、区间和评分暂不展示，也不作为健康结论。": "The ring kept recording sleep after you woke up. This session's duration, range, and score are hidden and are not treated as health conclusions.",
   "睡眠效率": "Sleep efficiency",
   "睡眠总结": "Sleep summary",
   "昨晚": "Last night",

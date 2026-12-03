@@ -330,6 +330,13 @@ const getMacFromAdvertisData = (buffer?: ArrayBuffer) => {
   return hexArr.slice(-6).reverse().join(':');
 };
 
+// Some Android/WeChat versions return a scan record without advertisData while
+// deviceId is still the real six-byte BLE MAC. Random iOS UUIDs cannot pass this.
+const getFullBleMacFromDeviceId = (deviceId?: unknown) => {
+  const value = String(deviceId || '').trim();
+  return /^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$/.test(value) ? value.toUpperCase() : '';
+};
+
 const getAdvertisHex = (value?: ArrayBuffer | string | number[]) => {
   if (!value) return '';
   if (typeof value === 'string') return value.replace(/\s+/g, '').toUpperCase();
@@ -1256,14 +1263,16 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
       }
       mergedCount += 1;
 
-      const parsedMac = getMacFromAdvertisData(device.advertisData);
-      const uniMacId = parsedMac || (platform.includes('ios') ? device.uniMacId : undefined);
       const advertis =
         protocol === 'qkeer-v2'
           ? device.advertis || parseQkeerV2AdvertisInfo(device) || undefined
           : protocol === 'rw'
             ? device.advertis || parseRwAdvertisInfo(device) || undefined
             : device.advertis;
+      const legacyParsedMac = getMacFromAdvertisData(device.advertisData);
+      const rwDeviceIdMac = protocol === 'rw' ? getFullBleMacFromDeviceId(device.deviceId) : '';
+      const parsedMac = protocol === 'rw' ? advertis?.macInfo || rwDeviceIdMac : legacyParsedMac;
+      const uniMacId = protocol === 'rw' ? parsedMac || undefined : legacyParsedMac || (platform.includes('ios') ? device.uniMacId : undefined);
       const matchedDevice = {
         ...device,
         displayName: name,

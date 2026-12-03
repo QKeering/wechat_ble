@@ -17,7 +17,8 @@ const enrichLocalDataRecord = (record: Record<string, any>, parsed: RingParsedDa
   const protocol = record.protocol || parsed.protocol || resolveRingProtocol(device);
   const stableMac =
     getStableDeviceMacFromSource(device as Record<string, any>) || getStableDeviceMacFromSource(parsed as Record<string, any>) || getStableDeviceMacFromSource(record);
-  const stableIdentity = protocol === 'rw' ? getRwStableRecordIdentity(record, parsed, device) : stableMac || record.uniMacId || parsed.uniMacId || device.uniMacId;
+  const stableIdentity = protocol === 'rw' ? stableMac || getRwStableRecordIdentity(record, parsed, device) : stableMac || record.uniMacId || parsed.uniMacId || device.uniMacId;
+  const sourceAdvertis = record.advertis || parsed.advertis || device.advertis;
   return {
     ...record,
     ...extra,
@@ -27,7 +28,13 @@ const enrichLocalDataRecord = (record: Record<string, any>, parsed: RingParsedDa
     deviceName: record.deviceName || parsed.deviceName || device.name,
     uniMacId: stableIdentity,
     mac: stableMac || (protocol === 'rw' ? stableIdentity : ''),
-    advertis: record.advertis || parsed.advertis || device.advertis
+    advertis:
+      protocol === 'rw' && stableIdentity
+        ? {
+            ...(sourceAdvertis && typeof sourceAdvertis === 'object' ? sourceAdvertis : {}),
+            macInfo: stableIdentity
+          }
+        : sourceAdvertis
   };
 };
 

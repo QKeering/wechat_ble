@@ -8,6 +8,8 @@ import { useRingBLE } from '@/composables/useRingBLE';
 import { getLatestHeartRateReading, getLatestSpo2Reading } from '@/composables/useRingMetricReadings';
 import { getDateInfo, getYesterday, getBeforeYesterday, getSleepDurationHours, getSleepDurationMinutes } from '@/utils/utils.js';
 import { chartOptionFirst, chartOptionSecound, chartOptionThird, vitalOption, relaxOption } from './echartOptions';
+import { weightedSyncProgress } from './syncProgress';
+import { isSuspiciousRwSleepRecord } from '@/utils/sleepDataQuality';
 import {
   getSleepOverview,
   getMotionOverview,
@@ -563,7 +565,7 @@ const buildParsedDataUploadBatchSyncMeta = (
   batchIndex: number,
   batchCount: number
 ) => {
-  const meta = buildParsedDataUploadSyncMeta(session);
+  const meta: Record<string, any> = { ...buildParsedDataUploadSyncMeta(session), publicationBatchIndex: batchIndex, publicationBatchCount: batchCount };
   const isFinalBatch = batchCount > 0 && batchIndex === batchCount - 1;
   if (isFinalBatch) return meta;
 
@@ -3551,6 +3553,10 @@ const isSubmitDataResponseSuccessful = (response: unknown) => {
 const PENDING_PARSED_UPLOAD_RETRY_DELAY_MS = 1500;
 const PENDING_PARSED_UPLOAD_RETRY_THROTTLE_MS = 30000;
 const PENDING_PARSED_UPLOAD_RETRY_TIMEOUT_MS = 15000;
+// A backend-rejected record would otherwise be retried forever. After this
+// many failures the session stays stored (for diagnostics/manual recovery)
+// but no longer blocks the retry loop or the backend publication barrier.
+const PENDING_PARSED_UPLOAD_MAX_RETRY_COUNT = 5;
 const PENDING_PARSED_SUMMARY_FINALIZE_RETRY_DELAYS_MS = [0, 1200, 2500, 5000] as const;
 
 const schedulePendingParsedSummaryFinalize = (
@@ -3696,14 +3702,25 @@ const runPendingParsedUploadRetry = async (reason: string) => {
       const sessionUserId = String(session.dataUserId ?? session.userId ?? '');
       return !sessionUserId || currentUserId === 'anonymous' || sessionUserId === currentUserId;
     });
+    const retryableSessions = allSessions.filter(
+      (session) => Number(session.retryCount || 0) < PENDING_PARSED_UPLOAD_MAX_RETRY_COUNT
+    );
+    const quarantinedSessionCount = allSessions.length - retryableSessions.length;
+    if (quarantinedSessionCount > 0) {
+      appendAwarenessDiagnosticLog('pending-parsed-upload-quarantined', {
+        reason,
+        quarantinedSessionCount,
+        maxRetryCount: PENDING_PARSED_UPLOAD_MAX_RETRY_COUNT
+      });
+    }
     const now = Date.now();
-    const sessions = allSessions.filter((session) => Number(session.nextDataRetryAt || 0) <= now);
-    if (sessions.length === 0 && allSessions.length > 0) {
-      const nextRetryAt = Math.min(...allSessions.map((session) => Number(session.nextDataRetryAt || now)));
+    const sessions = retryableSessions.filter((session) => Number(session.nextDataRetryAt || 0) <= now);
+    if (sessions.length === 0 && retryableSessions.length > 0) {
+      const nextRetryAt = Math.min(...retryableSessions.map((session) => Number(session.nextDataRetryAt || now)));
       const remainingMs = Math.max(0, nextRetryAt - now);
       appendAwarenessDiagnosticLog('pending-parsed-upload-retry-deferred', {
         reason,
-        deferredSessionCount: allSessions.length,
+        deferredSessionCount: retryableSessions.length,
         nextRetryAt,
         remainingMs
       });
@@ -4573,7 +4590,7 @@ const extractGirlHealthAdvice = (source: any): string => {
 };
 const getGirlHealthPhaseFallbackTip = () =>
   GIRL_HEALTH_PHASE_FALLBACK_TIPS[currentPhaseIndex.value] || GIRL_HEALTH_PHASE_FALLBACK_TIPS[3];
-const sleepDurationMinutes = computed(() => {
+const rawSleepDurationMinutes = computed(() => {
   const overview = sleepOverviewObj.value as Record<string, any> | null | undefined;
   if (
     !overview ||
@@ -4593,13 +4610,27 @@ const sleepDurationMinutes = computed(() => {
     overview?.sleep_time
   );
 });
+// RW firmware can keep reporting sleep stages after the user wakes up. More
+// than 12 hours without any awake record must not be presented as sleep
+// duration or score; the home card shows a confirmation notice instead.
+const hasSuspiciousRwSleepData = computed(() =>
+  isSuspiciousRwSleepRecord({
+    protocol: isAwarenessRwRing() ? 'rw' : '',
+    durationMinutes: rawSleepDurationMinutes.value,
+    awakeCount: (sleepOverviewObj.value as any)?.awakeCount
+  })
+);
+const sleepDurationMinutes = computed(() => (hasSuspiciousRwSleepData.value ? 0 : rawSleepDurationMinutes.value));
 const sleepScoreNumber = computed(() => {
-  if (sleepOverviewConfirmedDate.value !== getAwarenessSelectedDateString()) return 0;
-  return normalizeSleepScore(sleepOverviewObj.value?.sleepScore) || 0;
+  if (sleepOverviewConfirmedDate.value !== getAwarenessSelectedDateString() || hasSuspiciousRwSleepData.value || !sleepDurationMinutes.value) return null;
+  return normalizeSleepScore(sleepOverviewObj.value?.sleepScore);
 });
+// Backend publication barrier: sleep rows are only published after the final
+// upload batch, so a pending sync must keep the previous score visible.
+const sleepPublicationPending = computed(() => (sleepOverviewObj.value as any)?.syncStatus === 'syncing');
 const sleepQualityText = computed(() => {
   const quality = sleepScoreNumber.value;
-  if (!quality || quality < 0 || quality > 100) return '--';
+  if (quality == null || quality < 0 || quality > 100) return '--';
 
   if (quality >= 0 && quality <= 20) return '\u8f83\u5dee';
   if (quality >= 21 && quality <= 40) return '\u5f85\u6539\u5584';
@@ -4978,16 +5009,16 @@ const AWARENESS_SYNC_COMPLETE_DWELL_MS = 800;
 const awarenessSyncProgress = ref(0);
 const awarenessSyncCompletionVisible = ref(false);
 let awarenessSyncProgressActive = false;
+let awarenessSyncHistoryReadObserved = false;
 let awarenessSyncCompletionTimer: ReturnType<typeof setTimeout> | null = null;
 watch(
   () => [
     homeDataSyncing.value,
     legacyHomeHistoryReadInFlight.value,
     homeDataRefreshingAfterSync.value,
-    homeFreshBatteryReadingAfterSync.value,
-    userStore.uploadingStatus
+    homeFreshBatteryReadingAfterSync.value
   ] as const,
-  ([homeSyncing, historyReading, refreshing, batteryRefreshing, uploadingStatus]) => {
+  ([homeSyncing, historyReading, refreshing, batteryRefreshing]) => {
     const active = Boolean(homeSyncing || historyReading || refreshing);
     if (active) {
       if (awarenessSyncCompletionTimer) {
@@ -4997,22 +5028,17 @@ watch(
       awarenessSyncCompletionVisible.value = false;
       if (!awarenessSyncProgressActive) {
         awarenessSyncProgressActive = true;
-        awarenessSyncProgress.value = 10;
+        awarenessSyncProgress.value = 0;
+        awarenessSyncHistoryReadObserved = false;
       }
 
-      let nextProgress = 18;
-      if (historyReading) {
-        nextProgress = 38;
-      } else if (refreshing) {
-        nextProgress = batteryRefreshing ? 96 : 90;
-      } else if (
-        uploadingStatus === 'uploading' ||
-        uploadingStatus === 'success' ||
-        awarenessSyncProgress.value >= 38
-      ) {
-        nextProgress = 72;
-      }
-      awarenessSyncProgress.value = Math.max(awarenessSyncProgress.value, nextProgress);
+      if (historyReading) awarenessSyncHistoryReadObserved = true;
+      awarenessSyncProgress.value = weightedSyncProgress(awarenessSyncProgress.value, {
+        historyReading,
+        historyReadObserved: awarenessSyncHistoryReadObserved,
+        refreshing,
+        batteryRefreshing
+      });
       return;
     }
 
@@ -7807,7 +7833,6 @@ const hasAwarenessActualBackgroundWork = () =>
       legacyLocalDataUploadPromise ||
       pendingParsedUploadRetryPromise ||
       (pendingParsedUploadRetryTimer && Boolean(activeAwarenessHomeSyncClaim || homeDataSyncing.value)) ||
-      homeDataRefreshingAfterSync.value ||
       awarenessProcessedRefreshPromise
   );
 
@@ -7824,6 +7849,10 @@ const reconcileAwarenessVisibleSyncState = (trigger: string) => {
   if (stillRunning) return false;
   homeDataSyncing.value = false;
   homeSyncRunningInBackground.value = false;
+  // The final-refresh flag is also armed by the background-upload handoff. If
+  // no tracked work remains it is stale; leaving it true freezes the header on
+  // "同步中 90%" because the progress watcher never sees an idle state.
+  homeDataRefreshingAfterSync.value = false;
   userStore.updateIsSending(false);
   if (userStore.uploadingStatus === 'uploading') {
     userStore.updateUploadingStatus('2');
@@ -8418,6 +8447,20 @@ watch(
   { flush: 'post' }
 );
 
+// A background handoff arms homeDataRefreshingAfterSync before the overview
+// refresh is scheduled. If that refresh is deduped, no finally block runs and
+// the flag would stay true, leaving the home header stuck on "同步中 90%".
+const clearAwarenessRefreshIndicatorIfIdle = (trigger: string) => {
+  if (awarenessProcessedRefreshPromise) return;
+  if (!homeDataRefreshingAfterSync.value) return;
+  homeDataRefreshingAfterSync.value = false;
+  appendAwarenessDiagnosticLog('business-processed-refresh-dedup-cleared-indicator', {
+    trigger,
+    snapshot: getAwarenessConnectionSnapshot()
+  });
+  scheduleAwarenessVisibleSyncReconcile(`refresh-dedup:${trigger}`);
+};
+
 const refreshAwarenessAfterDataProcessed = async (reason: string, date = getSelectedDetailDate()) => {
   const now = Date.now();
   const pendingRefreshTrigger = pendingAwarenessBusinessRefreshTrigger;
@@ -8473,6 +8516,7 @@ const refreshAwarenessAfterDataProcessed = async (reason: string, date = getSele
       finalRefreshKey,
       snapshot: getAwarenessConnectionSnapshot()
     });
+    clearAwarenessRefreshIndicatorIfIdle('dedup-final-refresh');
     return;
   }
   if (
@@ -8491,6 +8535,7 @@ const refreshAwarenessAfterDataProcessed = async (reason: string, date = getSele
       dedupMs: AWARENESS_RECENT_SUCCESS_OVERVIEW_TTL_MS,
       snapshot: getAwarenessConnectionSnapshot()
     });
+    clearAwarenessRefreshIndicatorIfIdle('dedup-recent-success-overview');
     return;
   }
   if (!shouldForceProcessedRefresh && now - lastAwarenessProcessedRefreshAt < AWARENESS_PROCESSED_REFRESH_DEDUP_MS) {
@@ -8502,6 +8547,7 @@ const refreshAwarenessAfterDataProcessed = async (reason: string, date = getSele
       elapsedMs: now - lastAwarenessProcessedRefreshAt,
       snapshot: getAwarenessConnectionSnapshot()
     });
+    clearAwarenessRefreshIndicatorIfIdle('dedup-recent');
     return;
   }
   homeDataRefreshingAfterSync.value = true;
@@ -8608,6 +8654,7 @@ const scheduleAwarenessAfterDataProcessed = (reason: string, date = getSelectedD
   // terminal/preflight event; refreshAwarenessAfterDataProcessed coalesces
   // duplicates and guarantees that a later final event is replayed once.
   void refreshAwarenessAfterDataProcessed(reason, date).catch((error) => {
+    clearAwarenessRefreshIndicatorIfIdle(`refresh-failed:${reason}`);
     appendAwarenessDiagnosticLog('business-processed-refresh-schedule-failed', {
       trigger: reason,
       date,
@@ -8789,6 +8836,9 @@ const syncRwHomeHistoryAndRefreshOverview = async (
         status: (result as any)?.status || (result ? 'success' : 'empty'),
         recordCount: records.length,
         uploaded: (result as any)?.uploaded,
+        backendUploaded: (result as any)?.backendUploaded,
+        backendSubmitted: (result as any)?.backendSubmitted,
+        pendingUploadSaved: (result as any)?.pendingUploadSaved,
         packetShape: (result as any)?.packetShape,
         sourceType: (result as any)?.sourceType,
         snapshot: getAwarenessConnectionSnapshot()
@@ -9048,7 +9098,7 @@ const initSleepChart = async () => {
           data: [
             {
               ...chartOptionThird.series[0].data[0],
-              value: sleepScoreNumber.value
+              value: sleepScoreNumber.value ?? 0
             }
           ]
         }
@@ -10427,6 +10477,7 @@ const startLegacyHomeHistoryReadInBackground = (
       let historyReadRecordsForUpload: any[] = [];
       let shouldSignalLegacyHistoryTerminalUpload = false;
       let legacyHistoryIncrementalNoNewDataTerminal = false;
+      let legacyHistoryL19ExplicitEmptyTerminal = false;
       let legacyHistoryL19ShortResultRecoveryAttempted = false;
       let legacyHistoryL19ShortResultUnresolved = false;
       const isL19IncrementalHistoryRead = isAwarenessL19HistoryDevice() && historySinceTimestamp > 0;
@@ -10977,9 +11028,22 @@ const startLegacyHomeHistoryReadInBackground = (
         );
         legacyHistoryReadRecordCount = historyReadRecordsForUpload.length;
         legacyHomeHistoryReadHasUploadableRecords = legacyHistoryReadRecordCount > 0;
+        // Previously merged records must not invalidate a later explicit empty terminal.
+        // Keep those records uploadable; only the BLE read has finished.
+        // An L19 `empty` result is an explicit, fully parsed response from the
+        // device. It means there are no newer history records, even when the
+        // server does not yet have a record for today. Treating it as an
+        // unresolved short result kept the foreground sync alive and repeatedly
+        // re-queued its unparseable raw frames.
+        legacyHistoryL19ExplicitEmptyTerminal =
+          !primaryHistoryReadError &&
+          legacyHistoryReadSucceeded &&
+          legacyHistoryReadStatus === 'empty' &&
+          legacyHistoryParsedComplete;
         legacyHistoryL19ShortResultUnresolved =
           cloudCoverageMissingForDate &&
-          legacyHistoryReadRecordCount <= 1;
+          legacyHistoryReadRecordCount <= 1 &&
+          !legacyHistoryL19ExplicitEmptyTerminal;
         legacyHistoryIncrementalNoNewDataTerminal =
           !primaryHistoryReadError &&
           legacyHistoryReadSucceeded &&
@@ -11035,13 +11099,14 @@ const startLegacyHomeHistoryReadInBackground = (
         legacyHistoryReadStatus !== 'partial' &&
         legacyHistoryParsedComplete &&
         !legacyHistoryL19ShortResultUnresolved &&
-        (legacyHistoryReadReachedDate || legacyHistoryIncrementalNoNewDataTerminal);
+        (legacyHistoryReadReachedDate || legacyHistoryIncrementalNoNewDataTerminal || legacyHistoryL19ExplicitEmptyTerminal);
       if (
         legacyHistoryReadSucceeded &&
         legacyHistoryReadStatus !== 'partial' &&
         legacyHistoryParsedComplete &&
         !legacyHistoryReadReachedDate &&
-        !legacyHistoryIncrementalNoNewDataTerminal
+        !legacyHistoryIncrementalNoNewDataTerminal &&
+        !legacyHistoryL19ExplicitEmptyTerminal
       ) {
         appendAwarenessDiagnosticLog('legacy-home-history-read-incomplete-before-history-date', {
           protocol,
@@ -12137,6 +12202,9 @@ onShow(async () => {
         (activeAwarenessHomeSyncClaim || isAwarenessDataSyncInProgress())
     );
     if (keepPreviousCompleteSnapshot) {
+      // The backend sleep publication barrier already protects partial uploads.
+      // Refresh its published result even while a new BLE read is in progress.
+      void getSleepOverviewData().catch(() => {});
       appendAwarenessDiagnosticLog('business-overview-page-show-stable-snapshot-kept', {
         trigger: pageShowTrigger,
         reason: 'device-sync-active',
@@ -12279,6 +12347,7 @@ onPullDownRefresh(async () => {
     selectedDayIndex.value = 2;
     pullDownProgress.value = 30;
     if (activeAwarenessHomeSyncClaim || isAwarenessDataSyncInProgress()) {
+      await getSleepOverviewData();
       appendAwarenessDiagnosticLog('pull-down-stable-snapshot-kept', {
         reason: 'device-sync-active',
         snapshot: getAwarenessConnectionSnapshot()
@@ -12436,12 +12505,6 @@ onPullDownRefresh(async () => {
               </view>
               <template v-if="bluetoothStatus.isSyncing">
                 <view class="fs-20 bluetooth-sync-text">{{ bluetoothStatus.syncingText }}</view>
-                <view class="bluetooth-sync-progress" :aria-label="t('同步进度')">
-                  <view
-                    class="bluetooth-sync-progress__bar"
-                    :style="{ width: `${bluetoothStatus.syncProgress}%` }"
-                  ></view>
-                </view>
               </template>
               <view v-else class="fs-20">{{ t(bluetoothStatus.batteryText) }}</view>
             </view>
@@ -12508,7 +12571,13 @@ onPullDownRefresh(async () => {
             <uv-icon name="arrow-right" color="#C6C6C6" size="14"></uv-icon>
           </view>
         </view>
+        <view v-if="sleepPublicationPending" style="font-size:24rpx;color:#8a96a3;margin-bottom:16rpx">{{ t('睡眠数据同步中，完成后更新') }}</view>
         <view class="module-content flex ai-end jc-between">
+          <view v-if="hasSuspiciousRwSleepData" class="home-sleep-data-warning">
+            <text class="home-sleep-data-warning__title">{{ t('本次睡眠数据待确认') }}</text>
+            <text class="home-sleep-data-warning__body">{{ t('戒指在醒来后仍持续记录睡眠，时长和评分暂不展示。') }}</text>
+          </view>
+          <template v-else>
           <view>
             <view class="sleep-detail mb-30">
               <text class="fs-72">{{ getSleepDurationHours(sleepDurationMinutes) }}</text>
@@ -12523,7 +12592,7 @@ onPullDownRefresh(async () => {
             <view class="lineProgressStyle mb-10 ml-10">
               <ProgressBar
                 gradient="linear-gradient(270deg, #07a6f1 0%, #6cd6ad 25%, #e6c478 50%, #f99446 75%, #fe4451 100%);"
-                :percentage="sleepScoreNumber"
+                :percentage="sleepScoreNumber ?? 0"
                 :custom-container-style="{ width: '100%', height: '16rpx' }"
               />
             </view>
@@ -12531,6 +12600,7 @@ onPullDownRefresh(async () => {
           <view class="sleep-chart" style="width: 192rpx; height: 192rpx">
             <l-echart ref="chartRef3" @finished="initSleepChart" style="width: 192rpx; height: 192rpx"></l-echart>
           </view>
+          </template>
         </view>
       </view>
       <!-- 活动模块 -->
@@ -12883,6 +12953,28 @@ onPullDownRefresh(async () => {
   border-top-color: #4c76f1;
   border-radius: 50%;
   animation: bluetoothSpin 0.85s linear infinite;
+}
+
+.home-sleep-data-warning {
+  display: flex;
+  min-height: 160rpx;
+  flex: 1;
+  padding: 12rpx 0;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.home-sleep-data-warning__title {
+  color: #b65a00;
+  font-size: 32rpx;
+  font-weight: 600;
+}
+
+.home-sleep-data-warning__body {
+  margin-top: 12rpx;
+  color: #8b5a2b;
+  font-size: 24rpx;
+  line-height: 1.55;
 }
 
 .bluetooth-sync-text {
