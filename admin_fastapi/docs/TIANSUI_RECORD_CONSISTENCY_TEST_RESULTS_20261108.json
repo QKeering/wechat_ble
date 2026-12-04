@@ -1,0 +1,26 @@
+{
+  "local_only": true,
+  "deployed": false,
+  "distinct_cases": 40,
+  "verified_at": "2026-11-08T07:56:54.372577+00:00",
+  "results": [
+    {
+      "suite": "test_partner_identity.py",
+      "cases": 19,
+      "exit_code": 0,
+      "output": "..................identity verification unavailable request_id=test-request-1\n.\n----------------------------------------------------------------------\nRan 19 tests in 0.874s\n\nOK\n"
+    },
+    {
+      "suite": "test_tiansui_health_sync.py",
+      "cases": 17,
+      "exit_code": 0,
+      "output": "..cooperation health read unavailable request_id=hd_923dcebe8c6d4993bff6550f3325f7fb\n...............\n----------------------------------------------------------------------\nRan 17 tests in 0.598s\n\nOK\n"
+    },
+    {
+      "suite": "test_partner_openapi.py",
+      "cases": 4,
+      "exit_code": 0,
+      "output": "....\n----------------------------------------------------------------------\nRan 4 tests in 0.087s\n\nOK\n"
+    }
+  ]
+}

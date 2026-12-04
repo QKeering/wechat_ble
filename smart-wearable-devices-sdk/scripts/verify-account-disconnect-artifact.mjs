@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+const root = 'dist/build/mp-weixin/';
+const source = readFileSync(root + 'stores/user.js', 'utf8');
+assert.ok(source.includes('accountRingDisconnect.js'), 'user store must require the static registry');
+assert.ok(!/await\s*["'][^"']*useRingBusinessController/.test(source), 'reject transformed dynamic import string');
+assert.ok(!source.includes('closeBluetoothAdapter'), 'login must not close adapter');
+const exports = {};
+runInNewContext(readFileSync(root + 'utils/accountRingDisconnect.js', 'utf8'), { exports });
+assert.equal(typeof exports.disconnectRingForAccountSwitch, 'function');
+await exports.disconnectRingForAccountSwitch();
+let calls = 0;
+exports.registerAccountRingDisconnect(async () => { calls++; });
+await exports.disconnectRingForAccountSwitch();
+assert.equal(calls, 1);
+console.log('PASS: compiled static account-disconnect module exports callable functions, no dynamic import string or adapter close');

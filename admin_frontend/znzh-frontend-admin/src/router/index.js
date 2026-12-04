@@ -30,6 +30,7 @@ import Layout from '@/layout'
 
 // 公共路由
 export const constantRoutes = [
+  {path:'/activities',component:Layout,children:[{path:'index',component:()=>import('@/views/activities/index'),name:'QkeerActivities',meta:{title:'轻客活动',icon:'list'}}]},
   {
     path: '/redirect',
     component: Layout,
@@ -101,6 +102,27 @@ export const constantRoutes = [
         component: () => import('@/views/feedback/snapshot/index'),
         name: 'FeedbackSnapshot',
         meta: { title: '算法快照', icon: 'bug' }
+      },
+      {
+        path: 'ringfm',
+        component: () => import('@/views/feedback/ringfm/index'),
+        name: 'RingfmFeedback',
+        meta: { title: 'RingFM反馈', icon: 'list' }
+      }
+    ]
+  },
+  {
+    path: '/ring-size',
+    component: Layout,
+    redirect: '/ring-size/records',
+    alwaysShow: true,
+    meta: { title: '戒号识别', icon: 'chart' },
+    children: [
+      {
+        path: 'records',
+        component: () => import('@/views/ringSize/records/index'),
+        name: 'RingSizeRecords',
+        meta: { title: '识别参考记录', icon: 'list' }
       }
     ]
   },

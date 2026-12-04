@@ -1,0 +1,36 @@
+{
+  "date": "2026-11-06",
+  "product": "WeChat Mini Program H5 development view",
+  "directory": "E:/qkeer/code/wechat_ble/smart-wearable-devices-sdk",
+  "page": "P069",
+  "reference": "页面图/P069.png",
+  "method": "CUA actual local H5 UI; no state injection",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "observations": {
+    "bothFaqExpandedAndCollapsed": true,
+    "searchNoMatchMessage": true,
+    "searchClearRestoresQuestions": true,
+    "emptyFeedbackDisabledAttribute": "true",
+    "previewButtonHeight": 53.21875,
+    "horizontalOverflow": false,
+    "syntheticTextPassedToFeedbackPage": true,
+    "loggedOutGateVisible": true,
+    "browserBackPreservesHelpInput": true,
+    "noImagesChosen": true,
+    "noFeedbackSubmitted": true,
+    "syntheticTextCleared": true,
+    "viewportRestored": true
+  },
+  "notVerified": [
+    "登录后提交前预览完整内容",
+    "真实提交回执",
+    "附件选择与上传",
+    "网络发送失败后恢复",
+    "微信真机键盘与安全区",
+    "125/150字号本页运行状态"
+  ],
+  "overallAccepted": false
+}

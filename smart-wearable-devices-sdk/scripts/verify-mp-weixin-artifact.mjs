@@ -11,6 +11,13 @@ const ANY_BUILD_TAG_RE = /rw-visible-build-tag-\d{8}-\d+/g;
 if (!existsSync(appJsonPath)) throw new Error(`mp-weixin artifact is missing app.json: ${appJsonPath}`);
 
 const appJson = JSON.parse(readFileSync(appJsonPath, 'utf8'));
+const buildConfig = JSON.parse(readFileSync(join(distRoot, 'project.config.json'), 'utf8'));
+if (buildConfig.setting?.es6 !== false || buildConfig.setting?.enhance !== false) {
+  throw new Error('Release JS is already lowered by Vite; disable duplicate DevTools ES6/enhance transforms');
+}
+if (!buildConfig.setting?.minifyWXML || !buildConfig.setting?.minifyWXSS) {
+  throw new Error('Release WXML/WXSS minification must stay enabled');
+}
 const pages = new Set(appJson.pages || []);
 const subPackageRoutes = new Set((appJson.subPackages || []).flatMap((group) => (group.pages || []).map((page) => `${group.root}/${page}`)));
 const routes = new Set([...pages, ...subPackageRoutes]);
@@ -39,6 +46,8 @@ if (mainPackageBytes > MAIN_PACKAGE_SIZE_LIMIT_BYTES) {
 }
 
 const requiredRoutes = [
+  'pagesA/mines/activity-lottery',
+  'pagesA/mines/tiansui-activities',
   'pages/awareness/awareness',
   'pages/health/health',
   'pages/mine/mine',
@@ -87,6 +96,7 @@ if (!expectedBuildTagFound) throw new Error(`mp-weixin artifact missing ${EXPECT
 if (staleTags.length > 0) throw new Error(`mp-weixin artifact contains stale build tags: ${[...new Set(staleTags)].join(', ')}`);
 
 console.log(`mp-weixin artifact verified. main package ${mainPackageBytes} bytes, headroom ${MAIN_PACKAGE_SIZE_LIMIT_BYTES - mainPackageBytes} bytes.`);
+console.log('This is source-file size only. A successful WeChat preview with package sizes is required to verify the upload limit.');
 
 
 
@@ -94,3 +104,8 @@ console.log(`mp-weixin artifact verified. main package ${mainPackageBytes} bytes
 
 
 
+
+for(const [file,marker,path] of [['appearance/V13Today.wxml','v13-today__lake','/static/appearance-v13/morning-lake.jpg'],['appearance/V13Mine.wxml','v13-mine__ring-image','/static/images/mine/logo3.png'],['pages/awareness/aiLab.wxml','mode="aspectFit"','/static/images/ai-health-agent-blue.png']]){
+ const tags=readFileSync(join(distRoot,file),'utf8').match(/<image\b[^>]*>/g)||[];
+ if(!tags.some(tag=>tag.includes(marker)&&tag.includes('src="'+path+'"')))throw Error('Critical image path not literal: '+file);
+}

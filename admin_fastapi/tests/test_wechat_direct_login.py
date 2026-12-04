@@ -66,7 +66,7 @@ class WechatDirectLoginTests(unittest.TestCase):
         self.assertEqual(db.execute.call_count, 2)
         cleanup_sql = str(db.execute.call_args_list[0].args[0])
         bind_sql = str(db.execute.call_args_list[1].args[0])
-        self.assertIn("set open_id=null", cleanup_sql)
+        self.assertIn("set open_id=concat('qkeer_', id)", cleanup_sql)
         self.assertIn("id<>:user_id", cleanup_sql)
         self.assertIn("set open_id=:open_id", bind_sql)
         self.assertEqual(db.execute.call_args_list[0].args[1], {"open_id": "real-open-id", "user_id": 2019})
@@ -77,6 +77,7 @@ class WechatDirectLoginTests(unittest.TestCase):
         rebound_target = {**old_target, "openId": "real-open-id"}
         with (
             patch("app.services.app_auth.user_by_phone", return_value=old_target),
+            patch("app.services.app_auth.user_by_open_id", return_value=None),
             patch("app.services.app_auth.user_by_id", return_value=rebound_target),
             patch("app.services.app_auth.record_login") as record_login,
             patch("app.services.app_auth.create_token", return_value="phone-token"),

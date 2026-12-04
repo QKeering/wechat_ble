@@ -2,16 +2,46 @@
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request, HTTPException
 from sqlalchemy.orm import Session
 
 from app.api.app import app_user, growth_girlfriend_context_payload, recent_summaries
 from app.core.responses import success
 from app.db.session import get_db
-from app.services import ai_growth, app_auth, h5_xiaoqing_actions as actions
+from app.services import ai_growth, app_auth, bioage_client, h5_xiaoqing_actions as actions
 
 
 router = APIRouter(tags=["h5-xiaoqing-actions"])
+
+
+def _is_report_question(question: str) -> bool:
+    """Only route explicit report interpretation requests to the constrained BioAge prompt."""
+    normalized = "".join(str(question or "").lower().split())
+    report_terms = (
+        "生物年龄", "这份报告", "本次报告", "检测报告", "报告结果", "解读报告",
+        "报告说明", "报告中", "年龄结果", "检测结果", "重新测算", "实际年龄",
+        "年龄差", "采样时间", "phenoage",
+    )
+    return any(term in normalized for term in report_terms)
+
+
+def _knowledge_context(db: Session, user_id: int, question: str) -> list[dict]:
+    """Select a small, controlled knowledge window from the intervention library."""
+    items = actions.content_list(db, user_id)
+    query = "".join(str(question or "").lower().split())
+
+    def score(item: dict) -> int:
+        searchable = " ".join([
+            str(item.get("title") or ""), str(item.get("category") or ""),
+            str(item.get("reason") or ""), " ".join(item.get("sceneTags") or []),
+        ]).lower()
+        return sum(1 for token in ("睡眠", "早睡", "晚睡", "情绪", "压力", "运动", "步行", "呼吸", "放松", "饮食") if token in query and token in searchable)
+
+    ranked = sorted(items, key=lambda item: (-score(item), int(item.get("durationMinutes") or 999)))
+    return [{
+        "id": item.get("id"), "title": item.get("title"), "category": item.get("category"),
+        "reason": item.get("reason"), "sceneTags": item.get("sceneTags"), "content": item.get("content"),
+    } for item in ranked[:5]]
 
 
 def idem_key(value: str | None) -> str | None:
@@ -80,6 +110,20 @@ async def intervention_checkin(
     return success(actions.save_action(db, "h5_intervention_checkin", "checkin_id", int(user["id"]), content_id, await request.json(), idem_key(idempotency_key)))
 
 
+@router.get("/h5/xiaoqing/action-records")
+def h5_action_records(day: date, user: dict = Depends(app_user), db: Session = Depends(get_db)):
+    return success({"date": day.isoformat(), "items": actions.action_hub_records(db, int(user["id"]), day)})
+
+
+@router.post("/h5/interventions/{content_id}/hub-checkin")
+async def h5_hub_checkin(content_id: str, request: Request, user: dict = Depends(app_user), db: Session = Depends(get_db)):
+    try:
+        return success(actions.save_hub_checkin(db, int(user["id"]), content_id, await request.json()))
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail={"message": str(exc)}) from exc
+
+
 @router.post("/h5/interventions/{content_id}/feedback")
 async def intervention_feedback(
     content_id: str, request: Request,
@@ -106,16 +150,50 @@ async def h5_chat(request: Request, user: dict = Depends(app_user), db: Session 
     question = str(payload.get("question") or payload.get("text") or "").strip()
     if not question:
         raise app_auth.AppAuthError("问题不能为空")
-    context = growth_girlfriend_context_payload(db, int(user["id"]))
-    try:
-        result = ai_growth.chat(question, context)
-    except ai_growth.GrowthAIError as exc:
-        result = {"text": "当前 AI 服务暂不可用。你可以先选择呼吸、轻步行或短时休息等低风险行动。", "provider": "fallback", "model": "local-rule", "status": "provider_error", "error": str(exc)}
-    ai_growth.save_message(db, int(user["id"]), question, result["text"], result.get("provider"), result.get("model"), result.get("status"))
+    user_id = int(user["id"])
+    requested_conversation_id = str(payload.get("conversationId") or "").strip() or None
+    conversation_id = ai_growth.get_or_create_conversation(db, user_id, requested_conversation_id)
+    short_memory = ai_growth.recent_conversation_messages(db, user_id, conversation_id, max_turns=6)
+    report_ref = payload.get("reportRef") if isinstance(payload.get("reportRef"), dict) else None
+    report = None
+    answer_mode = "knowledge"
+    if report_ref and report_ref.get("assessmentId") and _is_report_question(question):
+        answer_mode = "report"
+        try:
+            report = bioage_client.assessment(user_id, str(report_ref["assessmentId"]))
+        except bioage_client.BioageError as exc:
+            raise app_auth.AppAuthError(f"当前报告不可读取：{exc.detail}") from exc
+        expected_snapshot = str(report_ref.get("inputSnapshotId") or "")
+        if expected_snapshot and expected_snapshot != str(report.get("inputSnapshotId") or ""):
+            raise app_auth.AppAuthError("报告快照已变化，请重新打开最新报告")
+        try:
+            result = ai_growth.bioage_chat(question, report, short_memory)
+        except ai_growth.GrowthAIError:
+            result = ai_growth.fallback_bioage_chat(question, report)
+    else:
+        context = growth_girlfriend_context_payload(db, user_id)
+        context["conversation"] = short_memory
+        context["controlledKnowledge"] = _knowledge_context(db, user_id, question)
+        try:
+            result = ai_growth.chat(question, context)
+        except ai_growth.GrowthAIError as exc:
+            result = ai_growth.fallback_knowledge_chat(question, context)
+            result["error"] = str(exc)
+    ai_growth.save_message(
+        db, user_id, question, result["text"], result.get("provider"), result.get("model"),
+        result.get("status"), conversation_id=conversation_id,
+    )
     return success({
-        "text": result["text"], "basis": context.get("answer", {}).get("basis", []),
-        "confidence": context.get("answer", {}).get("confidence", "low"),
-        "modelStatus": result.get("status"), "disclaimer": "仅供生活方式参考，不替代医疗诊断或治疗。",
+        "text": result["text"],
+        "conversationId": conversation_id,
+        "memoryWindowTurns": 6,
+        "answerMode": answer_mode,
+        "basis": result.get("facts_used", []) if report else context.get("answer", {}).get("basis", []),
+        "confidence": "report_bound" if report else context.get("answer", {}).get("confidence", "low"),
+        "reportRef": ({"assessmentId": report.get("assessmentId"), "inputSnapshotId": report.get("inputSnapshotId"), "selectionRevision": report.get("selectionRevision")} if report else None),
+        "actionProposals": result.get("action_proposals", []), "warnings": result.get("warnings", []),
+        "modelStatus": result.get("status"), "model": result.get("model"),
+        "disclaimer": "仅供生活方式参考，不替代医疗诊断或治疗。",
     })
 
 

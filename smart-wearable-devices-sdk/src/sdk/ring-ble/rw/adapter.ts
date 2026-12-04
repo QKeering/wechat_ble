@@ -1,4 +1,5 @@
 import type { LegacyRingAdapter, LegacyConnectionStateOptions, LegacyReadLocalDataOptions, LegacyScanOptions, RingWriteOptions } from '../legacy/adapter';
+import { renewLegacyBleCommandSessionActivity } from '../legacy/commandSession';
 import { LegacyRingCommand } from '../legacy/commands';
 import { getTodayZeroTimestamp, type LegacyCommandPayload } from '../legacy/protocol';
 import { RING_PARSED_EMITTED, type RingBleRuntime, type RingBleState, type RingDeviceInfo, type RingParsedData } from '../types';
@@ -50,10 +51,17 @@ import {
   RwKeyFlag
 } from './protocol';
 import { parseRwRingData } from './parser';
+import { setupRwConnectionMonitoring, withRwSetupTimeout } from './connectionMonitoring';
+import { createRwDiagnosticChannel, RW_DIAGNOSTIC_READ_KEYS, type RwDiagnosticAdapter } from './diagnostics';
 import { getRwHistoryDataType } from './history';
 import { ensureAndroidBleRuntimePermissions } from '../androidBlePermissions';
 import { enqueueRwDiagnosticUpload } from '@/utils/rwDiagnosticUpload';
-import { ensureWechatBluetoothPrivacyAuthorization, isBluetoothPrivacyError, normalizeBluetoothPrivacyError } from '@/utils/wechatBluetoothPrivacy';
+import { isBluetoothAdapterAlreadyOpenError } from '@/utils/bleError';
+import {
+  ensureWechatBluetoothPrivacyAuthorization,
+  isBluetoothPrivacyError,
+  normalizeBluetoothPrivacyError
+} from '@/utils/wechatBluetoothPrivacy';
 
 type BluetoothDeviceFoundCallback = Parameters<typeof uni.onBluetoothDeviceFound>[0];
 type BleConnectionStateCallback = Parameters<typeof uni.onBLEConnectionStateChange>[0];
@@ -163,7 +171,6 @@ const BLUETOOTH_ADAPTER_STATE_CHECK_TIMEOUT_MS = 800;
 const BLUETOOTH_ADAPTER_OPEN_FOREGROUND_TIMEOUT_MS = 3000;
 const BLUETOOTH_ADAPTER_OPEN_CALLBACK_EXPIRY_MS = 12000;
 const RW_APP_READY_PREFLIGHT_TTL_MS = 2 * 60 * 1000;
-const RW_APP_READY_MONITORING_INTERVAL_MINUTES = 60;
 const RW_APP_HISTORY_SYNC_RESPONSE_WAIT_MS = 2200;
 const RW_APP_HISTORY_SYNC_DELETE_WAIT_MS = 1800;
 const RW_APP_HISTORY_SYNC_LOOP_MAX_READS = 32;
@@ -201,6 +208,8 @@ const RW_DIAGNOSTIC_NOISY_EVENTS = new Set([
 ]);
 const BLE_BATTERY_SERVICE_UUID = '0000180F-0000-1000-8000-00805F9B34FB';
 const BLE_BATTERY_LEVEL_CHAR_UUID = '00002A19-0000-1000-8000-00805F9B34FB';
+const BLE_BATTERY_POWER_STATE_CHAR_UUID = '00002A1A-0000-1000-8000-00805F9B34FB';
+const BLE_BATTERY_LEVEL_STATUS_CHAR_UUID = '00002B05-0000-1000-8000-00805F9B34FB';
 const BLE_HEART_RATE_SERVICE_UUID = '0000180D-0000-1000-8000-00805F9B34FB';
 const BLE_HEART_RATE_MEASUREMENT_CHAR_UUID = '00002A37-0000-1000-8000-00805F9B34FB';
 const BLE_PULSE_OXIMETER_SERVICE_UUID = '00001822-0000-1000-8000-00805F9B34FB';
@@ -497,8 +506,11 @@ const markParsedAsEmitted = <T extends RingParsedData>(parsed: T): T => {
   return parsed;
 };
 
-export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntime): LegacyRingAdapter => {
+export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntime): LegacyRingAdapter & RwDiagnosticAdapter => {
   let currentDevice: RingDeviceInfo = {};
+  const diagnostics = createRwDiagnosticChannel(error => rwBleLog('diagnostic-observer-failed', {
+    deviceId: currentDevice.deviceId, error: formatError(error)
+  }));
   let connectionGeneration = 0;
   // 握手期间 currentDevice.deviceId 已经指向目标设备，但代际还没前进。
   // 这条真值让连接态回调区分"旧链路的迟到掉线"和"新链路真的掉了"：
@@ -507,6 +519,7 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
   // switchAdapter 会丢弃旧实例。App 端可能没有 off*BLE*，注销不掉的原
   // 回调必须靠这个标记失效，否则旧适配器还能把新会话拆掉。
   let adapterDisposed = false;
+  let initializingConnectionGeneration: number | null = null;
   let activeL19HistorySession: { deviceId: string; generation: number } | null = null;
   let scanCallback: BluetoothDeviceFoundCallback | null = null;
   let scanTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -532,6 +545,9 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
   let lastRwAppReadyPreflightAt = 0;
 
   const getRuntimeDevice = () => {
+    // Before publishing ready, use the newly discovered link, not stale bound
+    // service/characteristic metadata from the previous connection.
+    if (initializingConnectionGeneration === connectionGeneration) return currentDevice;
     const runtimeDevice = (runtime?.getDeviceInfo?.() || {}) as RingDeviceInfo;
     const mergedDevice: RingDeviceInfo = { ...currentDevice };
     Object.entries(runtimeDevice).forEach(([key, value]) => {
@@ -751,6 +767,15 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
                 }
                 callbackSettled = true;
                 clearTimeout(expiryTimer);
+                if (isBluetoothAdapterAlreadyOpenError(normalizedError)) {
+                  rwBleLog('bluetooth-adapter-already-open', {
+                    elapsedMs: Date.now() - startedAt,
+                    foregroundTimedOut: operation.foregroundTimedOut
+                  });
+                  runtime?.onBluetoothReadyChange?.(true);
+                  resolve({ alreadyOpen: true });
+                  return;
+                }
                 rwBleLog(operation.foregroundTimedOut ? 'bluetooth-adapter-open-late-failed' : 'bluetooth-adapter-open-failed', {
                   elapsedMs: Date.now() - startedAt,
                   foregroundTimedOut: operation.foregroundTimedOut,
@@ -1298,7 +1323,7 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
 
     const notifyCandidates = findNotifyCharacteristics(characteristicGroups, writeCandidate.serviceId);
     const notifyChar = notifyCandidates[0];
-    const standardBatteryChar = findStandardBatteryLevelCharacteristic(characteristicGroups);
+    const standardBatteryChars = findStandardBatteryCharacteristics(characteristicGroups);
     const standardHeartRateChar = findStandardHeartRateMeasurementCharacteristic(characteristicGroups);
     const standardPulseOximeterChar = findStandardPulseOximeterCharacteristic(characteristicGroups);
     const standardDeviceInformationChars = findStandardDeviceInformationCharacteristics(characteristicGroups);
@@ -1316,8 +1341,11 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
         })),
         dataServiceId: notifyChar?.serviceId || '',
         dataCharId: notifyChar?.characteristicId || '',
-        standardBatteryServiceId: standardBatteryChar?.serviceId || '',
-        standardBatteryCharId: standardBatteryChar?.characteristicId || '',
+        standardBatteryServiceId: standardBatteryChars.level?.serviceId || '',
+        standardBatteryCharId: standardBatteryChars.level?.characteristicId || '',
+        standardBatteryStateServiceId: standardBatteryChars.state?.serviceId || '',
+        standardBatteryStateCharId: standardBatteryChars.state?.characteristicId || '',
+        standardBatteryStateKind: standardBatteryChars.state?.kind || '',
         standardHeartRateServiceId: standardHeartRateChar?.serviceId || '',
         standardHeartRateCharId: standardHeartRateChar?.characteristicId || '',
         standardHeartRateCanRead: Boolean(standardHeartRateChar?.canRead),
@@ -1349,6 +1377,9 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
       notifyCandidates: currentDevice.notifyCandidates,
       standardBatteryServiceId: currentDevice.standardBatteryServiceId,
       standardBatteryCharId: currentDevice.standardBatteryCharId,
+      standardBatteryStateServiceId: currentDevice.standardBatteryStateServiceId,
+      standardBatteryStateCharId: currentDevice.standardBatteryStateCharId,
+      standardBatteryStateKind: currentDevice.standardBatteryStateKind,
       standardHeartRateServiceId: currentDevice.standardHeartRateServiceId,
       standardHeartRateCharId: currentDevice.standardHeartRateCharId,
       standardPulseOximeterServiceId: currentDevice.standardPulseOximeterServiceId,
@@ -1366,6 +1397,7 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
     // 握手期间忽略掉线回调：旧链路/旧连接的迟到事件会在这里被误判成新链路断开，
     // 把正在建立的连接清掉。真失败由各步骤自己的超时和失败路径收尾。
     connectHandshakeInFlight = true;
+    let readyGeneration: number | undefined;
     try {
       rwBleLog('handshake-start', {
         deviceId,
@@ -1430,17 +1462,29 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
         notifyError: ''
       };
       connectionGeneration += 1;
+      readyGeneration = connectionGeneration;
+      initializingConnectionGeneration = readyGeneration;
       activeL19HistorySession = null;
       cacheServiceId(deviceId, currentDevice.serviceId || '');
       cacheServiceId(currentDevice.mac || currentDevice.advertis?.macInfo || currentDevice.uniMacId || '', currentDevice.serviceId || '');
-      runtime?.onDeviceReady?.(currentDevice);
-      void runRwAppReadyPreflight('connect-ready', { force: true }).catch((error) => {
+      // Initialization is part of RW readiness. Do not let home history sync
+      // race the login/time/monitoring writes. A configuration failure does not
+      // tear down an otherwise healthy BLE connection.
+      await runRwAppReadyPreflight('connect-ready', { force: true }).catch((error) => {
         rwBleLog('rw-app-preflight-fail', {
           reason: 'connect-ready',
           deviceId,
           error: formatError(error)
         });
+        if (readyGeneration === connectionGeneration) {
+          currentDevice.rwMonitoringSetup = { status: 'unconfirmed', verified: false, error: formatError(error) };
+        }
       });
+      if (readyGeneration !== connectionGeneration || currentDevice.deviceId !== deviceId) {
+        throw new Error('RW connection changed during initialization.');
+      }
+      initializingConnectionGeneration = null;
+      runtime?.onDeviceReady?.(currentDevice);
       void enableAlternateNotifyChannels(deviceId, notifyCandidates, enabledNotify);
       void readStandardBatteryLevel('connect-ready');
       void readStandardDeviceInformationVersions('connect-ready');
@@ -1457,6 +1501,9 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
       });
       return currentDevice;
     } catch (error) {
+      // A late initialization task must not clear or disconnect a newer link.
+      if (readyGeneration != null && (readyGeneration !== connectionGeneration || currentDevice.deviceId !== deviceId)) throw error;
+      initializingConnectionGeneration = null;
       currentDevice = {};
       runtime?.onDeviceReady?.({} as RingDeviceInfo);
       rwBleLog('connect-discover-fail', {
@@ -1616,7 +1663,14 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
     return queued;
   };
 
-  const sendBytesToWriteCandidate = (bytes: Uint8Array, candidate: RwWriteCandidate, label?: string, probeLabel?: string, options?: RingWriteOptions) => {
+  const sendBytesToWriteCandidate = (
+    bytes: Uint8Array,
+    candidate: RwWriteCandidate,
+    label?: string,
+    probeLabel?: string,
+    options?: RingWriteOptions,
+    setupGuard?: { active: () => boolean; timeoutMs: number }
+  ) => {
     const device = getRuntimeDevice();
     if (!device.deviceId || !candidate.serviceId || !candidate.characteristicId) {
       throw new Error('RW ring device is not ready for command writes.');
@@ -1633,10 +1687,19 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
 
     const writeValue = (writeType: 'write' | 'writeNoResponse') =>
       new Promise((resolve, reject) => {
+        if (setupGuard && !setupGuard.active()) {
+          reject(new Error('RW initialization session expired'));
+          return;
+        }
         let settled = false;
+        const timeoutMs = setupGuard ? setupGuard.timeoutMs : RW_COMMAND_WRITE_TIMEOUT_MS;
         const timer = setTimeout(() => {
           if (settled) return;
           settled = true;
+          if (setupGuard) {
+            reject(new Error('RW initialization write timed out'));
+            return;
+          }
           rwBleLog('tx-timeout', {
             ...frameLog,
             writeType,
@@ -1645,12 +1708,14 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
             characteristicId: candidate.characteristicId
           });
           reject(markRwWriteTimeoutError(new Error(`RW write timed out after ${RW_COMMAND_WRITE_TIMEOUT_MS}ms (${writeType}).`)));
-        }, RW_COMMAND_WRITE_TIMEOUT_MS);
+        }, timeoutMs);
         (timer as any).unref?.();
         const finish = () => {
           settled = true;
           clearTimeout(timer);
         };
+        diagnostics.publish({ type: 'tx', packet: { deviceId: device.deviceId!, serviceId: candidate.serviceId,
+          characteristicId: candidate.characteristicId, value: writeBuffer as ArrayBuffer } });
         uni.writeBLECharacteristicValue({
           deviceId: device.deviceId!,
           serviceId: candidate.serviceId,
@@ -1900,22 +1965,46 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
     const device = getRuntimeDevice() as RingDeviceInfo;
     const serviceId = device.standardBatteryServiceId;
     const characteristicId = device.standardBatteryCharId;
-    if (!device.deviceId || !serviceId || !characteristicId) return;
+    const stateServiceId = device.standardBatteryStateServiceId;
+    const stateCharacteristicId = device.standardBatteryStateCharId;
+    if (!device.deviceId || (!serviceId || !characteristicId) && (!stateServiceId || !stateCharacteristicId)) return;
 
+    if (serviceId && characteristicId) {
+      try {
+        rwBleLog('standard-battery-read', {
+          reason,
+          deviceId: device.deviceId,
+          serviceId,
+          characteristicId
+        });
+        await readBleCharacteristicValue(device.deviceId, serviceId, characteristicId);
+      } catch (error) {
+        rwBleLog('standard-battery-read-fail', {
+          reason,
+          deviceId: device.deviceId,
+          serviceId,
+          characteristicId,
+          error: formatError(error)
+        });
+      }
+    }
+
+    if (!stateServiceId || !stateCharacteristicId || (sameUuid(serviceId || '', stateServiceId) && sameUuid(characteristicId || '', stateCharacteristicId))) return;
     try {
-      rwBleLog('standard-battery-read', {
+      rwBleLog('standard-battery-state-read', {
         reason,
         deviceId: device.deviceId,
-        serviceId,
-        characteristicId
+        serviceId: stateServiceId,
+        characteristicId: stateCharacteristicId,
+        kind: device.standardBatteryStateKind
       });
-      await readBleCharacteristicValue(device.deviceId, serviceId, characteristicId);
+      await readBleCharacteristicValue(device.deviceId, stateServiceId, stateCharacteristicId);
     } catch (error) {
-      rwBleLog('standard-battery-read-fail', {
+      rwBleLog('standard-battery-state-read-fail', {
         reason,
         deviceId: device.deviceId,
-        serviceId,
-        characteristicId,
+        serviceId: stateServiceId,
+        characteristicId: stateCharacteristicId,
         error: formatError(error)
       });
     }
@@ -2059,21 +2148,6 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
     }
   };
 
-  const sendBestEffortSequential = async (commands: RwCommandWrite[], delayMs = 120, source = 'rw-app') => {
-    for (const command of commands) {
-      const { bytes, label } = normalizeCommandWrite(command);
-      try {
-        await sendBytes(bytes, label);
-      } catch (error) {
-        rwBleLog(`${source}-command-fail`, {
-          label,
-          error: formatError(error)
-        });
-      }
-      if (delayMs > 0) await sleep(delayMs);
-    }
-  };
-
   const buildRwAppReadyPreflightCommands = (timestampMs = Date.now(), timezone = 8): RwCommandWrite[] => [
     { label: 'rw-app/login-bind', bytes: buildRwLoginBindCommand() },
     { label: 'rw-app/read-firmware', bytes: buildRwReadKeyCommand(RwKey.FirmwareVersion) },
@@ -2083,22 +2157,12 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
     { label: 'rw-app/read-function-v2', bytes: buildRwReadFunctionV2Command() },
     { label: 'rw-app/read-led-level', bytes: buildRwReadLedLevelCommand() },
     { label: 'rw-app/read-video-hid', bytes: buildRwReadVideoHidCommand() },
-    { label: 'rw-app/read-wear-hand', bytes: buildRwReadRingWearHandCommand() },
-    ...RW_APP_READY_MONITORING_KEYS.map((key) => ({
-      label: `rw-app/default-monitoring-${key.toString(16)}`,
-      bytes: buildRwSetHealthMonitoringCommand(key, {
-        enabled: true,
-        startHour: 0,
-        startMinute: 0,
-        endHour: 23,
-        endMinute: 59,
-        interval: RW_APP_READY_MONITORING_INTERVAL_MINUTES
-      })
-    }))
+    { label: 'rw-app/read-wear-hand', bytes: buildRwReadRingWearHandCommand() }
   ];
 
   const runRwAppReadyPreflight = async (reason = 'manual', options: { force?: boolean; timezone?: number } = {}) => {
     const device = getRuntimeDevice();
+    if (isL19HistoryDevice()) return;
     if (!device.deviceId || !device.serviceId || !device.cmdCharId) {
       rwBleLog('rw-app-preflight-skip', {
         reason,
@@ -2111,21 +2175,31 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
     }
 
     const now = Date.now();
-    if (!options.force && lastRwAppReadyPreflightAt > 0 && now - lastRwAppReadyPreflightAt < RW_APP_READY_PREFLIGHT_TTL_MS) {
-      rwBleLog('rw-app-preflight-skip', {
-        reason,
-        skipReason: 'recently-ran',
-        elapsedMs: now - lastRwAppReadyPreflightAt
-      });
-      return;
-    }
     if (rwAppReadyPreflightRunning) {
       rwBleLog('rw-app-preflight-join', { reason });
       return rwAppReadyPreflightRunning;
     }
-
-    lastRwAppReadyPreflightAt = now;
+    if (!options.force && lastRwAppReadyPreflightAt > 0 && now - lastRwAppReadyPreflightAt < RW_APP_READY_PREFLIGHT_TTL_MS) {
+      rwBleLog('rw-app-preflight-skip', {
+        reason,
+        skipReason: 'recently-ran',
+        monitoringVerified: currentDevice.rwMonitoringSetup?.verified === true,
+        elapsedMs: now - lastRwAppReadyPreflightAt
+      });
+      return;
+    }
     const timestampMs = Date.now();
+    const generation = connectionGeneration;
+    const deadline = timestampMs + (isNodeRuntime() ? 2000 : 15000);
+    let finished = false;
+    const active = () => !finished && Date.now() < deadline && generation === connectionGeneration && currentDevice.deviceId === device.deviceId;
+    const send = (bytes: Uint8Array, label: string) => {
+      if (!active()) return Promise.reject(new Error('RW initialization session expired'));
+      return withRwSetupTimeout(sendBytesToWriteCandidate(bytes, {
+        serviceId: device.serviceId!, characteristicId: device.cmdCharId!
+      }, label, 'connection-initialization', undefined, { active, timeoutMs: Math.min(1500, Math.max(1, deadline - Date.now())) }),
+      Math.max(1, deadline - Date.now()));
+    };
     const timezone = options.timezone ?? 8;
     const commands = buildRwAppReadyPreflightCommands(timestampMs, timezone);
     const task = (async () => {
@@ -2136,16 +2210,41 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
         timezone,
         deviceId: device.deviceId
       });
-      await sendBestEffortSequential(commands, 140, 'rw-app-preflight');
+      for (const command of commands) {
+        if (!active()) throw new Error('RW initialization session expired');
+        const item = normalizeCommandWrite(command);
+        try {
+          if (['rw-app/sync-time-zone', 'rw-app/sync-time', 'rw-app/sync-time-format'].includes(item.label || '')) {
+            await sendRwClockWithAck(item.bytes, () => send(item.bytes, item.label || 'rw-app/preflight'));
+          } else await send(item.bytes, item.label || 'rw-app/preflight');
+        } catch (error) {
+          rwBleLog('rw-app-preflight-command-fail', { deviceId: device.deviceId, label: item.label, error: formatError(error) });
+          if (['rw-app/sync-time-zone', 'rw-app/sync-time', 'rw-app/sync-time-format'].includes(item.label || '')) throw error;
+          if (!active()) throw error;
+        }
+        if (!isNodeRuntime()) await sleep(140);
+      }
+      const setup = await setupRwConnectionMonitoring({ send, wait: waitForParsedData, active,
+        log: (event, details) => rwBleLog(event, { ...details, deviceId: device.deviceId, generation })
+      }, { responseMs: isNodeRuntime() ? 20 : 1200, totalMs: Math.max(1, deadline - Date.now()) });
+      if (generation !== connectionGeneration || currentDevice.deviceId !== device.deviceId) throw new Error('RW connection changed during initialization');
+      currentDevice.rwMonitoringSetup = setup;
+      // Throttle repeated attempts from history entry points, without changing
+      // an unconfirmed readback into a verified success.
+      lastRwAppReadyPreflightAt = Date.now();
       rwBleLog('rw-app-preflight-done', {
         reason,
         elapsedMs: Date.now() - timestampMs,
-        commandCount: commands.length
+        commandCount: commands.length,
+        deviceId: device.deviceId,
+        monitoringVerified: setup.verified
       });
     })();
-    rwAppReadyPreflightRunning = task.finally(() => {
-      rwAppReadyPreflightRunning = null;
+    const pending = task.finally(() => {
+      finished = true;
+      if (rwAppReadyPreflightRunning === pending) rwAppReadyPreflightRunning = null;
     });
+    rwAppReadyPreflightRunning = pending;
     return rwAppReadyPreflightRunning;
   };
 
@@ -2453,10 +2552,17 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
 
   const sendRwActiveMeasureCommand = () => sendRwRealtimeMetricCommand('heart_rate', 'active_measure');
 
+  // The generic 180F/2A19 Battery Service has only a percentage byte.  Its
+  // response can arrive before the RW proprietary reply, but cannot tell us
+  // whether the ring is charging.  Do not let that fallback response terminate
+  // the RW query sequence.
+  const isRwProprietaryBatteryReply = (parsed: RingParsedData) =>
+    parsed.type === 'battery' && parsed.source !== 'standard_ble_battery_service';
+
   const sendRwBatteryCommand = async () => {
     const [primary, ...fallbacks] = buildRwBatteryCommandVariants();
     const primaryLabel = `battery/${primary.label}`;
-    const quickBatteryWait = waitForParsedData((parsed) => parsed.type === 'battery', getRwQuickResponseTimeoutMs());
+    const quickBatteryWait = waitForParsedData(isRwProprietaryBatteryReply, getRwQuickResponseTimeoutMs());
     quickBatteryWait.catch(() => undefined);
 
     await sendBytes(primary.bytes, primaryLabel);
@@ -2473,7 +2579,7 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
       if (!isRwCompatibilityFallbackEnabled()) return;
     }
 
-    const altBatteryWait = waitForParsedData((parsed) => parsed.type === 'battery', getRwQuickResponseTimeoutMs());
+    const altBatteryWait = waitForParsedData(isRwProprietaryBatteryReply, getRwQuickResponseTimeoutMs());
     altBatteryWait.catch(() => undefined);
     await probeAlternateWriteCandidates(primary.bytes, primaryLabel, 'battery-no-primary-rx');
     try {
@@ -2485,7 +2591,12 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
 
     if (fallbacks.length > 0) {
       const fallbackCommands = fallbacks.map((item) => ({ bytes: item.bytes, label: `battery/${item.label}` }));
-      await sendSequentialWithAlternateProbe(fallbackCommands, 80, 'battery-fallback-no-rx', (parsed) => parsed.type === 'battery');
+      await sendSequentialWithAlternateProbe(
+        fallbackCommands,
+        80,
+        'battery-fallback-no-rx',
+        isRwProprietaryBatteryReply
+      );
       void readStandardBatteryLevel('fallback');
     }
   };
@@ -2645,13 +2756,58 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
     }
   };
 
+  const sendRwClockWithAck = (bytes: Uint8Array, send: (pending: () => boolean) => Promise<unknown>) => {
+    const target = getRuntimeDevice().deviceId;
+    const key = (bytes[6] << 8) | bytes[7];
+    return new Promise<unknown>((resolve, reject) => {
+      let detach = () => {};
+      let sent = false;
+      let done = false;
+      const finish = (error?: Error) => {
+        if (done) return;
+        done = true; clearTimeout(timer); detach();
+        if (error) reject(error); else resolve({ key, acknowledged: true, clockVerified: false });
+      };
+      const timer = setTimeout(() => finish(new Error(`RW clock ACK timeout: ${key.toString(16)}`)), 2500);
+      detach = diagnostics.subscribe(event => {
+        if (event.type === 'unavailable' && event.deviceId === target) return finish(new Error('RW clock disconnected'));
+        if (event.type !== 'tx' && event.type !== 'rx') return;
+        if (event.packet.deviceId !== target) return;
+        const raw = new Uint8Array(event.packet.value);
+        if (raw.length < 9 || raw[0] !== 0xab || ((raw[6] << 8) | raw[7]) !== key || raw[8] !== 0) return;
+        if (event.type === 'tx') { sent = true; return; }
+        if (sent && raw[1] === 0x11 && raw.length === 6 + ((raw[2] << 8) | raw[3])) finish();
+      });
+      Promise.resolve().then(() => send(() => !done)).catch(error => finish(error instanceof Error ? error : new Error(String(error))));
+    });
+  };
+
   const readDeviceTime = async () => {
+    if (!isL19HistoryDevice() && isRwProtocolDeviceName(getRuntimeDevice())) {
+      return { supported: false, clockVerified: false, reason: 'RW time readback is not validated; use activity header evidence' };
+    }
     await sendBytes(buildRwReadDateTimeKeyCommand(), 'read-device-time-key');
     await sleep(250);
     return sendBytes(buildRwReadTimeCommand(), 'read-device-time-frame');
   };
 
   const updateDeviceTime = async (timestampMs = Date.now(), timezone = 8) => {
+    if (!isL19HistoryDevice() && isRwProtocolDeviceName(getRuntimeDevice())) {
+      const target = getRuntimeDevice();
+      const generation = connectionGeneration;
+      const deadline = Date.now() + 10000;
+      const active = () => generation === connectionGeneration && getRuntimeDevice().deviceId === target.deviceId && Date.now() < deadline;
+      const send = async (bytes: Uint8Array, label: string) => {
+        if (!active()) throw new Error('RW clock session expired');
+        return sendRwClockWithAck(bytes, pending => sendBytesToWriteCandidate(bytes, {
+          serviceId: target.serviceId!, characteristicId: target.cmdCharId!
+        }, label, 'clock-update', undefined, { active: () => pending() && active(), timeoutMs: 1500 }));
+      };
+      await send(buildRwSetTimeZoneKeyCommand(timezone), 'sync-device-time-zone-key');
+      await send(buildRwSetDateTimeKeyCommand(timestampMs), 'sync-device-time-key');
+      await send(buildRwSetTimeFormatKeyCommand(true), 'sync-device-time-format-key');
+      return { acknowledged: true, clockVerified: false, protocol: 'rw', method: 'vendor-clock-sequence' };
+    }
     await sendBytes(buildRwSetTimeZoneKeyCommand(timezone), 'sync-device-time-zone-key');
     await sleep(120);
     await sendBytes(buildRwSetDateTimeKeyCommand(timestampMs), 'sync-device-time-key');
@@ -3022,12 +3178,25 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
     ];
   };
 
-  const setupDataListener = () => {
-    if (dataListenerCallback) return;
-    dataListenerCallback = (res) => {
+  const publishParsedVariants = (variants: RingParsedData[]) => {
+    for (const item of variants) {
+      try { runtime?.onParsedData?.(item); } catch (error) {
+        const detail = { deviceId: String(item.deviceId || currentDevice.deviceId || ''),
+          stage: 'runtime-dispatch', message: formatError(error) };
+        rwBleLog('rx-dispatch-failed', detail);
+        diagnostics.publish({ type: 'error', ...detail });
+      }
+      // Publish the actual SDK parse, not a second offline parse of raw frames.
+      diagnostics.publish({ type: 'parsed', record: item });
+    }
+  };
+
+  const handleDataNotification: BleCharacteristicValueCallback = (res) => {
       const device = getRuntimeDevice();
       const notifyServiceId = (device as RingDeviceInfo).dataServiceId || device.serviceId;
       if (device.deviceId && res.deviceId !== device.deviceId) return;
+      diagnostics.publish({ type: 'rx', packet: { deviceId: res.deviceId, serviceId: res.serviceId,
+        characteristicId: res.characteristicId, value: res.value as unknown as ArrayBuffer } });
 
       const rawBytes = coerceBytes(res.value);
       const rawHex = bytesToHex(rawBytes);
@@ -3037,7 +3206,11 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
       const standardParsedResult = [
         {
           event: 'standard-battery-rx',
-          parsed: parseStandardBatteryLevelNotification(res, rawBytes, device as RingDeviceInfo, stableIdentity, receivedAt)
+      parsed: parseStandardBatteryLevelNotification(res, rawBytes, device as RingDeviceInfo, stableIdentity, receivedAt)
+    },
+        {
+          event: 'standard-battery-state-rx',
+          parsed: parseStandardBatteryStateNotification(res, rawBytes, device as RingDeviceInfo, stableIdentity, receivedAt)
         },
         {
           event: 'standard-device-info-rx',
@@ -3053,9 +3226,17 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
         }
       ].find((item) => item.parsed);
       if (standardParsedResult?.parsed) {
+        if (standardParsedResult.parsed.source === 'standard_ble_battery_service') {
+          const level = Number(standardParsedResult.parsed.battery);
+          if (Number.isFinite(level) && level >= 0 && level <= 100) currentDevice.standardBatteryLevel = level;
+        }
+        if (standardParsedResult.parsed.source === 'standard_ble_battery_power_state') {
+          currentDevice.standardBatteryChargingStatus = standardParsedResult.parsed.chargingStatus;
+          currentDevice.standardBatteryChargingStatusText = standardParsedResult.parsed.chargingStatusText;
+        }
         const parsedWithDevice = markParsedAsEmitted(standardParsedResult.parsed);
         const parsedVariants = [parsedWithDevice, ...takeL19CompatAliases(parsedWithDevice)];
-        parsedVariants.forEach((item) => runtime?.onParsedData?.(item));
+        publishParsedVariants(parsedVariants);
         rwBleLog(standardParsedResult.event, {
           ...frameLog,
           deviceId: res.deviceId,
@@ -3067,7 +3248,24 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
         return;
       }
       const parsed = parseRwRingData(rawBytes);
-      const isExpectedNotifyChannel = (!notifyServiceId || sameUuid(res.serviceId, notifyServiceId)) && (!device.dataCharId || sameUuid(res.characteristicId, device.dataCharId));
+      // RW 历史同步同样使用 legacy command-session 保护自动电量、设备信息等
+      // 非关键命令不插队。RW 原来没有在 Notify 回包时续期，首帧后超过初始
+      // 等待窗口仍会释放会话，长历史读取中就可能被自动电量探测打断。
+      if (parsed) {
+        renewLegacyBleCommandSessionActivity({
+          ...(device as RingDeviceInfo),
+          deviceId: res.deviceId || device.deviceId,
+          mac: stableIdentity,
+          uniMacId: stableIdentity
+        }, {
+          source: 'rw-notify',
+          byteLength: rawBytes.byteLength,
+          parsedType: parsed.type
+        });
+      }
+      const isExpectedNotifyChannel =
+        (!notifyServiceId || sameUuid(res.serviceId, notifyServiceId)) &&
+        (!device.dataCharId || sameUuid(res.characteristicId, device.dataCharId));
       if (!isExpectedNotifyChannel && !parsed) {
         rwBleLog('rx-ignored-channel', {
           ...frameLog,
@@ -3100,7 +3298,7 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
           receivedAt,
           parsedAt: receivedAt
         });
-        runtime?.onParsedData?.(rawParsed);
+        publishParsedVariants([rawParsed]);
         resolveParsedWaiters(rawParsed);
         return;
       }
@@ -3138,7 +3336,7 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
         serviceId: res.serviceId,
         characteristicId: res.characteristicId
       });
-      parsedVariants.forEach((item) => runtime?.onParsedData?.(item));
+      publishParsedVariants(parsedVariants);
       rwBleLog('rx-parsed', {
         ...frameLog,
         deviceId: res.deviceId,
@@ -3148,11 +3346,24 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
       });
 
       resolveParsedWaiters(parsedVariants);
+  };
+
+  const setupDataListener = () => {
+    if (dataListenerCallback) return;
+    dataListenerCallback = res => {
+      try { handleDataNotification(res); } catch (error) {
+        const detail = { deviceId: res.deviceId, stage: 'notify-parse', message: formatError(error) };
+        rwBleLog('rx-handler-failed', detail);
+        diagnostics.publish({ type: 'error', ...detail });
+      }
     };
     uni.onBLECharacteristicValueChange(dataListenerCallback);
   };
 
   const clearDataListener = () => {
+    diagnostics.publish({ type: 'unavailable', deviceId: String(currentDevice.deviceId || getRuntimeDevice().deviceId || ''),
+      reason: 'SDK 通知监听已清理' });
+    diagnostics.clear();
     rwBleLog('listener-clear', {
       waiters: parsedWaiters.length,
       recentParsed: recentParsedData.length
@@ -3362,6 +3573,101 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
     waitForParsedData,
     setupDataListener,
     clearDataListener,
+    prepareRwDiagnostics: async (isActive, timeoutMs) => {
+      const target = getRuntimeDevice();
+      const generation = connectionGeneration;
+      const deadline = Date.now() + Math.max(1, Math.min(timeoutMs, 4000));
+      const active = () => isActive() && Date.now() < deadline && generation === connectionGeneration &&
+        getRuntimeDevice().deviceId === target.deviceId;
+      if (isL19HistoryDevice() || !isRwProtocolDeviceName(target) || !target.deviceId ||
+          !target.serviceId || !target.dataCharId || !active()) throw new Error('RW 诊断连接信息未就绪');
+      // Verify the physical link rather than trusting cached notifyEnabled.
+      // No reconnect, cleanup, health commands or new adapter is allowed here.
+      const bounded = <T>(invoke: (ok: (value: T) => void, fail: (error: unknown) => void) => void) =>
+        new Promise<T>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('RW 通知就绪检查超时')), Math.max(1, deadline - Date.now()));
+          const finish = (error: unknown, value?: T) => {
+            clearTimeout(timer);
+            if (!active()) reject(new Error('RW 诊断已取消或连接已变化'));
+            else if (error) reject(error);
+            else resolve(value as T);
+          };
+          try { invoke(value => finish(null, value), error => finish(error)); } catch (error) { finish(error); }
+        });
+      const response = await bounded<any>((success, fail) => uni.getConnectedBluetoothDevices({
+        services: [target.serviceId!], success, fail
+      }));
+      if (!active() || !response.devices?.some((device: { deviceId: string }) =>
+        device.deviceId?.toUpperCase() === target.deviceId?.toUpperCase())) {
+        throw new Error('当前设备未处于实际 BLE 连接中；未发送测试命令');
+      }
+      const restored = !dataListenerCallback;
+      if (restored) {
+        // Restore only this adapter's single parser callback. Idempotent setup
+        // preserves any other observers and does not detach native listeners.
+        setupDataListener();
+      }
+      // Re-confirm notify on each attempt, including retry after a prior failure.
+      await bounded((success, fail) => uni.notifyBLECharacteristicValueChange({
+        deviceId: target.deviceId!, serviceId: target.serviceId!, characteristicId: target.dataCharId!,
+        state: true, success, fail
+      }));
+      if (!active() || !dataListenerCallback) throw new Error('RW 通知监听未就绪；未发送测试命令');
+      rwBleLog('diagnostic-listener-ready', { deviceId: target.deviceId, restored, physicalConnectionVerified: true });
+      return { restored };
+    },
+    subscribeRwDiagnostics: listener => {
+      if (!dataListenerCallback) throw new Error('RW SDK 通知监听未就绪，请先完成正常连接');
+      return diagnostics.subscribe(listener);
+    },
+    sendRwDiagnosticClock: (key, isActive, timeoutMs) => {
+      const target = getRuntimeDevice();
+      if (isL19HistoryDevice() || !isRwProtocolDeviceName(target) || !dataListenerCallback ||
+          ![0x0201, 0x0202, 0x020e].includes(key)) return Promise.reject(new Error('不允许此校时命令'));
+      const generation = connectionGeneration;
+      const deadline = Date.now() + Math.max(1, Math.min(timeoutMs, 5000));
+      const active = () => isActive() && Date.now() < deadline && generation === connectionGeneration &&
+        getRuntimeDevice().deviceId === target.deviceId;
+      const bytes = key === 0x0201 ? buildRwSetDateTimeKeyCommand()
+        : key === 0x020e ? buildRwSetTimeFormatKeyCommand(true) : buildRwSetTimeZoneKeyCommand();
+      return withRwSetupTimeout(sendBytesToWriteCandidate(bytes, {
+        serviceId: target.serviceId!, characteristicId: target.cmdCharId!
+      }, `clock-debug/update-${key.toString(16)}`, 'clock-diagnostic', undefined, {
+        active, timeoutMs: Math.max(1, Math.min(timeoutMs, 1000))
+      }), Math.max(1, deadline - Date.now()));
+    },
+    finishRwHeartHistoryDiagnostic: (isActive, timeoutMs) => {
+      const target = getRuntimeDevice();
+      if (isL19HistoryDevice() || !isRwProtocolDeviceName(target) || !dataListenerCallback) {
+        return Promise.reject(new Error('不允许心率历史收尾'));
+      }
+      const generation = connectionGeneration;
+      const deadline = Date.now() + Math.max(1, Math.min(timeoutMs, 2500));
+      const active = () => isActive() && Date.now() < deadline && generation === connectionGeneration &&
+        getRuntimeDevice().deviceId === target.deviceId;
+      // Dedicated 0503 endpoint: never expose arbitrary DELETE through diagnostics.
+      return withRwSetupTimeout(sendBytesToWriteCandidate(buildRwDeleteHealthDataCommand(RwKey.HeartRate), {
+        serviceId: target.serviceId!, characteristicId: target.cmdCharId!
+      }, 'heart-history-debug/confirmed-finish', 'heart-history-diagnostic', undefined, {
+        active, timeoutMs: Math.max(1, Math.min(timeoutMs, 1000))
+      }), Math.max(1, deadline - Date.now()));
+    },
+    sendRwDiagnosticRead: (key, isActive, timeoutMs) => {
+      const target = getRuntimeDevice();
+      if (isL19HistoryDevice() || !isRwProtocolDeviceName(target) || !dataListenerCallback ||
+          !(RW_DIAGNOSTIC_READ_KEYS as readonly number[]).includes(key)) {
+        return Promise.reject(new Error('当前设备或命令不允许 RW 只读诊断'));
+      }
+      const generation = connectionGeneration;
+      const deadline = Date.now() + Math.max(1, Math.min(timeoutMs, 5000));
+      const active = () => isActive() && Date.now() < deadline && generation === connectionGeneration &&
+        getRuntimeDevice().deviceId === target.deviceId;
+      return withRwSetupTimeout(sendBytesToWriteCandidate(buildRwReadKeyCommand(key as RwKey), {
+        serviceId: target.serviceId!, characteristicId: target.cmdCharId!
+      }, `history-debug/read-${key.toString(16)}`, 'readonly-diagnostic', undefined, {
+        active, timeoutMs: Math.max(1, Math.min(timeoutMs, 1000))
+      }), Math.max(1, deadline - Date.now()));
+    },
     sendBatteryCommand: sendRwBatteryCommand,
     sendActiveMeasureCommand: sendRwActiveMeasureCommand,
     sendOxyGenCommand: sendRwOxygenCommand,
@@ -3557,7 +3863,6 @@ const RW_MONITORING_WRITE_KEYS = [
   RwKey.BloodPressureMonitoring,
   RwKey.TemperatureDetecting
 ];
-const RW_APP_READY_MONITORING_KEYS = [RwKey.HrMonitoring, RwKey.Spo2Monitoring, RwKey.HrvMonitoring, RwKey.StressMonitoring];
 
 const secondsToRwIntervalMinutes = (seconds: number) => {
   if (!Number.isFinite(seconds) || seconds <= 0) return 30;
@@ -4006,20 +4311,53 @@ function coerceBytes(value: unknown): Uint8Array {
   return new Uint8Array();
 }
 
-function findStandardBatteryLevelCharacteristic(groups: Array<{ serviceId: string; chars: UniApp.GetBLEDeviceCharacteristicsSuccess['characteristics'] }>) {
+function findStandardBatteryCharacteristics(
+  groups: Array<{ serviceId: string; chars: UniApp.GetBLEDeviceCharacteristicsSuccess['characteristics'] }>
+) {
+  const result: {
+    level?: { serviceId: string; characteristicId: string };
+    state?: { serviceId: string; characteristicId: string; kind: 'battery_power_state' | 'battery_level_status' };
+  } = {};
+  // App(Android) 端 properties 可能是数字位掩码，统一走归一化判断。
+  const isReadable = (char: UniApp.GetBLEDeviceCharacteristicsSuccess['characteristics'][number]) =>
+    Boolean(normalizeCharacteristicProperties(char.properties).read);
   for (const group of groups) {
     if (!sameUuid(group.serviceId, BLE_BATTERY_SERVICE_UUID)) continue;
-    const characteristic =
-      group.chars.find((char) => sameUuid(char.uuid, BLE_BATTERY_LEVEL_CHAR_UUID) && normalizeCharacteristicProperties(char.properties).read) ||
-      group.chars.find((char) => normalizeCharacteristicProperties(char.properties).read);
-    if (characteristic) {
-      return {
+    const level =
+      group.chars.find((char) => sameUuid(char.uuid, BLE_BATTERY_LEVEL_CHAR_UUID) && isReadable(char)) ||
+      group.chars.find(
+        (char) =>
+          isReadable(char) &&
+          !sameUuid(char.uuid, BLE_BATTERY_POWER_STATE_CHAR_UUID) &&
+          !sameUuid(char.uuid, BLE_BATTERY_LEVEL_STATUS_CHAR_UUID)
+      );
+    const levelStatus = group.chars.find(
+      (char) => sameUuid(char.uuid, BLE_BATTERY_LEVEL_STATUS_CHAR_UUID) && isReadable(char)
+    );
+    const powerState = group.chars.find(
+      (char) => sameUuid(char.uuid, BLE_BATTERY_POWER_STATE_CHAR_UUID) && isReadable(char)
+    );
+    if (level) {
+      result.level = {
         serviceId: group.serviceId,
-        characteristicId: characteristic.uuid
+        characteristicId: level.uuid
+      };
+    }
+    if (levelStatus) {
+      result.state = {
+        serviceId: group.serviceId,
+        characteristicId: levelStatus.uuid,
+        kind: 'battery_level_status'
+      };
+    } else if (powerState) {
+      result.state = {
+        serviceId: group.serviceId,
+        characteristicId: powerState.uuid,
+        kind: 'battery_power_state'
       };
     }
   }
-  return null;
+  return result;
 }
 
 function findStandardHeartRateMeasurementCharacteristic(groups: Array<{ serviceId: string; chars: UniApp.GetBLEDeviceCharacteristicsSuccess['characteristics'] }>) {
@@ -4212,6 +4550,7 @@ function parseStandardBatteryLevelNotification(
 
   const battery = rawBytes[0];
   if (!Number.isFinite(battery) || battery < 0 || battery > 100) return null;
+  device.standardBatteryLevel = battery;
 
   return {
     type: 'battery',
@@ -4223,8 +4562,62 @@ function parseStandardBatteryLevelNotification(
     deviceName: device.name,
     battery,
     value: `${battery}%`,
-    status: 'normal',
+    status: device.standardBatteryChargingStatusText || 'normal',
+    chargingStatus: device.standardBatteryChargingStatus,
+    chargingStatusText: device.standardBatteryChargingStatusText,
     source: 'standard_ble_battery_service',
+    serviceId: res.serviceId,
+    characteristicId: res.characteristicId,
+    timestamp: receivedAt,
+    receivedAt,
+    parsedAt: receivedAt
+  };
+}
+
+function parseStandardBatteryStateNotification(
+  res: { deviceId: string; serviceId: string; characteristicId: string },
+  rawBytes: Uint8Array,
+  device: RingDeviceInfo,
+  stableIdentity: string,
+  receivedAt: number
+): RingParsedData | null {
+  const discoveredStateChannel =
+    Boolean(device.standardBatteryStateServiceId && device.standardBatteryStateCharId) &&
+    sameUuid(res.serviceId, device.standardBatteryStateServiceId || '') &&
+    sameUuid(res.characteristicId, device.standardBatteryStateCharId || '');
+  const isBatteryPowerStateChannel =
+    sameUuid(res.serviceId, BLE_BATTERY_SERVICE_UUID) && sameUuid(res.characteristicId, BLE_BATTERY_POWER_STATE_CHAR_UUID);
+  const isBatteryLevelStatusChannel =
+    sameUuid(res.serviceId, BLE_BATTERY_SERVICE_UUID) && sameUuid(res.characteristicId, BLE_BATTERY_LEVEL_STATUS_CHAR_UUID);
+  if ((!discoveredStateChannel && !isBatteryPowerStateChannel && !isBatteryLevelStatusChannel) || rawBytes.length < 1) return null;
+
+  // 0x2A1A contains Power State in byte 0.  The newer 0x2B05 starts with
+  // Flags, then contains Power State in byte 1.  In both formats bits 5-6
+  // encode battery charge state: 1 = charging, 2/3 = discharging.
+  const isLevelStatus = isBatteryLevelStatusChannel || device.standardBatteryStateKind === 'battery_level_status';
+  if (isLevelStatus && rawBytes.length < 2) return null;
+  const powerState = rawBytes[isLevelStatus ? 1 : 0];
+  const chargeState = (powerState >> 5) & 0x03;
+  const charging = chargeState === 1;
+  const chargingStatusText = charging ? '充电中' : '未充电';
+  const chargingStatus = charging ? 1 : 0;
+  const battery = Number(device.standardBatteryLevel);
+  device.standardBatteryChargingStatus = chargingStatus;
+  device.standardBatteryChargingStatusText = chargingStatusText;
+
+  return {
+    type: 'battery',
+    protocol: 'rw',
+    deviceId: res.deviceId,
+    uniMacId: stableIdentity,
+    mac: stableIdentity,
+    advertis: device.advertis,
+    deviceName: device.name,
+    ...(Number.isFinite(battery) && battery >= 0 && battery <= 100 ? { battery, value: `${battery}%` } : {}),
+    status: chargingStatusText,
+    chargingStatus,
+    chargingStatusText,
+    source: 'standard_ble_battery_power_state',
     serviceId: res.serviceId,
     characteristicId: res.characteristicId,
     timestamp: receivedAt,

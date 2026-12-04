@@ -1,0 +1,8 @@
+import assert from 'node:assert/strict';import fs from 'node:fs';import ts from 'typescript';import {transform} from 'esbuild';
+const s=fs.readFileSync('src/pages/family/inviteList.vue','utf8').split('<script setup lang="ts">')[1].split('</script>')[0],ast=ts.createSourceFile('invite.ts',s,ts.ScriptTarget.Latest,true),fn=ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='handleInvite'),code=(await transform(fn.getText(ast),{loader:'ts'})).code;
+function setup(item){const calls=[],d={ready:{value:true},user:{token:'a'},processingId:{value:null},pendingInvites:{value:[item]},owner:()=>d.user.token,uni:{navigateTo:x=>calls.push(x.url),showToast:x=>calls.push(x.title)},rejectFamilyInvite:async()=>calls.push('reject'),loadInvites:async()=>calls.push('read')};const run=new Function(...Object.keys(d),'let active=true,revision=0;'+code+';return handleInvite;')(...Object.values(d));return {d,calls,run};}
+let item={id:1,inviteCode:'QA CODE',canHandle:true};let f=setup(item);await f.run(item,true);assert.deepEqual(f.calls,['/pages/family/acceptInvite?code=QA%20CODE']);
+for(const value of [false,undefined,'true']){item={id:1,inviteCode:'QA',canHandle:value};f=setup(item);await f.run(item,true);await f.run(item,false);assert.deepEqual(f.calls,[]);}
+item={id:1,inviteCode:'QA',canHandle:true};f=setup(item);await f.run({...item},false);assert.deepEqual(f.calls,[]);await f.run(item,false);assert.deepEqual(f.calls,['reject','已拒绝邀请','read']);
+f=setup(item);f.d.user.token='';await f.run(item,false);assert.deepEqual(f.calls,[]);
+console.log('PASS invitation list: acceptance routes to real scope preview, only current eligible received item can act, login required, rejection refreshes');

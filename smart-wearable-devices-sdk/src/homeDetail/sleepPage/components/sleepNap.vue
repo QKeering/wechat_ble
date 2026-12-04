@@ -32,6 +32,7 @@ const props = defineProps({
     default: () => new Date()
   }
 });
+const visibleNapRecords = computed(() => props.sleepNapList.filter(item => Number(item.sleepTime) > 20));
 const formatTime = (isoTime: string = '') => {
   if (!isoTime) return '';
   const date = new Date(isoTime);
@@ -227,8 +228,8 @@ onLoad(() => {});
       </view>
     </view>
     <view class="pl-40 pr-40 mt-30">
-      <view v-if="sleepNapList.length > 0">
-        <view v-for="item in sleepNapList" :key="item.id" class="p-40 r-50 flex jc-between ai-center mb-10" style="background-color: #f7f7f7">
+      <view v-if="visibleNapRecords.length > 0">
+        <view v-for="item in visibleNapRecords" :key="item.id" class="p-40 r-50 flex jc-between ai-center mb-10" style="background-color: #f7f7f7">
           <view>
             <text v-if="getSleepDurationHours(item.sleepTime) !== '00'" class="fs-48">{{ getSleepDurationHours(item.sleepTime) }}</text>
             <text v-if="getSleepDurationHours(item.sleepTime) !== '00'" class="fs-24">{{ t('小时') }}</text>

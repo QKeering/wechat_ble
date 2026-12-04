@@ -1706,3 +1706,79 @@ if (
     normalizedData: store.normalizedData
   })}`);
 }
+
+store.clearRuntime();
+store.handleParsedData({
+  type: 'battery',
+  protocol: 'rw',
+  battery: 58,
+  status: 'charging',
+  batteryStatus: '充电中',
+  chargingStatus: 1,
+  chargingStatusText: '充电中',
+  source: 'rw-proprietary-battery',
+  timestamp: 1710000000000
+} as any);
+store.handleParsedData({
+  type: 'battery',
+  protocol: 'rw',
+  battery: 76,
+  status: 'normal',
+  source: 'standard_ble_battery_service',
+  timestamp: 1710000001000
+} as any);
+await nextTick();
+
+if (
+  Number(store.latestMetrics.battery) !== 58 ||
+  store.latestMetrics.chargingStatusText !== '充电中' ||
+  store.normalizedData.find((item: any) => item.sourceType === 'battery')?.raw?.source !== 'rw-proprietary-battery'
+) {
+  throw new Error(`RW standard Battery Service fallback must not overwrite a proprietary battery and charge state: ${JSON.stringify({
+    latestMetrics: store.latestMetrics,
+    normalizedData: store.normalizedData,
+    receivedData: store.receivedData
+  })}`);
+}
+
+// A normal proprietary reading can be stale after a ring has been charged.
+// The fresh 180F/2A19 value must update the page; only the charge-state case
+// above is deliberately protected from the state-less standard service.
+store.clearRuntime();
+store.handleParsedData({
+  type: 'battery',
+  protocol: 'rw',
+  battery: 49,
+  status: 'normal',
+  source: 'rw-proprietary-battery',
+  timestamp: 1710000010000
+} as any);
+store.handleParsedData({
+  type: 'battery',
+  protocol: 'rw',
+  battery: 100,
+  status: 'normal',
+  source: 'standard_ble_battery_service',
+  timestamp: 1710000011000
+} as any);
+await nextTick();
+
+if (
+  Number(store.latestMetrics.battery) !== 100 ||
+  store.normalizedData.find((item: any) => item.sourceType === 'battery')?.raw?.source !== 'standard_ble_battery_service'
+) {
+  throw new Error(`RW standard Battery Service must replace a stale ordinary proprietary percentage: ${JSON.stringify({
+    latestMetrics: store.latestMetrics,
+    normalizedData: store.normalizedData,
+    receivedData: store.receivedData
+  })}`);
+}
+
+const { formatBatteryPercentForDisplay, getRawBatteryPercent } = await import('../utils/batteryDisplay');
+if (
+  formatBatteryPercentForDisplay(78) !== '78%' ||
+  getRawBatteryPercent(101) !== null ||
+  getRawBatteryPercent(102) !== null
+) {
+  throw new Error('Battery display must retain the device percentage and exclude RW charge-state sentinels.');
+}

@@ -1,0 +1,24 @@
+{
+  "page": "P060",
+  "date": "2026-11-06",
+  "method": "CUA actual local H5 page, AX/screenshot and read-only DOM",
+  "url": "http://127.0.0.1:5196/#/pages/mine/mine",
+  "state": "logged out, disconnected, V2 appearance",
+  "width": 390,
+  "horizontalOverflow": false,
+  "menuCount": 9,
+  "menuHeightPx": 56.3125,
+  "toolsInitiallyCollapsed": true,
+  "captions": [
+    "登录 / 注册",
+    "未连接",
+    "登录后查看"
+  ],
+  "appearanceRoundTrip": "classic -> V2 -> classic; original restored",
+  "limitations": [
+    "Authenticated profile/service states require native acceptance",
+    "Physical device battery and sync not tested",
+    "Full font scale and scroll restoration not verified"
+  ],
+  "fullAcceptance": false
+}

@@ -1,11 +1,22 @@
 <script setup lang="ts">
 import '@/homeDetail/i18n/pack';
+import { useI18n, usePageTitle } from '@/i18n';
 import { reactive, ref } from 'vue';
 import { onLoad, onPageScroll, onShow } from '@dcloudio/uni-app';
-import { useI18n, usePageTitle } from '@/i18n';
-
+import { useUserStore } from '@/stores/user';
+import { useRingStore } from '@/stores';
+import { resolveRingProtocol } from '@/sdk/ring-ble';
+import { hasQKeerL19SeDevice } from '@/utils/deviceCapabilities';
 const { t } = useI18n();
 usePageTitle(() => t('编辑卡片'));
+const userStore = useUserStore();
+const ringStore = useRingStore();
+const isCurrentRwRing = () =>
+  [userStore.deviceInfo, ringStore.deviceInfo, ringStore.boundDevice].some(
+    (device) => device && resolveRingProtocol(device as any) === 'rw'
+  );
+const isCurrentTemperatureUnsupported = () =>
+  isCurrentRwRing() || hasQKeerL19SeDevice([userStore.deviceInfo, ringStore.deviceInfo, ringStore.boundDevice]);
 const form = reactive<Record<string, boolean>>({
   heartRate: true,
   bloodOxygenSaturation: true,
@@ -21,6 +32,11 @@ const list = ref([
 // 拖拽后新的数据
 const newList = ref<any[]>([]);
 const change = (v: any[]) => (newList.value = v);
+const removeUnsupportedTemperatureCard = () => {
+  if (!isCurrentTemperatureUnsupported()) return;
+  list.value = list.value.filter((item) => item.value !== 'skinTemperature');
+  delete form.skinTemperature;
+};
 const handleOk = () => {
   const cardConfig = {
     // 提取所有卡片标识，包含不显示的卡片，记录顺序
@@ -45,6 +61,7 @@ const handleOk = () => {
   uni.navigateBack({ delta: 1 });
 };
 onLoad((options) => {
+  removeUnsupportedTemperatureCard();
   // 处理 cardForm：JSON 解析后为非空对象才进入
   let cardForm = null;
   try {
@@ -67,6 +84,7 @@ onLoad((options) => {
     // 按原始 list 顺序重新排序（过滤无效 cardId）
     list.value = receivedVisibleCards.map((cardId) => list.value.find((item) => item.value === cardId)).filter((item): item is (typeof list.value)[0] => Boolean(item));
   }
+  removeUnsupportedTemperatureCard();
 });
 </script>
 <template>
@@ -76,14 +94,14 @@ onLoad((options) => {
       <l-drag :list="list" @change="change" :column="1">
         <template #grid="{ active, content }">
           <view class="flex jc-between ai-center pb-35 border-b w-full">
-            <text>{{ t(content.name) }}</text>
+            <text>{{ content.name }}</text>
             <uv-switch v-model="form[content.value]" inactive-color="#f3f4f6" active-color="#2e70fc"></uv-switch>
           </view>
         </template>
       </l-drag>
     </view>
     <view class="purchase-section p-30">
-      <uv-button @click="handleOk" :text="t('保存')" shape="circle" color="#2e70fc"></uv-button>
+      <uv-button @click="handleOk" text="保存" shape="circle" color="#2e70fc"></uv-button>
       <uv-safe-bottom></uv-safe-bottom>
     </view>
   </view>

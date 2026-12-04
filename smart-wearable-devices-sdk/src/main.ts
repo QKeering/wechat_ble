@@ -12,13 +12,21 @@ let navigateGuardInstalled = false;
 let lastNavigateKey = '';
 let lastNavigateAt = 0;
 
-const normalizeNavigateKey = (url?: string) => String(url || '').replace(/^\/+/, '');
+const normalizeNavigateKey = (url?: string) => {
+  const raw=String(url||'').replace(/^\/+/,'');
+  const split=raw.indexOf('?');if(split<0)return raw;
+  const decode=(value:string)=>{try{return decodeURIComponent(value.replace(/\+/g,' '));}catch{return value;}};
+  const query=raw.slice(split+1).split('&').filter(Boolean).map(pair=>{const at=pair.indexOf('=');return [decode(at<0?pair:pair.slice(0,at)),decode(at<0?'':pair.slice(at+1))];}).sort((a,b)=>a[0].localeCompare(b[0])||a[1].localeCompare(b[1])).map(([key,value])=>`${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join('&');
+  return raw.slice(0,split)+(query?'?'+query:'');
+};
 
-const getCurrentTopRoute = () => {
+const getCurrentTopKey = () => {
   try {
     const pages = getCurrentPages?.() || [];
     const top = pages[pages.length - 1] as any;
-    return String(top?.route || '').replace(/^\/+/, '');
+    if(top?.$page?.fullPath)return normalizeNavigateKey(top.$page.fullPath);
+    const query=Object.entries(top?.options||{}).filter(([,value])=>value!=null).map(([key,value])=>`${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`).join('&');
+    return normalizeNavigateKey(String(top?.route||'')+(query?'?'+query:''));
   } catch {
     return '';
   }
@@ -41,10 +49,11 @@ const installNavigateToDedupGuard = () => {
 
   (uni as any).navigateTo = (options: any = {}) => {
     const key = normalizeNavigateKey(options?.url);
-    const path = key.split('?')[0];
-    const currentTopRoute = getCurrentTopRoute();
+    const currentTopKey = getCurrentTopKey();
     const now = Date.now();
-    const duplicate = (path && currentTopRoute && path === currentTopRoute) || (key && key === lastNavigateKey && now - lastNavigateAt < NAVIGATE_TO_DEDUP_MS);
+    const duplicate =
+      (key && currentTopKey && key === currentTopKey) ||
+      (key && key === lastNavigateKey && now - lastNavigateAt < NAVIGATE_TO_DEDUP_MS);
 
     if (duplicate) {
       const payload = { errMsg: 'navigateTo:fail duplicate navigation ignored', url: options?.url };

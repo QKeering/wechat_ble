@@ -1,10 +1,20 @@
 <script setup lang="ts">
 import '@/homeDetail/i18n/pack';
 import { useI18n } from '@/i18n';
+import { useAppearance } from "@/appearance/useAppearance";
+const {isV13}=useAppearance();
 import { ref, computed } from 'vue';
 import { onLoad , onShow} from '@dcloudio/uni-app';
 import { addGirlHealth } from '@/common/api/homeDetail';
 import { formatBleErrorMessage } from '@/utils/bleError';
+import { useUserStore } from '@/stores/user';
+import { useRingStore } from '@/stores';
+import { hasQKeerL19SeDevice } from '@/utils/deviceCapabilities';
+
+const userStore = useUserStore();
+const ringStore = useRingStore();
+const isCurrentL19SeRing = () =>
+  hasQKeerL19SeDevice([userStore.deviceInfo, ringStore.deviceInfo, ringStore.boundDevice]);
 
 const { t, locale } = useI18n();
 const showDateUnit = computed(() => locale.value !== 'en');
@@ -304,6 +314,10 @@ const goNext = () => {
 onShow(async ()=>{ 
 });
 onLoad(async () => { 
+	if (isCurrentL19SeRing()) {
+		uni.navigateBack();
+		return;
+	}
 	const ruleList= uni.getStorageSync("ruleTypeDict");
 	if(ruleList!=null){ 
 		regularityOptions.value=[]
@@ -329,7 +343,7 @@ onLoad(async () => {
 </script>
 
 <template>
-  <view class="page-wrap">
+  <view class="page-wrap" :class="{'v2-cycle':isV13}">
     <!-- 顶部导航 -->
     <uv-navbar placeholder leftIcon="" bgColor="#eef0f5">
       <template #left>
@@ -997,3 +1011,5 @@ onLoad(async () => {
   }
 }
 </style>
+
+<style scoped>.v2-cycle{background:#f5f9fb!important;color:#24485c}.v2-cycle :deep(.uv-navbar__content){background:#f5f9fb!important}.v2-cycle .period-week-card{box-shadow:none;border:0}.v2-cycle .period-intro-text{font-family:inherit}</style>

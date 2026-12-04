@@ -1,0 +1,31 @@
+{
+  "size": {
+    "total": 2814338,
+    "packages": [
+      {
+        "name": "TOTAL",
+        "size": 2814338
+      },
+      {
+        "name": "main",
+        "size": 1998671
+      },
+      {
+        "name": "/homeDetail/",
+        "size": 422258
+      },
+      {
+        "name": "/pages/family/",
+        "size": 137510
+      },
+      {
+        "name": "/pagesA/healths/",
+        "size": 41768
+      },
+      {
+        "name": "/pagesA/mines/",
+        "size": 214131
+      }
+    ]
+  }
+}

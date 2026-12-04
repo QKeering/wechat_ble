@@ -1,0 +1,13 @@
+{
+  "environment": "Local synthetic V3 QA browser",
+  "observations": [
+    "P050 list shows document heading and primary detection-flow entry before report input. Synthetic report summary includes project, sample, source and original timestamp/timezone.",
+    "QA response lacks pagination metadata; page truthfully shows pagination unknown.",
+    "Opened project guide: actual not-configured state shows no real detection available and disabled real action."
+  ],
+  "limitations": [
+    "No report input/save/withdraw, camera, upload, payment, real test or chat action performed.",
+    "P052-P059 detailed state acceptance remains outstanding; native WebView not verified.",
+    "CUA screenshot inspected inline; no saved image path claimed."
+  ]
+}

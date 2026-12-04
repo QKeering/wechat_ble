@@ -1,11 +1,22 @@
 <script setup lang="ts">
 import '@/homeDetail/i18n/pack';
 import { useI18n } from '@/i18n';
-import { onLoad } from '@dcloudio/uni-app';
-
+import { useAppearance } from "@/appearance/useAppearance";
 const { t } = useI18n();
+const {isV13}=useAppearance();
+import { onLoad } from '@dcloudio/uni-app';
+import { useUserStore } from '@/stores/user';
+import { useRingStore } from '@/stores';
+import { hasQKeerL19SeDevice } from '@/utils/deviceCapabilities';
 
-onLoad(() => {});
+const userStore = useUserStore();
+const ringStore = useRingStore();
+const isCurrentL19SeRing = () =>
+  hasQKeerL19SeDevice([userStore.deviceInfo, ringStore.deviceInfo, ringStore.boundDevice]);
+
+onLoad(() => {
+  if (isCurrentL19SeRing()) uni.navigateBack();
+});
 
 const goBack = () => {
   uni.navigateBack();
@@ -16,12 +27,13 @@ const closePage = () => {
 };
 
 const startQuestionnaire = () => {
+  if (isCurrentL19SeRing()) return;
   uni.navigateTo({ url: '/homeDetail/periodSteps/periodSteps' });
 };
 </script>
 
 <template>
-  <view class="page-wrap">
+  <view class="page-wrap" :class="{'v2-cycle':isV13}">
     <!-- 顶部导航 -->
     <uv-navbar placeholder leftIcon="" bgColor="#f5f0ee">
       <template #left>
@@ -54,9 +66,9 @@ const startQuestionnaire = () => {
 
       <!-- 文字内容 -->
       <view class="text-area">
-        <view class="main-title">{{ t('生理期信息问卷') }}</view>
+        <view class="main-title">生理期信息问卷</view>
         <view class="desc-text">
-          {{ t('接下来会通过几个简单的问题来了解你的生理周期情况,这些信息将作为你的生理期预测的基准。如果你记不住确定的数字或日期,可以提供估计值。') }}
+          接下来会通过几个简单的问题来了解你的生理周期情况,这些信息将作为你的生理期预测的基准。如果你记不住确定的数字或日期,可以提供估计值。
         </view>
       </view>
     </view>
@@ -64,7 +76,7 @@ const startQuestionnaire = () => {
     <!-- 底部按钮 -->
     <view class="bottom-btn-wrap">
       <view class="start-btn" @tap="startQuestionnaire">
-        <text class="start-btn-text">{{ t('开始问卷') }}</text>
+        <text class="start-btn-text">开始问卷</text>
       </view>
     </view>
   </view>
@@ -200,3 +212,5 @@ const startQuestionnaire = () => {
   }
 }
 </style>
+
+<style scoped>.v2-cycle{background:#f5f9fb!important;color:#24485c}.v2-cycle :deep(.uv-navbar__content){background:#f5f9fb!important}.v2-cycle .period-week-card{box-shadow:none;border:0}.v2-cycle .period-intro-text{font-family:inherit}</style>

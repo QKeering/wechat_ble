@@ -4,12 +4,13 @@ import logging
 import time
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any
 
 from app.core.config import settings
 from app.db.session import engine
-from sqlalchemy import text
+from sqlalchemy import BigInteger, Column, DateTime, Index, Integer, MetaData, String, Table, Text, func, text
 from sqlalchemy.orm import Session
 
 
@@ -18,6 +19,35 @@ class GrowthAIError(RuntimeError):
 
 
 asr_logger = logging.getLogger("qkeer.algorithm")
+
+
+conversation_metadata = MetaData()
+xiaoqing_conversation = Table(
+    "xiaoqing_conversation",
+    conversation_metadata,
+    Column("id", String(36), primary_key=True),
+    Column("user_id", BigInteger, nullable=False),
+    Column("title", String(120), nullable=True),
+    Column("status", String(20), nullable=False, server_default="active"),
+    Column("created_at", DateTime, nullable=False, server_default=func.current_timestamp()),
+    Column("updated_at", DateTime, nullable=False, server_default=func.current_timestamp()),
+    Index("idx_xiaoqing_conversation_user_time", "user_id", "updated_at"),
+)
+xiaoqing_message = Table(
+    "xiaoqing_message",
+    conversation_metadata,
+    Column("id", BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True),
+    Column("conversation_id", String(36), nullable=False),
+    Column("user_id", BigInteger, nullable=False),
+    Column("role", String(20), nullable=False),
+    Column("content", Text, nullable=False),
+    Column("provider", String(50), nullable=True),
+    Column("model", String(100), nullable=True),
+    Column("status", String(50), nullable=True),
+    Column("created_at", DateTime, nullable=False, server_default=func.current_timestamp()),
+    Index("idx_xiaoqing_message_conversation_time", "conversation_id", "id"),
+    Index("idx_xiaoqing_message_user_time", "user_id", "id"),
+)
 
 
 def _asr_log(event: str, **data: Any) -> None:
@@ -63,24 +93,69 @@ def recent_messages(db: Session, user_id: int, limit: int = 6) -> list[dict[str,
     return [dict(row) for row in reversed(rows)]
 
 
-def save_message(db: Session, user_id: int, question: str, answer: str, provider: str | None, model: str | None, status: str | None) -> None:
+def ensure_conversation_schema(db: Session) -> None:
+    conversation_metadata.create_all(bind=db.get_bind(), checkfirst=True)
+
+
+def get_or_create_conversation(db: Session, user_id: int, conversation_id: str | None = None) -> str:
+    """Return only a conversation owned by this authenticated user; stale/foreign ids start a new scope."""
+    ensure_conversation_schema(db)
+    candidate = str(conversation_id or "").strip()
+    if candidate:
+        owner = db.execute(
+            text("select user_id from xiaoqing_conversation where id=:id"), {"id": candidate}
+        ).scalar()
+        if owner is not None and int(owner) == int(user_id):
+            return candidate
+
+    new_id = str(uuid.uuid4())
     db.execute(
         text(
-            """
-            insert into growth_girlfriend_message(user_id, question, answer, provider, model, status)
-            values(:user_id, :question, :answer, :provider, :model, :status)
-            """
+            "insert into xiaoqing_conversation(id, user_id, status, created_at, updated_at) "
+            "values(:id, :user_id, 'active', current_timestamp, current_timestamp)"
         ),
-        {
-            "user_id": user_id,
-            "question": question,
-            "answer": answer,
-            "provider": provider,
-            "model": model,
-            "status": status,
-        },
+        {"id": new_id, "user_id": user_id},
     )
     db.commit()
+    return new_id
+
+
+def recent_conversation_messages(
+    db: Session, user_id: int, conversation_id: str, max_turns: int = 6,
+) -> list[dict[str, Any]]:
+    """Load a bounded short-term memory window (two messages per completed turn)."""
+    ensure_conversation_schema(db)
+    row_limit = max(2, min(int(max_turns), 10) * 2)
+    rows = db.execute(
+        text(
+            "select role, content, provider, model, status, created_at "
+            "from xiaoqing_message "
+            "where conversation_id=:conversation_id and user_id=:user_id "
+            "order by id desc limit :limit"
+        ),
+        {"conversation_id": conversation_id, "user_id": user_id, "limit": row_limit},
+    ).mappings().all()
+    return [dict(row) for row in reversed(rows)]
+
+
+def save_message(
+    db: Session, user_id: int, question: str, answer: str, provider: str | None,
+    model: str | None, status: str | None, conversation_id: str | None = None,
+) -> str:
+    conversation_id = get_or_create_conversation(db, user_id, conversation_id)
+    db.execute(xiaoqing_message.insert(), [
+        {"conversation_id": conversation_id, "user_id": user_id, "role": "user", "content": question},
+        {
+            "conversation_id": conversation_id, "user_id": user_id, "role": "assistant", "content": answer,
+            "provider": provider, "model": model, "status": status,
+        },
+    ])
+    db.execute(
+        text("update xiaoqing_conversation set updated_at=current_timestamp where id=:id and user_id=:user_id"),
+        {"id": conversation_id, "user_id": user_id},
+    )
+    db.commit()
+    return conversation_id
 
 
 def _post_json(url: str, headers: dict[str, str], payload: dict[str, Any], timeout: int = 45) -> dict[str, Any]:
@@ -119,18 +194,8 @@ def _mock_chat(question: str, context: dict[str, Any]) -> dict[str, Any]:
 
 
 def chat(question: str, context: dict[str, Any]) -> dict[str, Any]:
-    provider = (settings.growth_ai_provider or "qwen").lower()
-    if provider == "doubao" and settings.volcengine_ark_api_key and settings.doubao_chat_model:
-        return _chat_openai_compatible(
-            base_url=settings.volcengine_ark_base_url,
-            api_key=settings.volcengine_ark_api_key,
-            model=settings.doubao_chat_model,
-            provider="doubao",
-            question=question,
-            context=context,
-        )
-
-    if settings.dashscope_api_key:
+    # Xiaoqing text conversations use Qwen exclusively. Voice providers must not enter this path.
+    if settings.dashscope_api_key and settings.dashscope_chat_model:
         return _chat_openai_compatible(
             base_url=settings.dashscope_compatible_url,
             api_key=settings.dashscope_api_key,
@@ -139,17 +204,120 @@ def chat(question: str, context: dict[str, Any]) -> dict[str, Any]:
             question=question,
             context=context,
         )
-
     return _mock_chat(question, context)
 
 
-def daily_fortune(context: dict[str, Any], day: str, user_seed: str) -> dict[str, Any]:
-    provider = (settings.growth_ai_provider or "qwen").lower()
-    if provider == "doubao" and settings.volcengine_ark_api_key and settings.doubao_chat_model:
-        return _daily_fortune_openai_compatible(
-            base_url=settings.volcengine_ark_base_url, api_key=settings.volcengine_ark_api_key,
-            model=settings.doubao_chat_model, provider="doubao", context=context, day=day,
+def fallback_knowledge_chat(question: str, context: dict[str, Any]) -> dict[str, Any]:
+    """Return a useful controlled-library answer when every configured model is unavailable."""
+    knowledge = context.get("controlledKnowledge") or []
+    item = knowledge[0] if knowledge and isinstance(knowledge[0], dict) else {}
+    title = str(item.get("title") or "").strip()
+    reason = str(item.get("reason") or "").strip()
+    query = str(question or "")
+    if "晚睡" in query or "熬夜" in query:
+        text_value = "偶尔晚睡不等于马上出问题，但持续睡眠不足会影响恢复和白天状态。今晚先把入睡时间提前一点。"
+    elif "早睡" in query:
+        text_value = "规律早睡有助于恢复和稳定作息，但不能直接等同于“变年轻”。更重要的是睡够并长期规律。"
+    elif title or reason:
+        text_value = f"可以先试试“{title}”。{reason}" if title else reason
+    else:
+        text_value = "这个问题目前无法连接大模型，我先建议从规律睡眠、轻量活动和短时放松做起。"
+    return {
+        "text": text_value[:180], "provider": "knowledge_fallback", "model": "controlled-library",
+        "status": "provider_error_fallback", "warnings": ["ai_provider_unavailable"],
+    }
+
+
+def fallback_bioage_chat(question: str, report: dict[str, Any]) -> dict[str, Any]:
+    if not report.get("safeToDisplay"):
+        return {
+            "text": "这份报告当前需要补齐资料或复核，我暂不解释具体年龄。我们可以先核对采样与缺项。",
+            "facts_used": [], "knowledge_ids": [], "action_proposals": [],
+            "warnings": ["report_not_safe_to_display"], "provider": "fallback", "model": "local-rule", "status": "safe_fallback",
+        }
+    age = report.get("biologicalAge")
+    sampled = report.get("sampledAt") or "本次采样"
+    return {
+        "text": f"{sampled}的生物年龄估计为{age}岁。它来自戒指 PPG 脉搏波模型，仅用于趋势参考，不是诊断、器官真实年龄或寿命预测。",
+        "facts_used": ["biologicalAge", "sampledAt", "method"], "knowledge_ids": [], "action_proposals": [],
+        "warnings": ["not_medical_diagnosis"], "provider": "fallback", "model": "local-rule", "status": "safe_fallback",
+    }
+
+
+def bioage_chat(
+    question: str, report: dict[str, Any], conversation: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    if not report.get("safeToDisplay"):
+        return fallback_bioage_chat(question, report)
+    if settings.dashscope_api_key:
+        return _bioage_chat_openai_compatible(
+            base_url=settings.dashscope_compatible_url, api_key=settings.dashscope_api_key,
+            model=settings.dashscope_chat_model, provider="qwen", question=question, report=report,
+            conversation=conversation,
         )
+    return fallback_bioage_chat(question, report)
+
+
+def _bioage_chat_openai_compatible(
+    *, base_url: str, api_key: str, model: str, provider: str,
+    question: str, report: dict[str, Any], conversation: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    trusted = {key: report.get(key) for key in (
+        "assessmentId", "inputSnapshotId", "selectionRevision", "dataKind", "actualAge",
+        "biologicalAge", "ageGap", "status", "method", "methodLabel", "sampledAt", "version",
+        "evidenceStatus", "qualityFlags", "recommendations", "disclaimer",
+    )}
+    system_prompt = (
+        "你是小轻，面向成年女性的AI健康陪伴助手。只解释给定的可信报告快照，不重新计算生物年龄。"
+        "不能把生物年龄说成器官真实年龄、寿命、诊断、个体死亡概率或已验证逆龄效果。"
+        "不能给药物、激素或补充剂剂量。不能引用上下文以外的个人数值。"
+        "回答顺序：看到什么；能与不能说明什么；下一步可选什么。温和、简洁，180个中文字符以内。"
+        "只返回JSON对象：text字符串、facts_used字符串数组、action_proposals数组、warnings字符串数组。"
+        "facts_used只能选 biologicalAge、actualAge、ageGap、sampledAt、method、version、qualityFlags、recommendations。"
+    )
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {
+                "role": "user",
+                "content": (
+                    f"最近会话（最多6轮）：{json.dumps(conversation or [], ensure_ascii=False, default=str)}\n"
+                    f"本次问题：{question}\n可信报告JSON：{json.dumps(trusted, ensure_ascii=False, default=str)}"
+                ),
+            },
+        ],
+        "temperature": 0.35,
+        "response_format": {"type": "json_object"},
+    }
+    data = _post_json(f"{base_url.rstrip('/')}/chat/completions", {"Authorization": f"Bearer {api_key}"}, payload)
+    content = str(((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+    if content.startswith("```"):
+        content = content.strip("`").removeprefix("json").strip()
+    try:
+        answer = json.loads(content)
+    except json.JSONDecodeError:
+        return fallback_bioage_chat(question, report)
+    allowed_facts = {"biologicalAge", "actualAge", "ageGap", "sampledAt", "method", "version", "qualityFlags", "recommendations"}
+    text_value = str(answer.get("text") or "").strip()[:360]
+    facts = [str(item) for item in answer.get("facts_used") or [] if str(item) in allowed_facts]
+    forbidden = ("确诊", "治愈", "延寿", "死亡概率", "器官真实年龄", "保证逆龄")
+    if not text_value or any(term in text_value for term in forbidden):
+        return fallback_bioage_chat(question, report)
+    # Any explicit age number mentioned by the model must come from this exact report.
+    allowed_numbers = {str(report.get("biologicalAge")), str(report.get("actualAge")), str(report.get("ageGap"))}
+    for token in __import__("re").findall(r"(?<!\d)(\d+(?:\.\d+)?)\s*岁", text_value):
+        if token not in allowed_numbers:
+            return fallback_bioage_chat(question, report)
+    return {
+        "text": text_value, "facts_used": facts, "knowledge_ids": [],
+        "action_proposals": answer.get("action_proposals") if isinstance(answer.get("action_proposals"), list) else [],
+        "warnings": answer.get("warnings") if isinstance(answer.get("warnings"), list) else [],
+        "provider": provider, "model": model, "status": "ok", "rawUsage": data.get("usage"),
+    }
+
+
+def daily_fortune(context: dict[str, Any], day: str, user_seed: str) -> dict[str, Any]:
     if settings.dashscope_api_key:
         return _daily_fortune_openai_compatible(
             base_url=settings.dashscope_compatible_url, api_key=settings.dashscope_api_key,
@@ -169,15 +337,42 @@ def fallback_daily_fortune(day: str, user_seed: str) -> dict[str, Any]:
     return {"date": day, "grade": grade, "message": message, "detail": detail, "luckyColor": color, "luckyNumber": number, "keyword": keyword, "whisper": whisper}
 
 
+def lifestyle_insights(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Qwen-only qualitative insights; numeric facts stay in server statistics."""
+    if not settings.dashscope_api_key or not settings.dashscope_chat_model:
+        raise GrowthAIError("千问服务尚未配置，报告暂未生成，请稍后重试。")
+    prompt = (
+        "你是小轻生活方式助手。根据输入的真实周期统计分别生成睡眠、活动、压力洞悉。"
+        "只输出JSON对象，键恰好为sleep、activity、stress，每项为两到三条简短中文建议组成的数组。"
+        "每条不超过九十字。仅写有依据的定性洞悉和低风险行动，不写任何数字、评分、日期或比较数值；"
+        "所有数值由页面直接呈现，不能补造。缺失的数据明确说数据不足，不推断缺失的睡眠心率、站立或分时压力。"
+        "不诊断疾病，不提供药物、治疗或保证疗效，不把压力值等同情绪或心理疾病。"
+    )
+    data = _post_json(f"{settings.dashscope_compatible_url.rstrip('/')}/chat/completions",
+        {"Authorization": f"Bearer {settings.dashscope_api_key}"},
+        {"model": settings.dashscope_chat_model, "messages": [
+            {"role": "system", "content": prompt},
+            {"role": "user", "content": json.dumps(snapshot, ensure_ascii=False, default=str)}],
+         "temperature": 0.25, "response_format": {"type": "json_object"}})
+    try:
+        content = data["choices"][0]["message"]["content"]
+        result = json.loads(content)
+        if set(result) != {"sleep", "activity", "stress"}:
+            raise ValueError("invalid keys")
+        for values in result.values():
+            if not isinstance(values, list) or not 2 <= len(values) <= 3:
+                raise ValueError("invalid insight count")
+            for value in values:
+                if not isinstance(value, str) or not 1 <= len(value) <= 90 or any(c.isdigit() for c in value):
+                    raise ValueError("invalid insight text")
+    except (ValueError, KeyError, TypeError, IndexError) as exc:
+        raise GrowthAIError("千问洞悉内容未通过校验，请稍后重试。") from exc
+    return {"insights": result, "model": settings.dashscope_chat_model}
+
+
 def lifestyle_summary(report_data: list[dict[str, Any]], days: int = 7) -> dict[str, Any]:
     if not report_data:
         return {"text": "近期数据还不够，继续佩戴并同步后，小轻再帮你整理睡眠、情绪和运动报告。", "provider": "fallback", "model": "local-rule", "status": "insufficient_data"}
-    provider = (settings.growth_ai_provider or "qwen").lower()
-    if provider == "doubao" and settings.volcengine_ark_api_key and settings.doubao_chat_model:
-        return _lifestyle_summary_openai_compatible(
-            base_url=settings.volcengine_ark_base_url, api_key=settings.volcengine_ark_api_key,
-            model=settings.doubao_chat_model, provider="doubao", report_data=report_data, days=days,
-        )
     if settings.dashscope_api_key:
         return _lifestyle_summary_openai_compatible(
             base_url=settings.dashscope_compatible_url, api_key=settings.dashscope_api_key,
@@ -231,12 +426,6 @@ def _lifestyle_summary_openai_compatible(
 def sleep_summary(sleep_data: list[dict[str, Any]], days: int = 7) -> dict[str, Any]:
     if not sleep_data:
         return {"text": "近期睡眠数据还不够，继续佩戴并同步后，小轻再帮你总结睡眠节奏。", "provider": "fallback", "model": "local-rule", "status": "insufficient_data"}
-    provider = (settings.growth_ai_provider or "qwen").lower()
-    if provider == "doubao" and settings.volcengine_ark_api_key and settings.doubao_chat_model:
-        return _sleep_summary_openai_compatible(
-            base_url=settings.volcengine_ark_base_url, api_key=settings.volcengine_ark_api_key,
-            model=settings.doubao_chat_model, provider="doubao", sleep_data=sleep_data, days=days,
-        )
     if settings.dashscope_api_key:
         return _sleep_summary_openai_compatible(
             base_url=settings.dashscope_compatible_url, api_key=settings.dashscope_api_key,
@@ -332,7 +521,10 @@ def _chat_openai_compatible(
     context: dict[str, Any],
 ) -> dict[str, Any]:
     system_prompt = (
-        "你是小轻AI成长闺蜜，面向女性用户。你必须基于用户授权的健康数据、状态分数和上下文回答。"
+        "你是小轻AI健康陪伴助手，面向女性用户。优先直接回答用户当前问题。"
+        "你可以使用当前授权上下文中的 controlledKnowledge 受控知识库；知识库命中时以其为依据，不虚构不存在的知识条目。"
+        "conversation 是最近最多6轮对话，用于理解指代和追问，不要机械重复上一轮答案。"
+        "健康数据只在与问题相关时引用；普通生活问题不要主动复述生物年龄报告。"
         "默认回答要简短、温柔、口语化，控制在60个中文字符以内，最多2句话。"
         "优先给一个最适合当下的建议，不要长篇解释，不要列很多条。"
         "只有用户明确要求详细方案时，才可以展开到3-5条。"

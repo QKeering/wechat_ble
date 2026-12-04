@@ -1,0 +1,59 @@
+{
+  "scope": "Recent V2 document implementation across Mini, standalone V3 and backend",
+  "complete": false,
+  "backend": {
+    "directory": "E:/qkeer/code/wechat_ble/admin_fastapi",
+    "suites": [
+      "tests.test_xiaoqing_v3",
+      "tests.test_xiaoqing_v3_review",
+      "tests.test_xiaoqing_v3_plans",
+      "tests.test_xiaoqing_v3_reports",
+      "tests.test_xiaoqing_v3_services",
+      "tests.test_report_records"
+    ],
+    "tests": 46,
+    "result": "passed"
+  },
+  "xiaoqing3": {
+    "directory": "E:/qkeer/code/xiaoqing3",
+    "command": "all 14 scripts/verify-*.mjs",
+    "scriptCount": 14,
+    "result": "passed"
+  },
+  "mini": {
+    "directory": "E:/qkeer/code/wechat_ble/smart-wearable-devices-sdk",
+    "scriptCount": 15,
+    "result": "passed",
+    "scripts": [
+      "verify-ai-application.mjs",
+      "verify-reminder-choice.mjs",
+      "verify-reminder-list.mjs",
+      "verify-small-plan-flow.mjs",
+      "verify-women-preferences.mjs",
+      "verify-basic-report.mjs",
+      "verify-report-history.mjs",
+      "verify-privacy-settings.mjs",
+      "verify-appearance-handoff.mjs",
+      "verify-wechat-return.mjs",
+      "verify-sync-status.mjs",
+      "verify-display-save.mjs",
+      "verify-sleep-review.mjs",
+      "verify-activity-entry.mjs",
+      "verify-measure-entry.mjs"
+    ]
+  },
+  "nativeVisual": {
+    "permission": "user explicitly allowed retry; app window read now succeeded",
+    "windowTitle": "smart-wearable-devices-next",
+    "windowId": 987088,
+    "capture": "screenshot and state+screenshot timed out; raising actual exposed window then retry still timed out",
+    "next": "pending user bringing window out of minimized state; no second permission request required",
+    "accepted": false
+  },
+  "notProven": [
+    "all 74 source pages and all 352 states",
+    "Mini actual runtime visual fidelity and preview package limit",
+    "real microphone/ASR and professional service integrations",
+    "production deployment"
+  ]
+}

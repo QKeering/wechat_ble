@@ -1,0 +1,135 @@
+{
+  "scope": "26 selected actual implementation checks; not native/all-state acceptance",
+  "results": [
+    {
+      "script": "verify-plan-cancel.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Mini cancellation: saved snapshot, mismatched/offline frozen retry, unconfirmed edits preserved, modal dismissal/account/version changes cause no write\n"
+    },
+    {
+      "script": "verify-plan-conflict.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Mini plan reload: no implicit select/overwrite; changed/missing version held, frozen retry retained, explicit discard required and blocked for pending request\nPASS actual save acknowledgement: newer/missing/read-failed refresh cannot silently replace base or erase conflict; confirmed write retained separately from refresh state\n"
+    },
+    {
+      "script": "verify-plan-draft-entry.mjs",
+      "exitCode": 0,
+      "output": "PASS actual plan retained-draft restore: pre-read copy/pending visible, incomplete read cannot clear draft or enable writes, unverified preview/new-plan blocked\nPASS actual plan account-entry watcher restores retained draft before starting account read\nPASS actual P004 summary template: draft arrangement first, explicit edit CTA, no premature editor or write\n"
+    },
+    {
+      "script": "verify-plan-feedback-receipt.mjs",
+      "exitCode": 0,
+      "output": "PASS actual feedback save: matching plan/version/execution/note/time receipt only; mismatch retains frozen request and selected plan, unknown history not inferred as skip\nPASS explicit skipped vs no-feedback choice: matching receipts and distinct user labels\n"
+    },
+    {
+      "script": "verify-plan-history-entry.mjs",
+      "exitCode": 0,
+      "output": "PASS actual P043 history-first template: empty/existing lists precede explicit new draft; no render-time writes, selected plan enters editor and back restores list/filter context\nPASS actual parent hardware/header back delegates plan detail to existing history view before leaving page\n"
+    },
+    {
+      "script": "verify-plan-history.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Mini plan filters and draft load: local day/history/stopped states, stored filter restored with input, unknown filter resets safely\nPASS Mini execution history filters distinguish done/skipped from no-feedback/null/missing\n"
+    },
+    {
+      "script": "verify-plan-review-edit.mjs",
+      "exitCode": 0,
+      "output": "PASS P005 edit-original flow: account-scoped separate drafts, exact fresh target or explicit missing state, pending/read guards, hardware return to feedback\n"
+    },
+    {
+      "script": "verify-plan-record-date.mjs",
+      "exitCode": 0,
+      "output": "PASS plan next-day record date: local calendar, UTC offset, month/year/leap transitions and future/unconfirmed date blocking\n"
+    },
+    {
+      "script": "verify-plan-body-return.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Mini full body record entry: stacked dated navigation, pending/read guards, failed navigation/back preserves feedback, valid page registration\nPASS no-origin body page return: explicit root-stack recovery choice, no silent back and no automatic feedback write/navigation\n"
+    },
+    {
+      "script": "verify-small-plan-flow.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Mini plan: preview validation, stop excludes edits, draft review separation and switched-session isolation\n"
+    },
+    {
+      "script": "verify-report-history.mjs",
+      "exitCode": 0,
+      "output": "PASS report history: original-offset date boundaries, project/date filters, unknown dates and invalid range; no numeric transformation\nPASS actual history selector retains selected project across refreshed pages without duplicate options\nPASS actual history filter initial state expands retained criteria and keeps unfiltered view compact\n"
+    },
+    {
+      "script": "verify-report-source.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Mini report source: raw zero retained, unknown validity never promoted, original timezone/day preserved, missing/naive/invalid dates remain unknown\n"
+    },
+    {
+      "script": "verify-report-detail-render.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Mini P055 result/metadata rendering: original zero/unit/version/time retained, reference disclosure independent, withdrawn/missing states distinct\nPASS actual P056 Mini: independent explanation, optional ring comparison, same-report return and explicit carry event connected\n"
+    },
+    {
+      "script": "verify-report-overview-render.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Mini P050/P058 templates: confirmed empty/read unknown separated, source card/history row and retained expanded criteria\n"
+    },
+    {
+      "script": "verify-basic-report.mjs",
+      "exitCode": 0,
+      "output": "PASS actual basic report: calendar/timezone/future validation, single-flight, unknown-result frozen retry, success detail and no input loss\nPASS report draft: same-session input and frozen request restored, switched-account and late old-account writes isolated\nPASS actual report pagination: cursor request, deduplication, final-page marker and failed read retains earlier records and retry position\nPASS pagination gaps: missing/blank/replayed cursor rejected before merge, retry cursor preserved, failed refresh does not claim completeness\nPASS actual Mini report page/refresh keeps newer acknowledged revision and withdrawal against late older/equal-version rows\n"
+    },
+    {
+      "script": "verify-body-records.mjs",
+      "exitCode": 0,
+      "output": "Body record date, missing data, configured goal, partial failure and account-switch checks passed.\nPASS body responses: malformed success is failed read, explicit empty/zero remains valid; independent sections retained\n"
+    },
+    {
+      "script": "verify-body-date-entry.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Body date entries: calendar event, trend handoff and detail carry the same valid nonfuture date; malformed/future dates never replace context or fetch; invalid handoff consumed once\nPASS no-record return consumes valid selected date once, restores record mode and cannot replay an old trend date\nPASS actual date handoff storage failures: preserve current context, suppress unrelated trend fallback, expose retry and recover original selected date\nPASS stacked feedback records initializes explicit date once, preserves calendar choice on return, never consumes global date keys\n"
+    },
+    {
+      "script": "verify-feedback-account.mjs",
+      "exitCode": 0,
+      "output": "PASS actual feedback account switch clears old receipt/form/device; stale device lookup cannot overwrite current account preview\nPASS actual late image picker, preview rejection and submission completion cannot contaminate new-account images/errors/locks; no uploads or feedback sent\nPASS actual feedback success requires backend string receipt; malformed IDs retain frozen preview and operation key for result verification retry\n"
+    },
+    {
+      "script": "verify-feedback-flow-origin.mjs",
+      "exitCode": 0,
+      "output": "PASS actual feedback flow selector and submit handler: explicit V2 help source retains preview across appearance modes; no direct send\n"
+    },
+    {
+      "script": "verify-help-feedback.mjs",
+      "exitCode": 0,
+      "output": "PASS actual help search and preview: filtering, empty result, minimum text, single navigation, failed-open draft retention, frozen text and account isolation; no feedback sent\n"
+    },
+    {
+      "script": "verify-device-binding-owner.mjs",
+      "exitCode": 0,
+      "output": "PASS actual P065 binding reads: account/unload/newer-read boundaries, stale errors ignored, current empty binding only may clear, account change resets page snapshots\n"
+    },
+    {
+      "script": "verify-device-refresh-owner.mjs",
+      "exitCode": 0,
+      "output": "PASS actual P065 refresh: account/device changes discard stale UI/cache/errors, old refresh completion cannot release newer single-flight lock\n"
+    },
+    {
+      "script": "verify-sync-status.mjs",
+      "exitCode": 0,
+      "output": "PASS sync stages: mismatched identity stays unknown, reading/uploading/failure distinguished, local completion never claims cloud completion\nPASS unknown connection values do not become connected/disconnected through truthiness\nPASS malformed history values cannot stringify into active or failed sync stages\n"
+    },
+    {
+      "script": "verify-sync-status-render.mjs",
+      "exitCode": 0,
+      "output": "PASS actual P062/P070 templates and title watcher: six stage combinations, unknown full-sync time and separate connection/read/upload states retained\n"
+    },
+    {
+      "script": "verify-week-window.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Mini week load: explicit window query, mismatched/stale result excluded, invalid selection retained; no health writes\nPASS week start/end/timezone contract across month/year/leap boundaries; malformed dates and missing timezone withheld\nPASS actual week sleep contract: seven unique in-window dates, source/state/counts and average reconcile; no invented valid-night count\nPASS actual week load isolates malformed sleep statistics while retaining independent plan feedback\nPASS actual Mini week load rejects malformed plan names/versions without losing feedback summary or exposing null rows to template\nPASS Mini weekly details: Beijing day boundaries, invalid shapes and cross-week rows withheld independently; real empty arrays retained\n"
+    },
+    {
+      "script": "verify-unified-battery-display.mjs",
+      "exitCode": 0,
+      "output": "PASS: RW standard battery percentage wins over same-round stale proprietary value; newer charge state is retained\nPASS: heart rate, temperature and firmware values cannot overwrite battery\nPASS: unknown/non-scalar battery values are not coerced into percentages; genuine zero retained\nPASS actual charge-state parser: absent/non-scalar state is unknown; explicit0/1/2 retained\n"
+    }
+  ]
+}

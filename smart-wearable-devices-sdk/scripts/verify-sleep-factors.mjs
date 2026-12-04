@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+await build({ entryPoints: ['src/homeDetail/sleepPage/sleepFactors.ts'], bundle: true, platform: 'node', format: 'esm', outfile: 'node_modules/.cache/sleep-factors-check.mjs' });
+const { buildSleepFactors } = await import('../node_modules/.cache/sleep-factors-check.mjs');
+await build({ entryPoints: ['src/utils/goalSettings.ts'], bundle: true, platform: 'node', format: 'esm', outfile: 'node_modules/.cache/sleep-goal-check.mjs' });
+const { getSleepGoalMinutes } = await import('../node_modules/.cache/sleep-goal-check.mjs');
+assert.equal(getSleepGoalMinutes({ sleep: 8 }), 480);
+assert.equal(getSleepGoalMinutes({ data: { goalInfo: { sleepHour: 7 } } }), 420);
+assert.equal(getSleepGoalMinutes({ sleep: 480 }), 480);
+assert.equal(getSleepGoalMinutes({ sleepDuration: 450 }), 450);
+assert.equal(getSleepGoalMinutes({}), null);
+assert.equal(getSleepGoalMinutes({ sleep: 0 }), null);
+assert.equal(buildSleepFactors({ targetSleepMinutes: getSleepGoalMinutes({ sleep: 8 }) }, { chartDataSection: [{ time: '浅睡', value: 380 }] })[5].value, '−1小时40分钟');
+const missing = buildSleepFactors();
+assert.equal(missing.length, 8);
+assert.ok(missing.every(item => item.progress === null));
+const segment = { chartDataSection: [{ time: '深睡', value: '120' }, { time: '浅睡', value: '240' }, { time: '快速眼动', value: '60' }, { time: '清醒', value: '30' }] };
+assert.equal(buildSleepFactors({}, segment, { avgValue: '62', metricSource: '睡眠-window-raw' })[0].value, '62次/分钟');
+assert.equal(buildSleepFactors({}, segment, {}, { avgValue: '25', metricSource: '睡眠-window-raw' })[3].value, '25毫秒');
+const rows = buildSleepFactors({ awakeCount: 0, targetSleepMinutes: 480 }, segment, { avgValue: 55, metricSource: 'sleep-window-raw' }, { avgValue: 45, metricSource: 'daily-summary-fallback' });
+assert.equal(rows[0].value, '55次/分钟');
+assert.equal(rows[1].value, '7小时0分钟');
+assert.ok(rows[2].value.startsWith('93%'));
+assert.equal(rows[3].value, '45毫秒（当日参考）');
+assert.equal(rows[5].value, '−1小时0分钟');
+assert.ok(rows[6].value.startsWith('7%'));
+assert.equal(rows[7].value, '夜间清醒0次');
+assert.equal(buildSleepFactors({}, segment, { avgValue: 70, metricSource: 'daily-summary-fallback' })[0].value, '70次/分钟（当日参考）');
+assert.equal(buildSleepFactors({}, segment, {}, { avgValue: 42, metricSource: 'sleep-window-raw', displayMode: 'proxy' })[3].value, '仅有估算数据，非实测');
+const noAwake = { chartDataSection: segment.chartDataSection.filter(item => item.time !== '清醒') };
+assert.equal(buildSleepFactors({}, noAwake)[2].progress, null);
+assert.equal(buildSleepFactors({}, noAwake)[6].progress, null);
+assert.equal(buildSleepFactors({}, segment, {}, {}, { avgValue: 35.7, metricSource: 'sleep-window-raw' })[4].value, '35.7°C');
+assert.equal(buildSleepFactors({}, segment, {}, {}, { avgValue: 35.7, metricSource: 'daily-summary-fallback' })[4].value, '未采集到睡眠期温度');
+assert.equal(buildSleepFactors({}, segment, {}, {}, {}, true)[4].value, '此型号不支持体温');
+console.log('Sleep factor data checks passed.');
+
+for(const bad of [false,true,[],[0],{},'']){
+ const result=buildSleepFactors({awakeCount:bad}, {chartDataSection:[null,false,[],{time:'浅睡',value:380},{time:'清醒',value:bad}]}, {avgValue:bad,metricSource:'sleep-window-raw'});
+ assert.equal(result[2].progress,null,'Malformed awake duration must not imply 100% efficiency');
+ assert.equal(result[6].progress,null,'Malformed awake duration must not imply 0% awake');
+ assert.equal(result[7].value,'缺少夜间清醒记录');
+ assert.equal(result[0].value,'未采集到有效数据');
+}
+assert.equal(buildSleepFactors({awakeCount:1.5},segment)[7].value,'缺少夜间清醒记录');
+assert.equal(buildSleepFactors({awakeCount:0},{chartDataSection:[{time:'浅睡',value:119.6},{time:'清醒',value:0}]})[1].value,'2小时0分钟');
+assert.equal(buildSleepFactors({awakeCount:0},{chartDataSection:[{time:'浅睡',value:380},{time:'清醒',value:0}]})[6].value,'0%（按已记录分期）');
+console.log('PASS malformed stages and numeric types remain missing; explicit zero retained; duration rounds once');

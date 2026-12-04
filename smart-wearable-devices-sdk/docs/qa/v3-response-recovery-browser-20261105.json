@@ -1,0 +1,27 @@
+{
+  "complete": false,
+  "product": "XiaoQing V3",
+  "directory": "E:/qkeer/code/xiaoqing3",
+  "sourcePage": "P075",
+  "browserTab": "4",
+  "localFrontend": "http://127.0.0.1:5193/xiaoqing3/?v3View=display",
+  "fixture": "existing local synthetic topic and delayed model stub; no production model or real user data",
+  "verified": [
+    "explicit send then stop produced standalone recovery with preserved synthetic question",
+    "chat composer and unrelated actions absent in recovery",
+    "first capture exposed keyboard retained and scrolled recovery; app-owned navigation key fixed",
+    "post-fix screenshot showed keyboard closed and recovery heading at top",
+    "return to topic preserved original question in textarea and did not automatically resend"
+  ],
+  "checks": [
+    "actual response-recovery five-state markup and stop-control checks passed",
+    "actual chat-stop and navigation-scroll checks passed",
+    "production build with28 protected runtime hashes passed"
+  ],
+  "limits": [
+    "current browser modern avatar and1.5-scale state differs from source elf/default text scale",
+    "failed/unknown/completed cancellation browser states not all exercised",
+    "screenshots inspected inline only; no durable image paths returned",
+    "no full visual acceptance or deployment"
+  ]
+}

@@ -1,0 +1,177 @@
+{
+  "complete": false,
+  "verifiedAt": "2026-11-06T12:09:07.604464+00:00",
+  "scope": "Local compiled handler/component checks only; no native or live acceptance",
+  "results": [
+    {
+      "script": "verify-device-binding-owner.mjs",
+      "exitCode": 0,
+      "output": "PASS actual P065 binding reads: account/unload/newer-read boundaries, stale errors ignored, current empty binding only may clear, account change resets page snapshots\n"
+    },
+    {
+      "script": "verify-device-refresh-owner.mjs",
+      "exitCode": 0,
+      "output": "PASS actual P065 refresh: account/device changes discard stale UI/cache/errors, old refresh completion cannot release newer single-flight lock\n"
+    },
+    {
+      "script": "verify-family-add-invite.mjs",
+      "exitCode": 0,
+      "output": "PASS add-member invitation: frozen target phone, single flight, previous account response ignored, incomplete receipt not advertised\n"
+    },
+    {
+      "script": "verify-family-collaboration.mjs",
+      "exitCode": 0,
+      "output": "PASS collaboration reads: explicit selection, logged-out clearing, late previous-account results ignored\n"
+    },
+    {
+      "script": "verify-family-dashboard-relation.mjs",
+      "exitCode": 0,
+      "output": "PASS family dashboard: matching member alone insufficient; exact selected relation required\n"
+    },
+    {
+      "script": "verify-family-direct-return.mjs",
+      "exitCode": 0,
+      "output": "PASS family root/detail/invitation return: direct entry, original stack and failures recover without invite/share/relation writes\n"
+    },
+    {
+      "script": "verify-family-invite-list.mjs",
+      "exitCode": 0,
+      "output": "PASS invitation list: acceptance routes to real scope preview, only current eligible received item can act, login required, rejection refreshes\n"
+    },
+    {
+      "script": "verify-family-member-metrics.mjs",
+      "exitCode": 0,
+      "output": "PASS member detail: explicit active permission only; zero retained, paused/unread data hidden, no health inference\nPASS member detail scores and percentage remain within 0..100; invalid values withheld before rounding, zero retained and permissions still mask all data\n"
+    },
+    {
+      "script": "verify-family-member-removal.mjs",
+      "exitCode": 0,
+      "output": "PASS member removal: single flight, cancelled confirmation, owner changes before/after request, successful lock and unload navigation guard\n"
+    },
+    {
+      "script": "verify-family-permission-identity.mjs",
+      "exitCode": 0,
+      "output": "PASS permission editor: exact member/relation and boolean scope required; wrong/missing identity or malformed scopes never enable editing or adopt data\n"
+    },
+    {
+      "script": "verify-family-phone-confirmation.mjs",
+      "exitCode": 0,
+      "output": "PASS phone lookup: read only, valid identity required, changed phone response ignored; separate explicit add required\n"
+    },
+    {
+      "script": "verify-family-share-state.mjs",
+      "exitCode": 0,
+      "output": "PASS actual share manager reads: paused/pending/unknown states, latest response wins, stale error ignored, malformed list rejected, account switch isolation\nPASS actual binding loader concurrency: earlier read or error cannot erase the latest binding result\n"
+    },
+    {
+      "script": "verify-family-summary.mjs",
+      "exitCode": 0,
+      "output": "PASS actual family summary: explicit permission masks cached values, current average fields, zero steps, rounded duration, no stress-to-mood or string-to-connected coercion\nPASS actual invitation handlers: preview before confirmation, explicit eligibility, account-isolated late preview\nPASS family state: pending/outgoing sharing distinguished, inactive relationship does not show health summary\nPASS family unknown/loading/failure states do not claim confirmed absence of sharing\nPASS family read gate: inactive/unknown/unshared scope makes no request; revoked selection invalidates pending summary\nPASS inactive relationship masks summary and header metadata despite retained permission flags\nPASS actual family load: explicit empty arrays accepted; malformed home/invitations cannot become empty relationships or trigger dashboard\nPASS family dashboard identity and permission narrowing: wrong member/unknown scope rejected, fresh revoked scope masks cached values\nPASS family raw lists: valid backend IDs/scopes, explicit empty state; duplicate/coerced IDs, malformed permissions and contradictory invitation direction rejected\nPASS logged-out family entry stops before relationship requests and does not claim network failure\nPASS actual family summary daily bounds: overday sleep and fractional/negative steps withheld; true zero retained without changing sharing masks\n"
+    },
+    {
+      "script": "verify-login-direct-return.mjs",
+      "exitCode": 0,
+      "output": "PASS both login returns: direct entry, stack return, failed or throwing navigation recover to Mine\n"
+    },
+    {
+      "script": "verify-login-return.mjs",
+      "exitCode": 0,
+      "output": "PASS actual login return: preserve prior task, skip both login screens, direct-entry fallback and failed-back fallback; no action replay\nPASS login return failure: synchronous platform errors, one fallback only, stale callback ignored, dual failure explicitly preserves authenticated status and survives UI formatter\n"
+    },
+    {
+      "script": "verify-login-switch-token.mjs",
+      "exitCode": 0,
+      "output": "PASS: account reset precedes new token, profile loads under new account, login persists\nPASS: existing controller pause/stop/device-disconnect order; no controller is a no-op\nPASS actual login races: old validation failure cannot log out new session; delayed nickname completion cannot restore old profile\nPASS actual overlapping login: late disconnect cannot replace newer login or resurrect explicit logout\nPASS actual profile fallback: credential never becomes user ID, invalid profiles rejected, authoritative profile recovers identity\n"
+    },
+    {
+      "script": "verify-plan-body-return.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Mini full body record entry: stacked dated navigation, pending/read guards, failed navigation/back preserves feedback, valid page registration\nPASS no-origin body page return: explicit root-stack recovery choice, no silent back and no automatic feedback write/navigation\n"
+    },
+    {
+      "script": "verify-plan-cancel.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Mini cancellation: saved snapshot, mismatched/offline frozen retry, unconfirmed edits preserved, modal dismissal/account/version changes cause no write\n"
+    },
+    {
+      "script": "verify-plan-conflict.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Mini plan reload: no implicit select/overwrite; changed/missing version held, frozen retry retained, explicit discard required and blocked for pending request\nPASS actual save acknowledgement: newer/missing/read-failed refresh cannot silently replace base or erase conflict; confirmed write retained separately from refresh state\n"
+    },
+    {
+      "script": "verify-plan-draft-entry.mjs",
+      "exitCode": 0,
+      "output": "PASS actual plan retained-draft restore: pre-read copy/pending visible, incomplete read cannot clear draft or enable writes, unverified preview/new-plan blocked\nPASS actual plan account-entry watcher restores retained draft before starting account read\nPASS actual P004 summary template: draft arrangement first, explicit edit CTA, no premature editor or write\nPASS P004 explicit summary edit: ready-only, loading/busy/pending leave summary and original request intact\n"
+    },
+    {
+      "script": "verify-plan-feedback-receipt.mjs",
+      "exitCode": 0,
+      "output": "PASS actual feedback save: matching plan/version/execution/note/time receipt only; mismatch retains frozen request and selected plan, unknown history not inferred as skip\nPASS explicit skipped vs no-feedback choice: matching receipts and distinct user labels\n"
+    },
+    {
+      "script": "verify-plan-history-entry.mjs",
+      "exitCode": 0,
+      "output": "PASS actual P043 history-first template: empty/existing lists precede explicit new draft; no render-time writes, selected plan enters editor and back restores list/filter context\nPASS actual parent hardware/header back delegates plan detail to existing history view before leaving page\n"
+    },
+    {
+      "script": "verify-plan-history.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Mini plan filters and draft load: local day/history/stopped states, stored filter restored with input, unknown filter resets safely\nPASS Mini execution history filters distinguish done/skipped from no-feedback/null/missing\n"
+    },
+    {
+      "script": "verify-plan-record-date.mjs",
+      "exitCode": 0,
+      "output": "PASS plan next-day record date: local calendar, UTC offset, month/year/leap transitions and future/unconfirmed date blocking\n"
+    },
+    {
+      "script": "verify-plan-review-edit.mjs",
+      "exitCode": 0,
+      "output": "PASS P005 edit-original flow: account-scoped separate drafts, exact fresh target or explicit missing state, pending/read guards, hardware return to feedback\n"
+    },
+    {
+      "script": "verify-today-choice.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Today observation choice: preserve feeling, save before returning, storage failure/login do not dismiss task; no plan or AI request\nPASS actual Today restore: corrupt/partial/duplicate local records block replacement; missing/explicit empty and valid records accepted\n"
+    },
+    {
+      "script": "verify-today-feeling-storage.mjs",
+      "exitCode": 0,
+      "output": "PASS Today local record persistence: readback required before saved/cleared state, silent or unreadable storage retains current records\n"
+    },
+    {
+      "script": "verify-today-panel-scroll.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Today panel scroll: root position retained, stale transition ignored, account reset stores no old positions\n"
+    },
+    {
+      "script": "verify-today-record-render.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Today computed and template across 9 record states: valid/zero/missing/out-of-range scores, absent/nonfinite/overlong/suspicious sleep, base controls retained and no render-time action\n"
+    },
+    {
+      "script": "verify-small-plan-flow.mjs",
+      "exitCode": 0,
+      "output": "PASS actual Mini plan: preview validation, stop excludes edits, draft review separation and switched-session isolation\nPASS final plan save rechecks expired/invalid new schedule, retains draft and edit state; uncertain original request remains reconcilable\nPASS actual plan save receipt: exact identity/next version/title/state/time/duration/update required; mismatches retain original operation and never show saved receipt\nPASS confirmed create and stop receipts accepted without conflating preserved draft with submitted content\n"
+    },
+    {
+      "script": "verify-direct-scan-page.mjs",
+      "exitCode": 0,
+      "output": "Actual QR page flow passed: no cached/polled auto-connect, fresh radio connects, recoverable retry, success deduplication, unbind/reentry, 3-attempt cap and unload cleanup.\nPASS actual QR query decoder: valid names/address retained, malformed encoding and non-string inputs recover without throwing\n"
+    },
+    {
+      "script": "verify-direct-scan-gate.mjs",
+      "exitCode": 0,
+      "output": "Direct-scan gate passed: real advertisements only, same-device evidence, no parallel/repeated claims, expiry, bounded retries, manual reset and permission/business-error handling.\n"
+    },
+    {
+      "script": "verify-unbind-lifecycle.mjs",
+      "exitCode": 0,
+      "output": "PASS: deferred/failed disconnect preserves runtime; unbind errors retain binding; successful unbind releases immediately and preserves captured identity\nPASS actual unbind account races: switched owner after stop/disconnect/backend/old failure cannot continue next stage, clear current binding, show stale result or change new owner flag\n"
+    },
+    {
+      "script": "verify-phone-login-context.mjs",
+      "exitCode": 0,
+      "output": "PASS actual phone login: frozen credentials, duplicate guard, account-ring reset, original-task return, failed API retains input and navigation failure does not claim authentication failed; no SMS or login requests sent\n"
+    }
+  ]
+}

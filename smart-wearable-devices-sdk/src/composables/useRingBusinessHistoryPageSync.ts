@@ -1118,7 +1118,7 @@ export const useRingBusinessHistoryPageSync = () => {
         backendSubmitted: false,
         pendingUploadSaved: Boolean(savedPending),
         pendingUploadCount: savedPending?.dataList.length || submitPreviewRecords.length,
-        pendingAttemptCount: savedPending?.attemptCount || 1,
+        pendingAttemptCount: savedPending?.attemptCount || (pendingUpload?.attemptCount || 0) + 1,
         rawRecordSample: records.slice(0, 2).map(summarizeHistoryPageRecord)
       });
       if (backendBinding.reasonCode === 'NO_ACTIVE_BINDING') {
@@ -1588,11 +1588,12 @@ export const useRingBusinessHistoryPageSync = () => {
           // RW sleep blocks can arrive after the immediate AB-key ACK. Give the
           // focused all-history fallback enough time to receive the file list and
           // payload; keep the existing legacy/L19 foreground budget unchanged.
-          const fallbackTimeoutMs =
-            getCurrentProtocol() === 'rw'
-              ? Math.max(timeoutMs, RW_MISSING_STEP_SLEEP_FALLBACK_TIMEOUT_MS)
-              : clampHistoryPageForegroundTimeout(timeoutMs, EMPTY_HISTORY_FALLBACK_TIMEOUT_MS);
-          const fallbackEvents = records.length === 0 ? HISTORY_PAGE_EMPTY_FALLBACK_EVENTS : HISTORY_PAGE_MISSING_STEP_SLEEP_FALLBACK_EVENTS;
+          const fallbackTimeoutMs = getCurrentProtocol() === 'rw'
+            ? Math.max(timeoutMs, RW_MISSING_STEP_SLEEP_FALLBACK_TIMEOUT_MS)
+            : clampHistoryPageForegroundTimeout(timeoutMs, EMPTY_HISTORY_FALLBACK_TIMEOUT_MS);
+          const fallbackEvents = records.length === 0
+            ? HISTORY_PAGE_EMPTY_FALLBACK_EVENTS
+            : HISTORY_PAGE_MISSING_STEP_SLEEP_FALLBACK_EVENTS;
           const fallbackDetails = {
             ...logDetails,
             dataTypes: fallbackDataTypes,
@@ -1725,7 +1726,12 @@ export const useRingBusinessHistoryPageSync = () => {
       let backendUploadResult: Awaited<ReturnType<typeof uploadHistoryPageRecords>> = null;
       if (allowBackendUpload) {
         try {
-          backendUploadResult = await uploadHistoryPageRecords(combinedUploadRecords, uploadDetails, sinceTimestamp, uploadRawResults);
+          backendUploadResult = await uploadHistoryPageRecords(
+            combinedUploadRecords,
+            uploadDetails,
+            sinceTimestamp,
+            uploadRawResults
+          );
         } catch (uploadError) {
           appendRingDiagnosticLog('RW PAGE', 'history-page-upload-failed', {
             ...uploadDetails,

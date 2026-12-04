@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {transform} from 'esbuild';
+const code=(await transform(fs.readFileSync('src/appearance/planRecordDate.ts','utf8'),{loader:'ts',format:'esm'})).code;
+const {nextPlanRecordDate}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+process.env.TZ='Asia/Shanghai';
+const now=new Date('2026-11-06T12:00:00+08:00');
+assert.equal(nextPlanRecordDate('2026-11-05T23:30:00+08:00',now),'2026-11-06');
+assert.equal(nextPlanRecordDate('2026-11-06T00:30:00+08:00',now),null);
+assert.equal(nextPlanRecordDate('2026-10-31T16:30:00Z',now),'2026-11-02');
+assert.equal(nextPlanRecordDate('2024-02-28T12:00:00+08:00',now),'2024-02-29');
+assert.equal(nextPlanRecordDate('2025-12-31T12:00:00+08:00',now),'2026-01-01');
+for(const value of [null,{},'bad','2026-11-05T09:00:00'])assert.equal(nextPlanRecordDate(value,now),null);
+console.log('PASS plan next-day record date: local calendar, UTC offset, month/year/leap transitions and future/unconfirmed date blocking');

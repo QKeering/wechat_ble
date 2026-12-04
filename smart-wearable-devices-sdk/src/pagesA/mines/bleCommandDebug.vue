@@ -1,9 +1,20 @@
 <script setup lang="ts">
 import '@/pagesA/mines/i18n/pack';
+import { useAppearancePage } from '@/appearance/useAppearance';
+const { isV13 } = useAppearancePage();
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRingBLE } from '@/composables/useRingBLE';
+import { useRingBleStoreSdk } from '@/composables/useRingBleStoreSdk';
 import { useRingStore, useUserStore } from '@/stores';
+import { resolveRingProtocol } from '@/sdk/ring-ble';
 import { tryClaimLegacyBleCommandSession } from '@/sdk/ring-ble/legacy/commandSession';
+import {
+  buildLegacyCommandBytes,
+  buildLegacyBloodOxygenPpgWaveformProbePayload,
+  LEGACY_BLOOD_OXYGEN_PPG_PROBE_DURATION_SECONDS,
+  LEGACY_BLOOD_OXYGEN_PPG_PROBE_SAMPLE_RATE_HZ
+} from '@/sdk/ring-ble/legacy/protocol';
+import { buildRwQkeerV2LastDataCommand, buildRwReadRingWearHandCommand, RwKey } from '@/sdk/ring-ble/rw/protocol';
 import { appendRingDiagnosticLog } from '@/utils/ringDiagnosticLog';
 
 type AnyRecord = Record<string, any>;
@@ -17,11 +28,9 @@ type CommandKey =
   | 'firmware'
   | 'software'
   | 'historyAll'
-  | 'wearMeasure'
-  | 'wearNotWorn'
-  | 'mtuHistory'
-  | 'collectPeriod'
-  | 'batteryMonitor'
+  | 'rwWearProbe'
+  | 'l19PpgProbe'
+  | 'otaPreflight'
   | 'factoryReset';
 
 type DebugLog = {
@@ -44,24 +53,139 @@ type CommandConfig = {
   formatResult?: (result: unknown) => unknown;
 };
 
+type OtaPreflightService = {
+  uuid: string;
+  label: string;
+  characteristics: Array<{ uuid: string; properties: string[] }>;
+  error?: string;
+};
+
+type OtaPreflightReport = {
+  checkedAt: string;
+  deviceId: string;
+  deviceName: string;
+  mtu: number | null;
+  mtuError: string;
+  services: OtaPreflightService[];
+  knownOtaServices: string[];
+  checks: string[];
+  conclusion: string;
+};
+
+type RwWearProbeStep = {
+  command: string;
+  status: 'response' | 'timeout' | 'send_failed';
+  elapsedMs: number;
+  response?: AnyRecord;
+  error?: string;
+};
+
+type RwWearProbeReport = {
+  testedAt: string;
+  device: {
+    deviceId: string;
+    mac: string;
+    protocol: string;
+  };
+  lastData: RwWearProbeStep & {
+    isWorn: boolean | null;
+    recordsCount: number;
+    rawHex: string;
+  };
+  wearHand: RwWearProbeStep & {
+    key: number | null;
+    flag: number | null;
+    data: number[];
+    dataHex: string;
+    rawHex: string;
+    handPosition: 'left' | 'right' | 'unknown';
+    handPositionText: string;
+  };
+  conclusion: string;
+};
+
+type L19PpgProbeFrame = {
+  receivedAt: number;
+  raw: number[];
+  rawHex: string;
+  signature: string;
+};
+
+type L19BloodOxygenPpgSample = {
+  sequence: number;
+  index: number;
+  red: number;
+  infrared: number;
+  accelerationX: number;
+  accelerationY: number;
+  accelerationZ: number;
+};
+
+type L19PpgProbeReport = {
+  testedAt: string;
+  finishedAt: string;
+  device: {
+    deviceId: string;
+    name: string;
+    protocol: string;
+    serviceId: string;
+    notifyCharacteristicId: string;
+  };
+  request: {
+    command: string;
+    rawHex: string;
+    durationSeconds: number;
+    requestedSampleRateHz: number;
+    waveformUploadRequested: boolean;
+    progressUploadRequested: boolean;
+    rrIntervalUploadRequested: boolean;
+  };
+  notifications: {
+    receivedFrames: number;
+    retainedFrames: number;
+    droppedFrames: number;
+    waveformCandidateFrames: number;
+    waveformSampleRecords: number;
+    requestedSampleRecords: number;
+    requestedRateCoveragePercent: number;
+    observedDurationMs: number;
+    observedSampleRateHz: number | null;
+    activeMeasureFrames: number;
+    progressFrames: number;
+    progressPercent: number;
+    measurementCompleted: boolean;
+    activeMeasureStatuses: number[];
+    endedByUnwornStatus: boolean;
+    signatures: Array<{ signature: string; count: number }>;
+    decodedSamplePreview: L19BloodOxygenPpgSample[];
+    sampleFrames: Array<{ receivedAt: string; signature: string; rawHex: string }>;
+  };
+  conclusion: string;
+  error?: string;
+};
+
 const ringStore = useRingStore();
 const userStore = useUserStore();
 const ble = useRingBLE() as any;
+const liveSdk = useRingBleStoreSdk();
 
 const logs = ref<DebugLog[]>([]);
 const runningKey = ref<CommandKey | ''>('');
 const logSeq = ref(0);
-const collectPeriodOptions = [20, 30];
-const testingCollectPeriodMinutes = ref(0);
-const batteryTestMode = ref<'passive' | 'polling' | ''>('');
-const batteryTestStopRequested = ref(false);
-let stopBatteryTestWait: (() => void) | null = null;
-let stopWearObservationWait: (() => void) | null = null;
-let stopMtuHistoryObservationWait: (() => void) | null = null;
-let stopMtuHistoryCapture: (() => void) | null = null;
 const pendingTimers = new Set<ReturnType<typeof setTimeout>>();
-const lastWearMeasureReport = ref<AnyRecord | null>(null);
-const lastMtuHistoryReport = ref<AnyRecord | null>(null);
+const rwWearProbeReport = ref<RwWearProbeReport | null>(null);
+const l19PpgProbeReport = ref<L19PpgProbeReport | null>(null);
+const l19PpgProbeStartedAt = ref(0);
+const l19PpgProbeCommandHex = ref('');
+const l19PpgProbeFrames = ref<L19PpgProbeFrame[]>([]);
+const l19PpgProbeFrameCount = ref(0);
+const l19PpgProbeDroppedFrameCount = ref(0);
+const l19PpgProbeError = ref('');
+const L19_PPG_PROBE_MAX_CAPTURED_FRAMES = 2400;
+const L19_PPG_PROBE_FINISH_GRACE_MS = 5000;
+let stopL19PpgRawSubscription: (() => void) | null = null;
+let l19PpgProbeTimer: ReturnType<typeof setTimeout> | null = null;
+let releaseL19PpgCommandSession: (() => void) | null = null;
 
 const unwrap = <T = unknown>(value: any): T => {
   if (value && typeof value === 'object' && 'value' in value) return value.value as T;
@@ -94,6 +218,19 @@ const stringify = (value: unknown) => {
     return String(value);
   }
 };
+
+const toByteArray = (value: unknown) =>
+  Array.isArray(value)
+    ? value
+        .map((item) => Number(item))
+        .filter((item) => Number.isFinite(item))
+        .map((item) => item & 0xff)
+    : [];
+
+const toHex = (value: unknown) =>
+  toByteArray(value)
+    .map((item) => item.toString(16).padStart(2, '0').toUpperCase())
+    .join('');
 
 const normalizeText = (value: unknown) => String(value ?? '').toLowerCase();
 
@@ -195,6 +332,172 @@ const deviceRows = computed(() => [
   ['DATA Char', currentDevice.value.dataCharId || '-']
 ]);
 
+const OTA_SERVICE_LABELS: Record<string, string> = {
+  '5833FF019B8B5191614222A4536EF123': '升级服务（5833FF01）',
+  '0000FF0100001000800000805F9B34FB': '应用升级服务（FF01）',
+  '0000FEB300001000800000805F9B34FB': 'SLB 服务（FEB3）'
+};
+const OTA_TEST_PACKAGE = {
+  sourceUrl: 'https://sh.qkeering.com/uploads/ota/BCL603S1L_2.8.8.6.hex16',
+  downloadUrl: 'https://sh.qkeering.com/api/uploads/ota/BCL603S1L_2.8.8.6.hex16',
+  version: '2.8.8.6'
+};
+const otaPreflightBusy = ref(false);
+const otaPreflightProgress = ref('尚未执行检查。连接目标戒指后开始。');
+const otaPreflightReport = ref<OtaPreflightReport | null>(null);
+let otaPreflightToken = 0;
+const otaPreflightPending = new Set<(error: Error) => void>();
+
+const normalizeBleUuid = (value: unknown) => String(value || '').replace(/-/g, '').toUpperCase();
+const otaServiceLabel = (uuid: string) => OTA_SERVICE_LABELS[normalizeBleUuid(uuid)] || '普通 GATT 服务';
+
+const assertOtaPreflightActive = (token: number) => {
+  if (token !== otaPreflightToken) throw new Error('检查已停止');
+};
+
+const invokeOtaRead = <T = AnyRecord>(method: string, args: AnyRecord, token: number) =>
+  new Promise<T>((resolve, reject) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const finish = (error?: Error, result?: T) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      otaPreflightPending.delete(cancel);
+      error ? reject(error) : resolve(result as T);
+    };
+    const cancel = (error: Error) => finish(error);
+    otaPreflightPending.add(cancel);
+    timer = setTimeout(() => finish(new Error(`${method} 超时`)), 5000);
+    try {
+      assertOtaPreflightActive(token);
+      const api = (uni as any)[method];
+      if (typeof api !== 'function') throw new Error(`当前环境不支持 ${method}`);
+      api({
+        ...args,
+        success: (result: T) => {
+          try {
+            assertOtaPreflightActive(token);
+            finish(undefined, result);
+          } catch (error) {
+            finish(error instanceof Error ? error : new Error(String(error)));
+          }
+        },
+        fail: (error: AnyRecord) => finish(new Error(error?.errMsg || `${method} 失败`))
+      });
+    } catch (error) {
+      finish(error instanceof Error ? error : new Error(String(error)));
+    }
+  });
+
+const stopOtaPreflight = () => {
+  if (!otaPreflightBusy.value) return;
+  otaPreflightToken++;
+  otaPreflightPending.forEach((cancel) => cancel(new Error('检查已停止')));
+  otaPreflightPending.clear();
+  otaPreflightBusy.value = false;
+  if (runningKey.value === 'otaPreflight') runningKey.value = '';
+  otaPreflightProgress.value = '检查已停止，未对设备写入任何数据。';
+};
+
+const runOtaPreflight = async () => {
+  if (otaPreflightBusy.value || runningKey.value) return;
+  const device = currentDevice.value;
+  const deviceId = String(device.deviceId || '').trim();
+  if (!deviceId) {
+    otaPreflightProgress.value = '未取得当前设备 deviceId，请先通过 BLE 页面完成连接。';
+    return;
+  }
+
+  const token = ++otaPreflightToken;
+  otaPreflightBusy.value = true;
+  runningKey.value = 'otaPreflight';
+  otaPreflightReport.value = null;
+  otaPreflightProgress.value = '正在确认系统蓝牙连接…';
+  try {
+    const connected = await invokeOtaRead<{ devices?: Array<{ deviceId?: string }> }>('getConnectedBluetoothDevices', { services: [] }, token);
+    assertOtaPreflightActive(token);
+    if (!connected.devices?.some((item) => item.deviceId === deviceId)) {
+      throw new Error('系统蓝牙连接列表中未发现当前设备，请重新连接后再检查');
+    }
+
+    otaPreflightProgress.value = '正在读取 GATT 服务和特征…';
+    const serviceResult = await invokeOtaRead<{ services?: Array<{ uuid?: string }> }>('getBLEDeviceServices', { deviceId }, token);
+    const sourceServices = serviceResult.services || [];
+    const serviceLimit = 16;
+    const services: OtaPreflightService[] = [];
+    for (const service of sourceServices.slice(0, serviceLimit)) {
+      assertOtaPreflightActive(token);
+      const uuid = String(service.uuid || '');
+      const serviceView: OtaPreflightService = { uuid, label: otaServiceLabel(uuid), characteristics: [] };
+      try {
+        const characteristicResult = await invokeOtaRead<{ characteristics?: Array<{ uuid?: string; properties?: AnyRecord }> }>(
+          'getBLEDeviceCharacteristics',
+          { deviceId, serviceId: uuid },
+          token
+        );
+        serviceView.characteristics = (characteristicResult.characteristics || []).map((item) => ({
+          uuid: String(item.uuid || ''),
+          properties: Object.entries(item.properties || {}).filter(([, enabled]) => Boolean(enabled)).map(([name]) => name)
+        }));
+      } catch (error) {
+        serviceView.error = error instanceof Error ? error.message : String(error);
+      }
+      services.push(serviceView);
+    }
+
+    otaPreflightProgress.value = '正在读取当前协商 MTU…';
+    let mtu: number | null = null;
+    let mtuError = '';
+    try {
+      const mtuResult = await invokeOtaRead<{ mtu?: number }>('getBLEMTU', { deviceId, writeType: 'writeNoResponse' }, token);
+      mtu = Number.isFinite(Number(mtuResult.mtu)) ? Number(mtuResult.mtu) : null;
+    } catch (error) {
+      mtuError = error instanceof Error ? error.message : String(error);
+    }
+    assertOtaPreflightActive(token);
+
+    const knownOtaServices = services.filter((item) => OTA_SERVICE_LABELS[normalizeBleUuid(item.uuid)]).map((item) => item.label);
+    const checks = [
+      '已验证系统蓝牙连接列表包含当前设备',
+      `已读取 ${services.length}${sourceServices.length > serviceLimit ? ` / ${sourceServices.length}` : ''} 个 GATT 服务及可读特征`,
+      mtu ? `当前协商 MTU 为 ${mtu}，ATT 有效载荷上限为 ${Math.max(0, mtu - 3)} 字节` : '未能读取当前协商 MTU'
+    ];
+    if (!knownOtaServices.length) checks.push('未识别已知升级服务：收到固件后需按厂商协议确认升级入口');
+    if (sourceServices.length > serviceLimit) checks.push(`服务数量超过 ${serviceLimit}，本次仅展开前 ${serviceLimit} 个服务`);
+    if (mtu && mtu < 23) checks.push('MTU 小于标准 BLE 最小值，禁止进入升级流程');
+    const report: OtaPreflightReport = {
+      checkedAt: new Date().toISOString(),
+      deviceId,
+      deviceName: String(device.bleName || device.localName || device.name || device.deviceName || ''),
+      mtu,
+      mtuError,
+      services,
+      knownOtaServices,
+      checks,
+      conclusion: '前置只读检查完成。尚未下载固件、未写入任何 BLE 特征、未切换设备模式；收到升级文件地址后再核对型号、版本、文件格式和升级协议。'
+    };
+    otaPreflightReport.value = report;
+    otaPreflightProgress.value = report.conclusion;
+    pushLog('OTA 升级前检查 - 完成', 'success', report);
+  } catch (error) {
+    if (token !== otaPreflightToken) return;
+    const message = error instanceof Error ? error.message : String(error);
+    otaPreflightProgress.value = `检查未完成：${message}`;
+    pushLog('OTA 升级前检查 - 失败', 'error', { deviceId, error: message });
+  } finally {
+    if (token === otaPreflightToken) {
+      otaPreflightBusy.value = false;
+      if (runningKey.value === 'otaPreflight') runningKey.value = '';
+    }
+  }
+};
+
+const copyOtaPreflightReport = () => {
+  if (!otaPreflightReport.value) return;
+  uni.setClipboardData({ data: JSON.stringify(otaPreflightReport.value, null, 2) });
+};
+
 const pushLog = (title: string, status: DebugStatus, detail: unknown) => {
   logs.value.unshift({
     id: ++logSeq.value,
@@ -204,6 +507,465 @@ const pushLog = (title: string, status: DebugStatus, detail: unknown) => {
     detail: stringify(detail)
   });
   logs.value = logs.value.slice(0, 80);
+};
+
+const getRwLastDataWearFlag = (response?: AnyRecord) => {
+  const record = Array.isArray(response?.records) ? response.records[0] : null;
+  return typeof record?.isWorn === 'boolean' ? record.isWorn : null;
+};
+
+const resolveRwWearHandPosition = (data: number[]) => {
+  const value = data[0];
+  if (value === 0) return { handPosition: 'left' as const, handPositionText: '左手' };
+  if (value === 1) return { handPosition: 'right' as const, handPositionText: '右手' };
+  return { handPosition: 'unknown' as const, handPositionText: value == null ? '未返回' : `未知值（${value}）` };
+};
+
+const runRwWearProbeStep = async (
+  command: string,
+  bytes: Uint8Array,
+  matcher: (parsed: AnyRecord) => boolean,
+  timeoutMs = 7000
+): Promise<RwWearProbeStep> => {
+  const startedAt = Date.now();
+  let commandWritten = false;
+  const pendingReply = liveSdk.waitForParsedData(matcher, timeoutMs, { replayRecent: false });
+  // The waiter is registered before the write because RW can reply in the same
+  // BLE event loop. Attach a handler now so a write failure never leaves an
+  // unhandled timeout rejection behind.
+  pendingReply.catch(() => undefined);
+
+  try {
+    await liveSdk.sendBytes(bytes, `debug/rw-wear-probe/${command}`);
+    commandWritten = true;
+    const response = (await pendingReply) as AnyRecord;
+    return {
+      command,
+      status: 'response',
+      elapsedMs: Date.now() - startedAt,
+      response
+    };
+  } catch (error) {
+    return {
+      command,
+      status: commandWritten ? 'timeout' : 'send_failed',
+      elapsedMs: Date.now() - startedAt,
+      error: stringify(error)
+    };
+  }
+};
+
+const buildRwWearProbeConclusion = (lastData: RwWearProbeReport['lastData'], wearHand: RwWearProbeReport['wearHand']) => {
+  const lastDataConclusion =
+    lastData.status !== 'response'
+      ? '0x70 未获得可用回包'
+      : lastData.isWorn === true
+        ? '0x70 解析到 isWorn=true'
+        : lastData.isWorn === false
+          ? '0x70 解析到 isWorn=false'
+          : '0x70 有回包但未解析出 isWorn';
+  const handConclusion =
+    wearHand.status === 'response'
+      ? `0x0268 读取到佩戴位置：${wearHand.handPositionText}（原始 data=${wearHand.dataHex || '空'}）`
+      : '0x0268 未获得可用回包';
+  return `${lastDataConclusion}；${handConclusion}。佩戴位置是设备设置项，不表示戒指当前是否戴在手上。`;
+};
+
+const runRwWearProbe = async () => {
+  if (runningKey.value) return;
+
+  const device: AnyRecord = {
+    ...currentDevice.value,
+    advertis: currentDevice.value.advertis ? { ...currentDevice.value.advertis } : undefined
+  };
+  const deviceId = String(device.deviceId || '').trim();
+  const protocol = resolveRingProtocol(device as any);
+  if (!deviceId) {
+    uni.showToast({ title: '请先连接 RW 戒指', icon: 'none' });
+    return;
+  }
+  if (protocol !== 'rw') {
+    uni.showToast({ title: '当前连接的不是 RW 设备', icon: 'none' });
+    return;
+  }
+
+  const releaseCommandSession = tryClaimLegacyBleCommandSession(18_000, {
+    reason: 'ble-command-debug:rw-wear-probe',
+    caller: 'bleCommandDebug.runRwWearProbe',
+    deviceId: deviceId || device.mac || device.uniMacId || ''
+  });
+  if (!releaseCommandSession) {
+    uni.showToast({ title: '设备正在同步，请稍后重试', icon: 'none' });
+    return;
+  }
+
+  runningKey.value = 'rwWearProbe';
+  rwWearProbeReport.value = null;
+  pushLog('RW 佩戴识别测试 - 开始', 'info', {
+    deviceId,
+    mac: device.mac || device.advertis?.macInfo || device.uniMacId || '-',
+    protocol,
+    commands: ['QKeer V2 LastData (0x70)', 'AppRingWearHand 读取 (0x0268)'],
+    writeOperation: false,
+    note: '本测试只发送读取命令，不启动实时测量、不修改左右手设置。'
+  });
+
+  try {
+    const ready = await ble.ensureCommunicationReady?.();
+    if (!ready) throw new Error('设备通信未就绪，请重新连接后再试');
+
+    const lastDataStep = await runRwWearProbeStep(
+      'qkeer-v2-last-data-0x70',
+      buildRwQkeerV2LastDataCommand(),
+      (parsed) =>
+        parsed.type === 'qkeer_v2_last_data' && parsed.protocol === 'rw' && Number(parsed.qkeerCommand) === 0x70
+    );
+
+    const lastDataResponse = lastDataStep.response;
+    const lastDataRecords = Array.isArray(lastDataResponse?.records) ? lastDataResponse.records : [];
+    const lastData = {
+      ...lastDataStep,
+      isWorn: getRwLastDataWearFlag(lastDataResponse),
+      recordsCount: lastDataRecords.length,
+      rawHex: toHex(lastDataResponse?.raw)
+    };
+
+    const wearHandStep = await runRwWearProbeStep(
+      'rw-key-read-0x0268',
+      buildRwReadRingWearHandCommand(),
+      (parsed) => parsed.type === 'rw_key' && parsed.protocol === 'rw' && Number(parsed.key) === RwKey.AppRingWearHand
+    );
+    const wearHandResponse = wearHandStep.response;
+    const wearHandData = toByteArray(wearHandResponse?.data);
+    const wearHand = {
+      ...wearHandStep,
+      key: Number.isFinite(Number(wearHandResponse?.key)) ? Number(wearHandResponse?.key) : null,
+      flag: Number.isFinite(Number(wearHandResponse?.flag)) ? Number(wearHandResponse?.flag) : null,
+      data: wearHandData,
+      dataHex: toHex(wearHandResponse?.data),
+      rawHex: toHex(wearHandResponse?.raw),
+      ...resolveRwWearHandPosition(wearHandData)
+    };
+
+    const report: RwWearProbeReport = {
+      testedAt: new Date().toISOString(),
+      device: {
+        deviceId,
+        mac: String(device.mac || device.advertis?.macInfo || device.uniMacId || ''),
+        protocol
+      },
+      lastData,
+      wearHand,
+      conclusion: buildRwWearProbeConclusion(lastData, wearHand)
+    };
+    rwWearProbeReport.value = report;
+    const status: DebugStatus =
+      lastData.status === 'response' || wearHand.status === 'response' ? 'success' : 'error';
+    pushLog('RW 佩戴识别测试 - 报告', status, report);
+    appendRingDiagnosticLog('BLE COMMAND DEBUG', 'rw-wear-probe-result', report);
+    uni.showToast({ title: status === 'success' ? '测试完成，请复制报告' : '未收到回包，请复制报告', icon: 'none', duration: 2200 });
+  } catch (error) {
+    const report = {
+      testedAt: new Date().toISOString(),
+      device: {
+        deviceId,
+        mac: String(device.mac || device.advertis?.macInfo || device.uniMacId || ''),
+        protocol
+      },
+      conclusion: '测试未完成，请查看错误信息并重新连接设备后重试。',
+      error: stringify(error)
+    };
+    pushLog('RW 佩戴识别测试 - 失败', 'error', report);
+    appendRingDiagnosticLog('BLE COMMAND DEBUG', 'rw-wear-probe-failed', report);
+    uni.showToast({ title: '测试失败', icon: 'none' });
+  } finally {
+    releaseCommandSession();
+    runningKey.value = '';
+  }
+};
+
+const copyRwWearProbeReport = () => {
+  if (!rwWearProbeReport.value) {
+    uni.showToast({ title: '请先执行测试', icon: 'none' });
+    return;
+  }
+  uni.setClipboardData({
+    data: JSON.stringify(rwWearProbeReport.value, null, 2),
+    success: () => uni.showToast({ title: '佩戴识别报告已复制', icon: 'success' })
+  });
+};
+
+const isL19LegacyDevice = computed(() => {
+  const device = currentDevice.value;
+  const name = [device.modelName, device.productName, device.bleName, device.localName, device.name, device.deviceName]
+    .filter(Boolean)
+    .join(' ');
+  return resolveRingProtocol(device as any) === 'legacy' && /L19/i.test(name);
+});
+
+const getL19PpgFrameSignature = (raw: number[]) => {
+  const byte = (index: number) => (raw[index] == null ? '--' : raw[index].toString(16).padStart(2, '0').toUpperCase());
+  return `${byte(0)}:${byte(2)}:${byte(3)} len=${raw.length}`;
+};
+
+// The documented L19 0x32/0x01 waveform frame has a six-byte header followed
+// by N fourteen-byte records: red PPG, infrared PPG, and X/Y/Z acceleration.
+const getL19WaveformSampleRecordCount = (raw: number[]) => {
+  if (raw[2] !== 0x32 || raw[3] !== 0x01 || raw.length < 6) return 0;
+  const count = raw[5] || 0;
+  const payloadLength = raw.length - 6;
+  return count > 0 && payloadLength === count * 14 ? count : 0;
+};
+
+const readSignedInt16LE = (raw: number[], offset: number) => {
+  const value = (raw[offset] || 0) | ((raw[offset + 1] || 0) << 8);
+  return value & 0x8000 ? value - 0x10000 : value;
+};
+
+const readSignedInt32LE = (raw: number[], offset: number) => {
+  const value =
+    (raw[offset] || 0) +
+    ((raw[offset + 1] || 0) << 8) +
+    ((raw[offset + 2] || 0) << 16) +
+    ((raw[offset + 3] || 0) * 0x1000000);
+  return value >= 0x80000000 ? value - 0x100000000 : value;
+};
+
+const decodeL19BloodOxygenPpgFrame = (raw: number[]): L19BloodOxygenPpgSample[] => {
+  const count = getL19WaveformSampleRecordCount(raw);
+  if (!count) return [];
+  const sequence = raw[4] || 0;
+  return Array.from({ length: count }, (_, index) => {
+    const offset = 6 + index * 14;
+    return {
+      sequence,
+      index,
+      red: readSignedInt32LE(raw, offset),
+      infrared: readSignedInt32LE(raw, offset + 4),
+      accelerationX: readSignedInt16LE(raw, offset + 8),
+      accelerationY: readSignedInt16LE(raw, offset + 10),
+      accelerationZ: readSignedInt16LE(raw, offset + 12)
+    };
+  });
+};
+
+const stopL19PpgProbe = () => {
+  if (l19PpgProbeTimer) {
+    clearTimeout(l19PpgProbeTimer);
+    l19PpgProbeTimer = null;
+  }
+  stopL19PpgRawSubscription?.();
+  stopL19PpgRawSubscription = null;
+  releaseL19PpgCommandSession?.();
+  releaseL19PpgCommandSession = null;
+  if (runningKey.value === 'l19PpgProbe') runningKey.value = '';
+};
+
+const buildL19PpgProbeReport = (): L19PpgProbeReport => {
+  const frames = l19PpgProbeFrames.value;
+  const summaries = new Map<string, number>();
+  for (const frame of frames) summaries.set(frame.signature, (summaries.get(frame.signature) || 0) + 1);
+  const candidateFrames = frames.filter((frame) => frame.raw[2] === 0x32 && frame.raw[3] === 0x01);
+  const activeMeasureFrames = frames.filter((frame) => frame.raw[2] === 0x32 && frame.raw[3] === 0x00);
+  const progressFrames = frames.filter((frame) => frame.raw[2] === 0x32 && frame.raw[3] === 0xff);
+  const waveformSampleRecords = candidateFrames.reduce(
+    (total, frame) => total + getL19WaveformSampleRecordCount(frame.raw),
+    0
+  );
+  const requestedSampleRecords =
+    LEGACY_BLOOD_OXYGEN_PPG_PROBE_DURATION_SECONDS * LEGACY_BLOOD_OXYGEN_PPG_PROBE_SAMPLE_RATE_HZ;
+  const requestedRateCoveragePercent = requestedSampleRecords
+    ? Math.min(100, Math.round((waveformSampleRecords / requestedSampleRecords) * 1000) / 10)
+    : 0;
+  const waveformFrames = candidateFrames.filter((frame) => getL19WaveformSampleRecordCount(frame.raw) > 0);
+  const firstWaveformFrame = waveformFrames.at(0);
+  const lastWaveformFrame = waveformFrames.at(-1);
+  const observedDurationMs =
+    firstWaveformFrame && lastWaveformFrame ? Math.max(0, lastWaveformFrame.receivedAt - firstWaveformFrame.receivedAt) : 0;
+  const observedSampleRateHz =
+    waveformSampleRecords > 0 && observedDurationMs > 0
+      ? Math.round((waveformSampleRecords * 1000 * 10) / observedDurationMs) / 10
+      : null;
+  const progressPercent = progressFrames.reduce((maximum, frame) => Math.max(maximum, Number(frame.raw[4]) || 0), 0);
+  const measurementCompleted = progressPercent >= 100;
+  const decodedSamplePreview = waveformFrames.flatMap((frame) => decodeL19BloodOxygenPpgFrame(frame.raw)).slice(0, 20);
+  const activeMeasureStatuses = activeMeasureFrames
+    .map((frame) => frame.raw[4])
+    .filter((status): status is number => Number.isFinite(status));
+  const endedByUnwornStatus = activeMeasureStatuses.at(-1) === 0x00;
+  const sampleFrames = [...frames.slice(0, 12), ...frames.slice(12).slice(-12)].map((frame) => ({
+    receivedAt: new Date(frame.receivedAt).toISOString(),
+    signature: frame.signature,
+    rawHex: frame.rawHex
+  }));
+  const error = l19PpgProbeError.value || undefined;
+  const conclusion = error
+    ? `PPG 探测未完成：${error}`
+    : candidateFrames.length > 0 && endedByUnwornStatus
+      ? `收到 ${waveformSampleRecords} 组 0x32/0x01 原始采样记录；设备随后回报“未佩戴”，波形流提前结束。请贴紧皮肤并保持静止后重试。`
+      : candidateFrames.length > 0 && measurementCompleted
+        ? `60 秒采集完成：收到 ${waveformSampleRecords} 组 0x32/0x01 原始采样记录，设备实际回传约 ${observedSampleRateHz ?? '-'} Hz。`
+        : candidateFrames.length > 0
+          ? `收到 ${waveformSampleRecords} 组 0x32/0x01 原始采样记录；当前进度 ${progressPercent}%，请保持佩戴直至采集结束。`
+      : activeMeasureFrames.length > 10
+        ? '收到大量 0x32/0x00 测量状态帧，但尚未收到文档定义的 0x32/0x01 波形帧。'
+        : frames.length > 0
+          ? '只收到常规测量或进度通知，当前这次探测尚未证明存在原始 PPG 波形流。'
+          : '未收到蓝牙通知；请确认戒指佩戴、连接和通知特征均正常后重试。';
+  const device = currentDevice.value;
+  return {
+    testedAt: new Date(l19PpgProbeStartedAt.value || Date.now()).toISOString(),
+    finishedAt: new Date().toISOString(),
+    device: {
+      deviceId: String(device.deviceId || ''),
+      name: String(device.bleName || device.localName || device.name || device.deviceName || ''),
+      protocol: resolveRingProtocol(device as any),
+      serviceId: String(device.serviceId || ''),
+      notifyCharacteristicId: String(device.dataCharId || '')
+    },
+    request: {
+      command: 'legacy-0x32-0x00',
+      rawHex: l19PpgProbeCommandHex.value,
+      durationSeconds: LEGACY_BLOOD_OXYGEN_PPG_PROBE_DURATION_SECONDS,
+      requestedSampleRateHz: LEGACY_BLOOD_OXYGEN_PPG_PROBE_SAMPLE_RATE_HZ,
+      waveformUploadRequested: true,
+      progressUploadRequested: true,
+      rrIntervalUploadRequested: false
+    },
+    notifications: {
+      receivedFrames: l19PpgProbeFrameCount.value,
+      retainedFrames: frames.length,
+      droppedFrames: l19PpgProbeDroppedFrameCount.value,
+      waveformCandidateFrames: candidateFrames.length,
+      waveformSampleRecords,
+      requestedSampleRecords,
+      requestedRateCoveragePercent,
+      observedDurationMs,
+      observedSampleRateHz,
+      activeMeasureFrames: activeMeasureFrames.length,
+      progressFrames: progressFrames.length,
+      progressPercent,
+      measurementCompleted,
+      activeMeasureStatuses,
+      endedByUnwornStatus,
+      signatures: [...summaries.entries()]
+        .map(([signature, count]) => ({ signature, count }))
+        .sort((left, right) => right.count - left.count || left.signature.localeCompare(right.signature)),
+      decodedSamplePreview,
+      sampleFrames
+    },
+    conclusion,
+    ...(error ? { error } : {})
+  };
+};
+
+const finishL19PpgProbe = () => {
+  if (!l19PpgProbeStartedAt.value) return;
+  stopL19PpgProbe();
+  l19PpgProbeReport.value = buildL19PpgProbeReport();
+  pushLog('L19 PPG 波形测试 - 报告', l19PpgProbeError.value ? 'error' : 'success', l19PpgProbeReport.value);
+  uni.showToast({ title: l19PpgProbeError.value ? 'PPG 测试失败' : '测试完成，请复制报告', icon: 'none', duration: 2200 });
+};
+
+const clearL19PpgProbe = () => {
+  stopL19PpgProbe();
+  l19PpgProbeReport.value = null;
+  l19PpgProbeStartedAt.value = 0;
+  l19PpgProbeCommandHex.value = '';
+  l19PpgProbeFrames.value = [];
+  l19PpgProbeFrameCount.value = 0;
+  l19PpgProbeDroppedFrameCount.value = 0;
+  l19PpgProbeError.value = '';
+};
+
+const runL19PpgProbe = async () => {
+  if (runningKey.value) return;
+  if (!isL19LegacyDevice.value) {
+    uni.showToast({ title: '请先连接 L19 戒指', icon: 'none' });
+    return;
+  }
+
+  const device = { ...currentDevice.value } as AnyRecord;
+  const deviceId = String(device.deviceId || '').trim();
+  const releaseCommandSession = tryClaimLegacyBleCommandSession(
+    (LEGACY_BLOOD_OXYGEN_PPG_PROBE_DURATION_SECONDS * 1000) + L19_PPG_PROBE_FINISH_GRACE_MS + 3000,
+    {
+      reason: 'ble-command-debug:l19-ppg-probe',
+      caller: 'bleCommandDebug.runL19PpgProbe',
+      deviceId: deviceId || String(device.mac || device.uniMacId || '')
+    }
+  );
+  if (!releaseCommandSession) {
+    uni.showToast({ title: '设备正在同步，请稍后重试', icon: 'none' });
+    return;
+  }
+
+  try {
+    const ready = await ble.ensureCommunicationReady?.();
+    if (!ready) throw new Error('设备通信未就绪，请重新连接后再试');
+  } catch (error) {
+    releaseCommandSession();
+    const message = error instanceof Error ? error.message : String(error);
+    pushLog('L19 PPG 波形测试 - 失败', 'error', { deviceId, error: message });
+    uni.showToast({ title: message, icon: 'none' });
+    return;
+  }
+
+  clearL19PpgProbe();
+  releaseL19PpgCommandSession = releaseCommandSession;
+  runningKey.value = 'l19PpgProbe';
+  l19PpgProbeStartedAt.value = Date.now();
+  const command = buildLegacyCommandBytes(0x32, 0x00, { payload: buildLegacyBloodOxygenPpgWaveformProbePayload() });
+  l19PpgProbeCommandHex.value = toHex(Array.from(command));
+  stopL19PpgRawSubscription = liveSdk.subscribeRawNotifications((notification) => {
+    if (notification.protocol !== 'legacy' || notification.receivedAt < l19PpgProbeStartedAt.value) return;
+    if (deviceId && notification.deviceId && notification.deviceId !== deviceId) return;
+
+    l19PpgProbeFrameCount.value += 1;
+    if (l19PpgProbeFrames.value.length >= L19_PPG_PROBE_MAX_CAPTURED_FRAMES) {
+      l19PpgProbeDroppedFrameCount.value += 1;
+      return;
+    }
+    const raw = [...notification.raw];
+    l19PpgProbeFrames.value.push({
+      receivedAt: notification.receivedAt,
+      raw,
+      rawHex: toHex(raw),
+      signature: getL19PpgFrameSignature(raw)
+    });
+  });
+
+  pushLog('L19 PPG 波形测试 - 开始', 'info', {
+    deviceId,
+    protocol: resolveRingProtocol(device as any),
+    command: '0x32/0x00',
+    rawHex: l19PpgProbeCommandHex.value,
+    durationSeconds: LEGACY_BLOOD_OXYGEN_PPG_PROBE_DURATION_SECONDS,
+    requestedSampleRateHz: LEGACY_BLOOD_OXYGEN_PPG_PROBE_SAMPLE_RATE_HZ,
+    note: '仅本地保留原始蓝牙通知用于协议验证，不上传、不写入健康数据。'
+  });
+  try {
+    await liveSdk.sendBytes(command, 'debug/l19-ppg-probe');
+  l19PpgProbeTimer = setTimeout(
+    finishL19PpgProbe,
+    (LEGACY_BLOOD_OXYGEN_PPG_PROBE_DURATION_SECONDS * 1000) + L19_PPG_PROBE_FINISH_GRACE_MS
+  );
+    uni.showToast({ title: '开始采集，请保持佩戴', icon: 'none' });
+  } catch (error) {
+    l19PpgProbeError.value = error instanceof Error ? error.message : String(error);
+    finishL19PpgProbe();
+  }
+};
+
+const copyL19PpgProbeReport = () => {
+  if (!l19PpgProbeReport.value) {
+    uni.showToast({ title: '请先完成测试', icon: 'none' });
+    return;
+  }
+  uni.setClipboardData({
+    data: JSON.stringify(l19PpgProbeReport.value, null, 2),
+    success: () => uni.showToast({ title: 'PPG 测试报告已复制', icon: 'success' })
+  });
 };
 
 const waitForReply = (matcher: (record: AnyRecord) => boolean, timeoutMs: number) =>
@@ -429,1056 +1191,6 @@ const commandRows = computed(() =>
   }))
 );
 
-const runCollectPeriodTest = async (targetMinutes: number) => {
-  if (runningKey.value) return;
-
-  const targetSeconds = targetMinutes * 60;
-  const startedAt = Date.now();
-  const commandTarget: AnyRecord = {
-    ...currentDevice.value,
-    advertis: currentDevice.value.advertis ? { ...currentDevice.value.advertis } : undefined
-  };
-  const releaseCommandSession = tryClaimLegacyBleCommandSession(12000, {
-    reason: 'ble-command-debug:collect-period',
-    caller: 'bleCommandDebug.runCollectPeriodTest',
-    deviceId: commandTarget.deviceId || commandTarget.mac || commandTarget.uniMacId || ''
-  });
-  if (!releaseCommandSession) {
-    uni.showToast({ title: '设备正在同步，请稍后重试', icon: 'none' });
-    return;
-  }
-
-  runningKey.value = 'collectPeriod';
-  testingCollectPeriodMinutes.value = targetMinutes;
-  let setAckError = '';
-  pushLog('采集周期 - 开始测试', 'info', {
-    targetMinutes,
-    targetSeconds,
-    deviceId: commandTarget.deviceId || '-',
-    mac: commandTarget.mac || commandTarget.uniMacId || '-'
-  });
-  appendRingDiagnosticLog('BLE COMMAND DEBUG', 'collect-period-test-start', {
-    targetMinutes,
-    targetSeconds,
-    deviceId: commandTarget.deviceId || '',
-    deviceMac: commandTarget.mac || commandTarget.uniMacId || ''
-  });
-
-  try {
-    if (typeof ble.waitForParsedData !== 'function') throw new Error('当前 BLE 适配器不支持回读等待');
-    if (typeof ble.sendCollectPeriodSettingCommand !== 'function') throw new Error('当前设备不支持采集周期设置');
-    if (typeof ble.readCollectPeriodCommand !== 'function') throw new Error('当前设备不支持采集周期回读');
-
-    const setAckPromise = ble
-      .waitForParsedData((parsed: AnyRecord) => parsed?.type === 'collect_period_set', 3000)
-      .catch((error: unknown) => {
-        setAckError = stringify(error);
-        return null;
-      });
-    await ble.sendCollectPeriodSettingCommand(targetSeconds);
-    const setAck = await setAckPromise;
-    if (setAck && setAck.status && setAck.status !== 'success') {
-      throw new Error('设备拒绝采集周期设置');
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, 160));
-    const readResultPromise = ble.waitForParsedData(
-      (parsed: AnyRecord) => parsed?.type === 'collect_period_read',
-      3500
-    );
-    await ble.readCollectPeriodCommand();
-    const readResult: AnyRecord = await readResultPromise;
-    const actualSeconds = Number(readResult?.period);
-    if (!Number.isFinite(actualSeconds) || actualSeconds <= 0) {
-      throw new Error('设备回读的采集周期无效');
-    }
-
-    const actualMinutes = actualSeconds / 60;
-    const matched = actualSeconds === targetSeconds;
-    const result = {
-      targetMinutes,
-      targetSeconds,
-      actualMinutes,
-      actualSeconds,
-      matched,
-      setAckStatus: setAck?.status || 'missing',
-      setAckError,
-      elapsedMs: Date.now() - startedAt,
-      raw: readResult?.raw
-    };
-    pushLog(
-      matched ? '采集周期 - 测试成功' : '采集周期 - 设备值不一致',
-      matched ? 'success' : 'error',
-      result
-    );
-    appendRingDiagnosticLog('BLE COMMAND DEBUG', 'collect-period-test-result', result);
-    uni.showToast({
-      title: matched ? `设备实际 ${actualMinutes} 分钟` : `目标${targetMinutes}，实际${actualMinutes}分钟`,
-      icon: matched ? 'success' : 'none'
-    });
-  } catch (error) {
-    const result = {
-      targetMinutes,
-      targetSeconds,
-      setAckError,
-      elapsedMs: Date.now() - startedAt,
-      error: stringify(error)
-    };
-    pushLog('采集周期 - 测试失败', 'error', result);
-    appendRingDiagnosticLog('BLE COMMAND DEBUG', 'collect-period-test-failed', result);
-    uni.showToast({ title: '采集周期测试失败', icon: 'none' });
-  } finally {
-    releaseCommandSession();
-    runningKey.value = '';
-    testingCollectPeriodMinutes.value = 0;
-  }
-};
-
-const isHeartRateMeasureRecord = (record: AnyRecord) =>
-  record?.type === 'active_measure' ||
-  typeContains(record, ['active_measure', 'heartrate', 'heart_rate', 'hrv']);
-
-const getWearMeasureRecordSignature = (record: AnyRecord) =>
-  [
-    record?.type || record?.name || record?.event || '',
-    record?.frameId ?? record?.frame_id ?? '',
-    record?.heartbeatStatus ?? record?.metrics?.status ?? record?.status ?? '',
-    record?.heartRate ?? record?.metrics?.heartRate ?? '',
-    record?.heartRateVariability ?? record?.hrv ?? record?.metrics?.heartRateVariability ?? '',
-    Array.isArray(record?.raw) ? record.raw.join(',') : stringify(record?.raw ?? record?.payloadHex ?? '')
-  ].join('|');
-
-const summarizeWearMeasureRecord = (record: AnyRecord) => ({
-  type: record?.type || record?.name || record?.event || '-',
-  frameId: record?.frameId ?? record?.frame_id ?? '-',
-  heartbeatStatus: record?.heartbeatStatus ?? record?.metrics?.status ?? '-',
-  status: record?.status ?? record?.statusText ?? record?.message ?? '-',
-  isWorn: record?.isWorn ?? record?.is_worn ?? '-',
-  heartRate: record?.heartRate ?? record?.metrics?.heartRate ?? '-',
-  hrv: record?.heartRateVariability ?? record?.hrv ?? record?.metrics?.heartRateVariability ?? '-',
-  receivedAt: record?.receivedAt ?? record?.parsedAt ?? record?.timestamp ?? '-',
-  raw: record?.raw ?? record?.payloadHex ?? '-'
-});
-
-const isBatteryRecord = (record: AnyRecord) =>
-  typeContains(record, ['battery']) ||
-  record.battery !== undefined ||
-  record.batteryLevel !== undefined ||
-  record.batteryRawValue !== undefined ||
-  record.valueName === 'battery';
-
-const getBatteryRecordSignature = (record: AnyRecord) =>
-  [
-    getRecordTimestamp(record),
-    record.frameId ?? record.frame_id ?? '',
-    record.batteryRawValue ?? '',
-    Array.isArray(record.raw) ? record.raw.join(',') : stringify(record.raw ?? '')
-  ].join('|');
-
-const summarizeBatteryRecord = (record: AnyRecord) => {
-  const raw = Array.isArray(record.raw) ? record.raw : [];
-  const rawValue = Number(record.batteryRawValue ?? (raw.length > 4 ? raw[4] : Number.NaN));
-  const level = Number(record.battery ?? record.batteryLevel);
-  const status =
-    record.status ||
-    (rawValue === 101 ? 'charging' : rawValue === 102 ? 'charged' : Number.isFinite(level) ? 'normal' : 'unknown');
-  return {
-    receivedAt: formatClock(getRecordTimestamp(record) || Date.now()),
-    status,
-    statusText: status === 'charging' ? '充电中' : status === 'charged' ? '充电完成' : status === 'normal' ? '正常电量' : '未知',
-    batteryRawValue: Number.isFinite(rawValue) ? rawValue : null,
-    battery: Number.isFinite(level) ? level : null,
-    value: record.value ?? null,
-    frameId: record.frameId ?? record.frame_id ?? null,
-    raw
-  };
-};
-
-const waitBatteryTest = (timeoutMs: number) =>
-  new Promise<void>((resolve) => {
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      pendingTimers.delete(timer);
-      if (stopBatteryTestWait === finish) stopBatteryTestWait = null;
-      resolve();
-    };
-    const timer = setTimeout(finish, timeoutMs);
-    pendingTimers.add(timer);
-    stopBatteryTestWait = finish;
-  });
-
-const stopBatteryTest = () => {
-  batteryTestStopRequested.value = true;
-  stopBatteryTestWait?.();
-};
-
-const runBatteryIsolationTest = async (mode: 'passive' | 'polling') => {
-  if (runningKey.value) return;
-
-  const commandTarget: AnyRecord = {
-    ...currentDevice.value,
-    advertis: currentDevice.value.advertis ? { ...currentDevice.value.advertis } : undefined
-  };
-  const releaseCommandSession = tryClaimLegacyBleCommandSession(45000, {
-    reason: `ble-command-debug:battery-${mode}`,
-    caller: 'bleCommandDebug.runBatteryIsolationTest',
-    deviceId: commandTarget.deviceId || commandTarget.mac || commandTarget.uniMacId || ''
-  });
-  if (!releaseCommandSession) {
-    uni.showToast({ title: '设备正在同步，请稍后重试', icon: 'none' });
-    return;
-  }
-
-  const startedAt = Date.now();
-  const samples: AnyRecord[] = [];
-  const connectionChanges: AnyRecord[] = [];
-  const seen = new Set(mergedRecords.value.filter(isBatteryRecord).map(getBatteryRecordSignature));
-  let lastConnectionText = connectedText.value;
-  runningKey.value = 'batteryMonitor';
-  batteryTestMode.value = mode;
-  batteryTestStopRequested.value = false;
-
-  const testLabel = mode === 'passive' ? '充电状态纯监听' : '充电状态定时查询';
-  const recordBatterySample = (record: AnyRecord, source: '主动上报' | '命令查询') => {
-    const signature = getBatteryRecordSignature(record);
-    if (seen.has(signature)) return;
-    seen.add(signature);
-    const sample = { source, ...summarizeBatteryRecord(record) };
-    samples.push(sample);
-    pushLog(`${testLabel} - 收到电量帧`, 'success', sample);
-    appendRingDiagnosticLog('BLE COMMAND DEBUG', 'battery-isolation-sample', {
-      mode,
-      deviceId: commandTarget.deviceId || '',
-      deviceMac: commandTarget.mac || commandTarget.uniMacId || '',
-      ...sample
-    });
-  };
-
-  const stopRecordWatch = watch(
-    mergedRecords,
-    (records) => {
-      records.forEach((record) => {
-        if (!isBatteryRecord(record)) return;
-        const timestamp = getRecordTimestamp(record);
-        if (timestamp && timestamp < startedAt - 500) return;
-        recordBatterySample(record, mode === 'passive' ? '主动上报' : '命令查询');
-      });
-    },
-    { deep: true }
-  );
-  const stopConnectionWatch = watch(connectedText, (value) => {
-    if (value === lastConnectionText) return;
-    const change = {
-      time: formatClock(),
-      from: lastConnectionText,
-      to: value,
-      elapsedMs: Date.now() - startedAt
-    };
-    lastConnectionText = value;
-    connectionChanges.push(change);
-    pushLog(`${testLabel} - 连接状态变化`, value === '已连接' ? 'success' : 'error', change);
-  });
-
-  pushLog(`${testLabel} - 开始`, 'info', {
-    durationSeconds: 30,
-    mode: mode === 'passive' ? '不发送任何命令，只观察设备主动通知' : '每5秒读取一次电量，不读取历史、不上传数据',
-    operation: '现在将戒指放入充电仓，再拿出充电仓',
-    deviceId: commandTarget.deviceId || '-',
-    mac: commandTarget.mac || commandTarget.uniMacId || '-'
-  });
-  appendRingDiagnosticLog('BLE COMMAND DEBUG', 'battery-isolation-start', {
-    mode,
-    deviceId: commandTarget.deviceId || '',
-    deviceMac: commandTarget.mac || commandTarget.uniMacId || ''
-  });
-
-  try {
-    if (mode === 'passive') {
-      await waitBatteryTest(30000);
-    } else {
-      const deadline = startedAt + 30000;
-      let sequence = 0;
-      while (!batteryTestStopRequested.value && Date.now() < deadline) {
-        sequence += 1;
-        try {
-          if (typeof ble.readBattery !== 'function') throw new Error('当前 BLE 适配器不支持电量读取');
-          const result = await ble.readBattery({ timeoutMs: 3500, retryReady: false });
-          if (result && isBatteryRecord(result)) recordBatterySample(result, '命令查询');
-        } catch (error) {
-          pushLog(`${testLabel} - 第${sequence}次查询失败`, 'error', {
-            connected: connectedText.value,
-            elapsedMs: Date.now() - startedAt,
-            error: stringify(error)
-          });
-        }
-        if (batteryTestStopRequested.value || Date.now() >= deadline) break;
-        await waitBatteryTest(Math.min(5000, Math.max(0, deadline - Date.now())));
-      }
-    }
-
-    const chargingSamples = samples.filter((item) => item.batteryRawValue === 101 || item.status === 'charging');
-    const chargedSamples = samples.filter((item) => item.batteryRawValue === 102 || item.status === 'charged');
-    const result = {
-      mode,
-      stoppedManually: batteryTestStopRequested.value,
-      elapsedMs: Date.now() - startedAt,
-      sampleCount: samples.length,
-      chargingSampleCount: chargingSamples.length,
-      chargedSampleCount: chargedSamples.length,
-      connectionChanges,
-      conclusion:
-        mode === 'passive'
-          ? chargingSamples.length || chargedSamples.length
-            ? '监听到充电状态，固件存在主动上报'
-            : '未监听到充电状态；请再执行定时查询测试'
-          : chargingSamples.length || chargedSamples.length
-            ? '查询命令可以读到充电状态'
-            : '查询命令未读到101/102，请对比原始帧与连接变化'
-    };
-    pushLog(`${testLabel} - 完成`, chargingSamples.length || chargedSamples.length ? 'success' : 'info', result);
-    appendRingDiagnosticLog('BLE COMMAND DEBUG', 'battery-isolation-result', {
-      ...result,
-      deviceId: commandTarget.deviceId || '',
-      deviceMac: commandTarget.mac || commandTarget.uniMacId || ''
-    });
-    uni.showToast({ title: result.conclusion, icon: 'none', duration: 3000 });
-  } finally {
-    stopRecordWatch();
-    stopConnectionWatch();
-    stopBatteryTestWait = null;
-    releaseCommandSession();
-    runningKey.value = '';
-    batteryTestMode.value = '';
-    batteryTestStopRequested.value = false;
-  }
-};
-
-/**
- * 复现业务页当前的真实链路：通信就绪 -> 佩戴前置门禁 -> 复用同一条心率测量 -> 最终数值。
- * 测试过程中不读取历史、不上传健康数据；每个阶段及原始解析帧都会回传诊断日志。
- */
-const runWearMeasureChainTest = async () => {
-  if (runningKey.value) return;
-
-  const commandTarget: AnyRecord = {
-    ...currentDevice.value,
-    advertis: currentDevice.value.advertis ? { ...currentDevice.value.advertis } : undefined
-  };
-  const releaseCommandSession = tryClaimLegacyBleCommandSession(45_000, {
-    reason: 'ble-command-debug:wear-measure',
-    caller: 'bleCommandDebug.runWearMeasureChainTest',
-    deviceId: commandTarget.deviceId || commandTarget.mac || commandTarget.uniMacId || ''
-  });
-  if (!releaseCommandSession) {
-    uni.showToast({ title: '设备正在同步，请稍后重试', icon: 'none' });
-    return;
-  }
-
-  runningKey.value = 'wearMeasure';
-  const startedAt = Date.now();
-  const capturedFrames: AnyRecord[] = [];
-  const initialSignatures = new Set(
-    mergedRecords.value.filter(isHeartRateMeasureRecord).map(getWearMeasureRecordSignature)
-  );
-  const capturedSignatures = new Set<string>();
-  let preflightResult: AnyRecord | null = null;
-  let measureResult: unknown = null;
-
-  const captureRecords = (records: AnyRecord[]) => {
-    records.filter(isHeartRateMeasureRecord).forEach((record) => {
-      const signature = getWearMeasureRecordSignature(record);
-      if (initialSignatures.has(signature) || capturedSignatures.has(signature)) return;
-      capturedSignatures.add(signature);
-      const sample = summarizeWearMeasureRecord(record);
-      capturedFrames.push(sample);
-      pushLog('佩戴门禁链路 - 收到心率帧', 'info', sample);
-      appendRingDiagnosticLog('BLE COMMAND DEBUG', 'wear-measure-chain-frame', {
-        elapsedMs: Date.now() - startedAt,
-        deviceId: commandTarget.deviceId || '',
-        deviceMac: commandTarget.mac || commandTarget.uniMacId || '',
-        ...sample
-      });
-    });
-  };
-  const stopCapture = watch(mergedRecords, captureRecords, { deep: true });
-
-  pushLog('佩戴门禁链路 - 开始测试', 'info', {
-    step: '通信就绪 -> 佩戴状态 -> 心率最终值',
-    deviceId: commandTarget.deviceId || '-',
-    mac: commandTarget.mac || commandTarget.uniMacId || '-',
-    protocol: commandTarget.protocol || '-',
-    note: '请正确佩戴并保持手部静止约30秒；测试不读取历史、不上传健康数据'
-  });
-  appendRingDiagnosticLog('BLE COMMAND DEBUG', 'wear-measure-chain-start', {
-    deviceId: commandTarget.deviceId || '',
-    deviceMac: commandTarget.mac || commandTarget.uniMacId || '',
-    protocol: commandTarget.protocol || ''
-  });
-
-  try {
-    const readyStartedAt = Date.now();
-    const ready = await ble.ensureCommunicationReady?.();
-    pushLog('佩戴门禁链路 - 通信就绪', ready ? 'success' : 'error', {
-      ready: Boolean(ready),
-      elapsedMs: Date.now() - readyStartedAt
-    });
-    if (!ready) throw new Error('设备通信未就绪');
-    if (typeof ble.queryCurrentWearState !== 'function') throw new Error('当前版本未提供佩戴门禁命令');
-
-    const preflightStartedAt = Date.now();
-    preflightResult = await ble.queryCurrentWearState('heart_rate', 8000);
-    const preflightLog = {
-      supported: preflightResult?.supported,
-      protocol: preflightResult?.protocol,
-      state: preflightResult?.state,
-      elapsedMs: Date.now() - preflightStartedAt,
-      record: summarizeWearMeasureRecord(preflightResult?.record || {})
-    };
-    pushLog(
-      '佩戴门禁链路 - 门禁结果',
-      preflightResult?.state === 'worn' ? 'success' : 'error',
-      preflightLog
-    );
-    appendRingDiagnosticLog('BLE COMMAND DEBUG', 'wear-measure-chain-preflight', {
-      deviceId: commandTarget.deviceId || '',
-      deviceMac: commandTarget.mac || commandTarget.uniMacId || '',
-      ...preflightLog
-    });
-
-    if (preflightResult?.state !== 'worn') {
-      throw new Error(`佩戴门禁未放行：${String(preflightResult?.state || 'unknown')}`);
-    }
-
-    const measureStartedAt = Date.now();
-    measureResult = await ble.refreshHealthData?.({
-      includeDeviceTime: false,
-      includeCollectPeriod: false,
-      includeDeviceInfo: false,
-      includeRealtimeMetrics: true,
-      includeHistorySnapshot: false,
-      realtimeMetricNames: ['heart_rate'],
-      timeoutMs: 35_000
-    });
-    captureRecords(mergedRecords.value);
-    const directRecord = (measureResult as AnyRecord)?.record as AnyRecord | undefined;
-    const finalFrame = [...capturedFrames]
-      .reverse()
-      .find((record) => Number(record.heartRate) > 0) ||
-      (Number(directRecord?.heartRate) > 0 ? summarizeWearMeasureRecord(directRecord || {}) : undefined);
-    const succeeded = Boolean(finalFrame && Number(finalFrame.heartRate) > 0);
-    const report = {
-      succeeded,
-      elapsedMs: Date.now() - startedAt,
-      preflightState: preflightResult?.state || 'unknown',
-      measureElapsedMs: Date.now() - measureStartedAt,
-      measureResult,
-      frameCount: capturedFrames.length,
-      frames: capturedFrames,
-      finalHeartRate: finalFrame?.heartRate ?? null
-    };
-    lastWearMeasureReport.value = report;
-    pushLog(
-      succeeded ? '佩戴门禁链路 - 测试成功' : '佩戴门禁链路 - 未收到最终值',
-      succeeded ? 'success' : 'error',
-      report
-    );
-    appendRingDiagnosticLog('BLE COMMAND DEBUG', 'wear-measure-chain-result', {
-      deviceId: commandTarget.deviceId || '',
-      deviceMac: commandTarget.mac || commandTarget.uniMacId || '',
-      ...report
-    });
-    uni.showToast({ title: succeeded ? `心率 ${finalFrame?.heartRate}` : '未收到最终心率', icon: succeeded ? 'success' : 'none' });
-  } catch (error) {
-    captureRecords(mergedRecords.value);
-    const report = {
-      succeeded: false,
-      elapsedMs: Date.now() - startedAt,
-      preflightState: preflightResult?.state || 'unknown',
-      measureResult,
-      frameCount: capturedFrames.length,
-      frames: capturedFrames,
-      error: stringify(error)
-    };
-    lastWearMeasureReport.value = report;
-    pushLog('佩戴门禁链路 - 测试失败', 'error', report);
-    appendRingDiagnosticLog('BLE COMMAND DEBUG', 'wear-measure-chain-failed', {
-      deviceId: commandTarget.deviceId || '',
-      deviceMac: commandTarget.mac || commandTarget.uniMacId || '',
-      ...report
-    });
-    uni.showToast({ title: '门禁链路测试失败', icon: 'none' });
-  } finally {
-    stopCapture();
-    releaseCommandSession();
-    runningKey.value = '';
-  }
-};
-
-const copyWearMeasureReport = () => {
-  if (!lastWearMeasureReport.value) {
-    uni.showToast({ title: '请先执行测试', icon: 'none' });
-    return;
-  }
-  uni.setClipboardData({
-    data: stringify(lastWearMeasureReport.value),
-    success: () => uni.showToast({ title: '测试日志已复制', icon: 'success' })
-  });
-};
-
-const normalizeBleIdentity = (value: unknown) => String(value ?? '').replace(/[^0-9a-z]/gi, '').toLowerCase();
-
-const bytesToHex = (bytes: Uint8Array, maxLength = 24) =>
-  Array.from(bytes.slice(0, maxLength))
-    .map((value) => value.toString(16).padStart(2, '0').toUpperCase())
-    .join('');
-
-const waitForMtuHistoryObservation = (timeoutMs: number) =>
-  new Promise<void>((resolve) => {
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      pendingTimers.delete(timer);
-      if (stopMtuHistoryObservationWait === finish) stopMtuHistoryObservationWait = null;
-      resolve();
-    };
-    const timer = setTimeout(finish, timeoutMs);
-    pendingTimers.add(timer);
-    stopMtuHistoryObservationWait = finish;
-  });
-
-const requestBleMtu = (deviceId: string, mtu: number) =>
-  new Promise<AnyRecord>((resolve) => {
-    const api = uni as any;
-    if (typeof api.setBLEMTU !== 'function') {
-      resolve({ supported: false, ok: false, requestedMtu: mtu, error: 'setBLEMTU API unavailable' });
-      return;
-    }
-    api.setBLEMTU({
-      deviceId,
-      mtu,
-      success: (result: unknown) => resolve({ supported: true, ok: true, requestedMtu: mtu, result }),
-      fail: (error: unknown) => resolve({ supported: true, ok: false, requestedMtu: mtu, error })
-    });
-  });
-
-const readBleMtu = (deviceId: string, writeType: 'write' | 'writeNoResponse') =>
-  new Promise<AnyRecord>((resolve) => {
-    const api = uni as any;
-    if (typeof api.getBLEMTU !== 'function') {
-      resolve({ supported: false, ok: false, writeType, error: 'getBLEMTU API unavailable' });
-      return;
-    }
-    api.getBLEMTU({
-      deviceId,
-      writeType,
-      success: (result: AnyRecord) => resolve({ supported: true, ok: true, writeType, mtu: Number(result?.mtu) || null, result }),
-      fail: (error: unknown) => resolve({ supported: true, ok: false, writeType, error })
-    });
-  });
-
-const waitWearObservation = (timeoutMs: number) =>
-  new Promise<void>((resolve) => {
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      pendingTimers.delete(timer);
-      if (stopWearObservationWait === finish) stopWearObservationWait = null;
-      resolve();
-    };
-    const timer = setTimeout(finish, timeoutMs);
-    pendingTimers.add(timer);
-    stopWearObservationWait = finish;
-  });
-
-/**
- * 仅在 BLE 测试页验证“未佩戴”门禁，不调用 refreshHealthData，也不修改业务状态。
- * 旧协议的佩戴探测本身会发送正式测量命令，因此门禁返回后继续监听一段时间，
- * 用于区分“状态误判为 worn”和“状态已拦截但探测命令仍产生数据帧”。
- */
-const runNotWornGateValidation = async () => {
-  if (runningKey.value) return;
-
-  const commandTarget: AnyRecord = {
-    ...currentDevice.value,
-    advertis: currentDevice.value.advertis ? { ...currentDevice.value.advertis } : undefined
-  };
-  const releaseCommandSession = tryClaimLegacyBleCommandSession(45_000, {
-    reason: 'ble-command-debug:wear-not-worn-validation',
-    caller: 'bleCommandDebug.runNotWornGateValidation',
-    deviceId: commandTarget.deviceId || commandTarget.mac || commandTarget.uniMacId || ''
-  });
-  if (!releaseCommandSession) {
-    uni.showToast({ title: '设备正在同步，请稍后重试', icon: 'none' });
-    return;
-  }
-
-  runningKey.value = 'wearNotWorn';
-  const startedAt = Date.now();
-  const frames: AnyRecord[] = [];
-  const initialSignatures = new Set(
-    mergedRecords.value.filter(isHeartRateMeasureRecord).map(getWearMeasureRecordSignature)
-  );
-  const capturedSignatures = new Set<string>();
-  let preflightResult: AnyRecord | null = null;
-
-  const captureRecords = (records: AnyRecord[]) => {
-    records.filter(isHeartRateMeasureRecord).forEach((record) => {
-      const signature = getWearMeasureRecordSignature(record);
-      if (initialSignatures.has(signature) || capturedSignatures.has(signature)) return;
-      capturedSignatures.add(signature);
-      const sample = summarizeWearMeasureRecord(record);
-      frames.push(sample);
-      pushLog('未佩戴校验 - 收到探测帧', 'info', sample);
-      appendRingDiagnosticLog('BLE COMMAND DEBUG', 'wear-not-worn-frame', {
-        elapsedMs: Date.now() - startedAt,
-        deviceId: commandTarget.deviceId || '',
-        deviceMac: commandTarget.mac || commandTarget.uniMacId || '',
-        ...sample
-      });
-    });
-  };
-  const stopCapture = watch(mergedRecords, captureRecords, { deep: true });
-
-  pushLog('未佩戴门禁校验 - 开始', 'info', {
-    expected: '请将戒指完全摘下并放在桌面，再执行本测试',
-    steps: '通信就绪 -> 只发佩戴探测 -> 不调用业务刷新 -> 监听探测回包',
-    deviceId: commandTarget.deviceId || '-',
-    mac: commandTarget.mac || commandTarget.uniMacId || '-',
-    protocol: commandTarget.protocol || '-'
-  });
-  appendRingDiagnosticLog('BLE COMMAND DEBUG', 'wear-not-worn-start', {
-    deviceId: commandTarget.deviceId || '',
-    deviceMac: commandTarget.mac || commandTarget.uniMacId || '',
-    protocol: commandTarget.protocol || ''
-  });
-
-  try {
-    const ready = await ble.ensureCommunicationReady?.();
-    if (!ready) throw new Error('设备通信未就绪');
-    if (typeof ble.queryCurrentWearState !== 'function') throw new Error('当前版本未提供佩戴门禁命令');
-
-    const preflightStartedAt = Date.now();
-    preflightResult = await ble.queryCurrentWearState('heart_rate', 8000);
-    const preflightState = String(preflightResult?.state || 'unknown');
-    const observationMs = preflightState === 'worn' ? 32_000 : 12_000;
-    pushLog('未佩戴门禁校验 - 门禁回包', preflightState === 'not_worn' ? 'success' : 'error', {
-      supported: preflightResult?.supported,
-      protocol: preflightResult?.protocol,
-      expectedState: 'not_worn',
-      actualState: preflightState,
-      elapsedMs: Date.now() - preflightStartedAt,
-      observationMs,
-      record: summarizeWearMeasureRecord(preflightResult?.record || {})
-    });
-
-    // 不调用 refreshHealthData。这里收到的数据只能来自佩戴探测命令自身或设备主动通知。
-    await waitWearObservation(observationMs);
-    captureRecords(mergedRecords.value);
-
-    const valueFrames = frames.filter((record) => Number(record.heartRate) > 0);
-    const gateBlocked = preflightState !== 'worn';
-    const stateConfirmed = preflightState === 'not_worn';
-    const valueReturnedAfterProbe = valueFrames.length > 0;
-    const passed = stateConfirmed;
-    const conclusion = !gateBlocked
-      ? '失败：戒指已摘下，但门禁仍判定为已佩戴，业务会被错误放行'
-      : !stateConfirmed
-        ? `门禁已阻断，但返回状态为 ${preflightState}，尚未明确确认未佩戴`
-        : valueReturnedAfterProbe
-          ? '门禁状态判定正确，但探测命令仍返回心率数据；业务页必须忽略门禁失败后的这些帧'
-          : '通过：未佩戴状态识别正确，且观察期内没有返回心率数值';
-    const report = {
-      testMode: 'not-worn-gate-only',
-      passed,
-      conclusion,
-      expectedState: 'not_worn',
-      actualState: preflightState,
-      gateBlocked,
-      businessRefreshDispatched: false,
-      valueReturnedAfterProbe,
-      finalHeartRate: valueFrames[valueFrames.length - 1]?.heartRate ?? null,
-      elapsedMs: Date.now() - startedAt,
-      frameCount: frames.length,
-      frames,
-      preflightRecord: preflightResult?.record || null
-    };
-    lastWearMeasureReport.value = report;
-    pushLog('未佩戴门禁校验 - 结论', passed ? 'success' : 'error', report);
-    appendRingDiagnosticLog('BLE COMMAND DEBUG', 'wear-not-worn-result', {
-      deviceId: commandTarget.deviceId || '',
-      deviceMac: commandTarget.mac || commandTarget.uniMacId || '',
-      ...report
-    });
-    uni.showToast({ title: conclusion, icon: 'none', duration: 4000 });
-  } catch (error) {
-    captureRecords(mergedRecords.value);
-    const report = {
-      testMode: 'not-worn-gate-only',
-      passed: false,
-      expectedState: 'not_worn',
-      actualState: preflightResult?.state || 'unknown',
-      businessRefreshDispatched: false,
-      elapsedMs: Date.now() - startedAt,
-      frameCount: frames.length,
-      frames,
-      error: stringify(error)
-    };
-    lastWearMeasureReport.value = report;
-    pushLog('未佩戴门禁校验 - 失败', 'error', report);
-    appendRingDiagnosticLog('BLE COMMAND DEBUG', 'wear-not-worn-failed', {
-      deviceId: commandTarget.deviceId || '',
-      deviceMac: commandTarget.mac || commandTarget.uniMacId || '',
-      ...report
-    });
-    uni.showToast({ title: '未佩戴门禁校验失败', icon: 'none' });
-  } finally {
-    stopWearObservationWait?.();
-    stopCapture();
-    releaseCommandSession();
-    runningKey.value = '';
-  }
-};
-
-/**
- * Android/Huawei compatibility probe for the L19 history channel.
- * It deliberately sends exactly one incremental history command and never
- * disconnects, uploads, deletes, or mutates health data.
- */
-const runMtuHistoryCompatibilityTest = async () => {
-  if (runningKey.value) return;
-
-  const initialTarget: AnyRecord = {
-    ...currentDevice.value,
-    advertis: currentDevice.value.advertis ? { ...currentDevice.value.advertis } : undefined
-  };
-  const releaseCommandSession = tryClaimLegacyBleCommandSession(30_000, {
-    reason: 'ble-command-debug:mtu-history',
-    caller: 'bleCommandDebug.runMtuHistoryCompatibilityTest',
-    deviceId: initialTarget.deviceId || initialTarget.mac || initialTarget.uniMacId || ''
-  });
-  if (!releaseCommandSession) {
-    uni.showToast({ title: '设备正在同步，请稍后重试', icon: 'none' });
-    return;
-  }
-
-  runningKey.value = 'mtuHistory';
-  lastMtuHistoryReport.value = null;
-  const startedAt = Date.now();
-  const rawPackets: AnyRecord[] = [];
-  const connectionEvents: AnyRecord[] = [];
-  const packetLengthCounts: Record<string, number> = {};
-  let totalNotifyCount = 0;
-  let historyNotifyCount = 0;
-  let shortPacketCount = 0;
-  let firstNotifyElapsedMs: number | null = null;
-  let lastNotifyElapsedMs: number | null = null;
-  let firstHistoryNotifyElapsedMs: number | null = null;
-  let target: AnyRecord = initialTarget;
-  let deviceId = String(initialTarget.deviceId || '');
-  let setMtuResult: AnyRecord | null = null;
-  let mtuBefore: AnyRecord | null = null;
-  let mtuAfter: AnyRecord | null = null;
-  let commandResult: unknown = null;
-  let commandWritten = false;
-
-  pushLog('MTU/历史链路 - 开始测试', 'info', {
-    purpose: '验证华为手机实际 MTU、历史 Notify 分片及物理断开',
-    mode: '单次增量历史命令，观察10秒；不主动断开、不上传、不删除数据',
-    deviceId: initialTarget.deviceId || '-',
-    mac: initialTarget.mac || initialTarget.uniMacId || '-'
-  });
-
-  try {
-    const readyStartedAt = Date.now();
-    const ready = await ble.ensureCommunicationReady?.();
-    if (!ready) throw new Error('设备通信未就绪');
-
-    target = {
-      ...currentDevice.value,
-      advertis: currentDevice.value.advertis ? { ...currentDevice.value.advertis } : undefined
-    };
-    deviceId = String(target.deviceId || initialTarget.deviceId || '');
-    const protocol = String(target.protocol || initialTarget.protocol || '');
-    if (!deviceId) throw new Error('缺少当前通信 deviceId');
-    if (protocol && protocol !== 'legacy') throw new Error(`当前测试仅适用于 L19/legacy，实际协议为 ${protocol}`);
-
-    const api = uni as any;
-    const adapter = ble.adapter as AnyRecord | undefined;
-    if (!adapter || typeof adapter.sendReadLocalDataCommand !== 'function') {
-      throw new Error('当前适配器不支持原始历史命令测试');
-    }
-
-    const systemInfo = (() => {
-      try {
-        const info = api.getSystemInfoSync?.() || {};
-        return {
-          brand: info.brand,
-          model: info.model,
-          platform: info.platform,
-          system: info.system,
-          version: info.version,
-          SDKVersion: info.SDKVersion
-        };
-      } catch (error) {
-        return { error: stringify(error) };
-      }
-    })();
-    const targetIdentity = normalizeBleIdentity(deviceId);
-    const notifyHandler = (result: AnyRecord) => {
-      if (targetIdentity && normalizeBleIdentity(result?.deviceId) !== targetIdentity) return;
-      const bytes = new Uint8Array(result?.value || new ArrayBuffer(0));
-      const packet = {
-        elapsedMs: Date.now() - startedAt,
-        deviceId: result?.deviceId || '',
-        serviceId: result?.serviceId || '',
-        characteristicId: result?.characteristicId || '',
-        byteLength: bytes.byteLength,
-        frameType: bytes.length > 0 ? `0x${bytes[0].toString(16).padStart(2, '0').toUpperCase()}` : '-',
-        frameId: bytes.length > 1 ? bytes[1] : null,
-        command: bytes.length > 2 ? `0x${bytes[2].toString(16).padStart(2, '0').toUpperCase()}` : '-',
-        subcommand: bytes.length > 3 ? `0x${bytes[3].toString(16).padStart(2, '0').toUpperCase()}` : '-',
-        headHex: bytesToHex(bytes)
-      };
-      totalNotifyCount += 1;
-      firstNotifyElapsedMs ??= packet.elapsedMs;
-      lastNotifyElapsedMs = packet.elapsedMs;
-      packetLengthCounts[String(packet.byteLength)] = (packetLengthCounts[String(packet.byteLength)] || 0) + 1;
-      if (packet.command === '0x36') {
-        historyNotifyCount += 1;
-        firstHistoryNotifyElapsedMs ??= packet.elapsedMs;
-      }
-      if (packet.byteLength > 0 && packet.byteLength < 29) shortPacketCount += 1;
-      // Keep a bounded in-memory sample for the copied report. Uploading every
-      // history frame produced hundreds of diagnostic rows and displaced the
-      // connection/MTU evidence that this test is intended to capture.
-      if (rawPackets.length < 24) rawPackets.push(packet);
-      if (totalNotifyCount === 1 || (packet.command === '0x36' && historyNotifyCount === 1)) {
-        appendRingDiagnosticLog('BLE COMMAND DEBUG', 'mtu-history-test-first-notify', {
-          ...packet,
-          deviceId,
-          deviceMac: target.mac || target.uniMacId || ''
-        });
-      }
-    };
-    const connectionHandler = (result: AnyRecord) => {
-      if (targetIdentity && normalizeBleIdentity(result?.deviceId) !== targetIdentity) return;
-      const event = {
-        elapsedMs: Date.now() - startedAt,
-        deviceId: result?.deviceId || '',
-        connected: Boolean(result?.connected)
-      };
-      connectionEvents.push(event);
-      pushLog(
-        'MTU/历史链路 - 连接状态变化',
-        event.connected ? 'success' : 'error',
-        event
-      );
-      appendRingDiagnosticLog('BLE COMMAND DEBUG', 'mtu-history-test-connection', {
-        deviceMac: target.mac || target.uniMacId || '',
-        ...event
-      });
-    };
-
-    api.onBLECharacteristicValueChange?.(notifyHandler);
-    api.onBLEConnectionStateChange?.(connectionHandler);
-    stopMtuHistoryCapture = () => {
-      api.offBLECharacteristicValueChange?.(notifyHandler);
-      api.offBLEConnectionStateChange?.(connectionHandler);
-      stopMtuHistoryCapture = null;
-    };
-
-    pushLog('MTU/历史链路 - 通信就绪', 'success', {
-      elapsedMs: Date.now() - readyStartedAt,
-      systemInfo,
-      deviceId,
-      mac: target.mac || target.uniMacId || '-',
-      serviceId: target.serviceId || '-',
-      dataCharId: target.dataCharId || '-'
-    });
-
-    mtuBefore = await readBleMtu(deviceId, 'writeNoResponse');
-    setMtuResult = await requestBleMtu(deviceId, 247);
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    mtuAfter = await readBleMtu(deviceId, 'writeNoResponse');
-    pushLog('MTU/历史链路 - MTU协商结果', mtuAfter.ok ? 'success' : 'error', {
-      before: mtuBefore,
-      request: setMtuResult,
-      after: mtuAfter,
-      minimumRequiredMtu: 32,
-      recommendedMtu: 92,
-      note: '历史帧至少29字节，ATT有效载荷为 MTU-3；理论最长89字节时建议 MTU≥92'
-    });
-    appendRingDiagnosticLog('BLE COMMAND DEBUG', 'mtu-history-test-mtu-result', {
-      deviceId,
-      deviceMac: target.mac || target.uniMacId || '',
-      systemInfo,
-      mtuBefore,
-      setMtuResult,
-      mtuAfter
-    });
-
-    const sinceTimestamp = Math.max(0, Math.floor(Date.now() / 1000) - 48 * 60 * 60);
-    const commandStartedAt = Date.now();
-    commandResult = await adapter.sendReadLocalDataCommand(sinceTimestamp, false);
-    commandWritten = true;
-    pushLog('MTU/历史链路 - 历史命令已写入', 'success', {
-      elapsedMs: Date.now() - commandStartedAt,
-      command: '0x36/0x00',
-      sinceTimestamp,
-      retryCount: 0,
-      result: commandResult
-    });
-    appendRingDiagnosticLog('BLE COMMAND DEBUG', 'mtu-history-test-command-written', {
-      deviceId,
-      deviceMac: target.mac || target.uniMacId || '',
-      command: '0x36/0x00',
-      sinceTimestamp,
-      retryCount: 0,
-      result: commandResult
-    });
-
-    await waitForMtuHistoryObservation(10_000);
-    adapter.finishHistoryReadTrace?.('ble-debug-mtu-history-observation-finished', {
-      observationMs: 10_000,
-      packetCount: totalNotifyCount
-    });
-
-    const actualMtu = Number(mtuAfter?.mtu || mtuBefore?.mtu) || null;
-    const disconnected = connectionEvents.some((event) => event.connected === false);
-    let finalConnected: boolean | null = null;
-    try {
-      if (typeof ble.isDeviceConnected === 'function' && target.serviceId) {
-        finalConnected = Boolean(await ble.isDeviceConnected(deviceId, target.serviceId));
-      }
-    } catch {
-      finalConnected = false;
-    }
-
-    const conclusion = disconnected
-      ? '失败：历史读取过程中发生物理断开'
-      : historyNotifyCount === 0
-        ? '异常：命令写入成功，但10秒内未收到0x36历史Notify'
-        : shortPacketCount > 0
-          ? '异常：收到短分片，需验证历史帧重组'
-          : '通过：收到完整历史Notify，连接未断开';
-    const passed = !disconnected && historyNotifyCount > 0 && shortPacketCount === 0;
-    const report = {
-      passed,
-      conclusion,
-      elapsedMs: Date.now() - startedAt,
-      summary: {
-        actualMtu,
-        effectivePayload: actualMtu ? Math.max(0, actualMtu - 3) : null,
-        commandWritten,
-        totalNotifyCount,
-        historyNotifyCount,
-        shortPacketCount,
-        packetLengthCounts,
-        firstNotifyElapsedMs,
-        firstHistoryNotifyElapsedMs,
-        lastNotifyElapsedMs,
-        disconnected,
-        finalConnected
-      },
-      systemInfo,
-      device: {
-        deviceId,
-        mac: target.mac || target.uniMacId || '',
-        protocol: target.protocol || 'legacy',
-        serviceId: target.serviceId || '',
-        dataCharId: target.dataCharId || ''
-      },
-      mtu: {
-        requested: 247,
-        actual: actualMtu,
-        effectivePayload: actualMtu ? Math.max(0, actualMtu - 3) : null,
-        minimumRequiredMtu: 32,
-        recommendedMtu: 92,
-        before: mtuBefore,
-        request: setMtuResult,
-        after: mtuAfter
-      },
-      history: {
-        command: '0x36/0x00',
-        commandWritten,
-        retryCount: 0,
-        commandResult,
-        observationMs: 10_000,
-        packetCount: totalNotifyCount,
-        historyPacketCount: historyNotifyCount,
-        packetLengthCounts,
-        shortPacketCount,
-        firstNotifyElapsedMs,
-        firstHistoryNotifyElapsedMs,
-        lastNotifyElapsedMs,
-        packetSamples: rawPackets
-      },
-      connection: {
-        disconnected,
-        finalConnected,
-        events: connectionEvents
-      }
-    };
-    lastMtuHistoryReport.value = report;
-    pushLog('MTU/历史链路 - 测试结论', passed ? 'success' : 'error', report);
-    appendRingDiagnosticLog('BLE COMMAND DEBUG', 'mtu-history-test-result', report);
-    uni.showToast({ title: passed ? '链路测试通过' : '已记录异常证据', icon: passed ? 'success' : 'none', duration: 3000 });
-  } catch (error) {
-    const report = {
-      passed: false,
-      conclusion: '测试执行失败',
-      elapsedMs: Date.now() - startedAt,
-      deviceId,
-      deviceMac: target.mac || target.uniMacId || '',
-      commandWritten,
-      mtuBefore,
-      setMtuResult,
-      mtuAfter,
-      packetCount: totalNotifyCount,
-      historyNotifyCount,
-      shortPacketCount,
-      packetLengthCounts,
-      packetSamples: rawPackets,
-      connectionEvents,
-      error: stringify(error)
-    };
-    lastMtuHistoryReport.value = report;
-    pushLog('MTU/历史链路 - 测试失败', 'error', report);
-    appendRingDiagnosticLog('BLE COMMAND DEBUG', 'mtu-history-test-failed', report);
-    uni.showToast({ title: 'MTU链路测试失败', icon: 'none' });
-  } finally {
-    stopMtuHistoryObservationWait?.();
-    stopMtuHistoryCapture?.();
-    try {
-      (ble.adapter as AnyRecord | undefined)?.finishHistoryReadTrace?.('ble-debug-mtu-history-test-finished', {
-        packetCount: totalNotifyCount
-      });
-    } catch {
-      // Test cleanup must never alter the connection state.
-    }
-    releaseCommandSession();
-    runningKey.value = '';
-  }
-};
-
-const copyMtuHistoryReport = () => {
-  if (!lastMtuHistoryReport.value) {
-    uni.showToast({ title: '请先执行测试', icon: 'none' });
-    return;
-  }
-  uni.setClipboardData({
-    data: stringify(lastMtuHistoryReport.value),
-    success: () => uni.showToast({ title: '测试报告已复制', icon: 'success' })
-  });
-};
-
 const runCommand = async (config: CommandConfig) => {
   if (runningKey.value) return;
   // Keep an immutable identity for the whole command. A physical disconnect
@@ -1487,7 +1199,8 @@ const runCommand = async (config: CommandConfig) => {
     ...currentDevice.value,
     advertis: currentDevice.value.advertis ? { ...currentDevice.value.advertis } : undefined
   };
-  const releaseCommandSession = tryClaimLegacyBleCommandSession(config.timeoutMs, {
+  // readLocalData owns its history lease; pre-claiming here makes runWithReady wait on itself.
+  const releaseCommandSession = config.key === 'historyAll' ? () => undefined : tryClaimLegacyBleCommandSession(config.timeoutMs, {
     reason: `ble-command-debug:${config.key}`,
     caller: 'bleCommandDebug.runCommand',
     deviceId: commandTarget.deviceId || commandTarget.mac || commandTarget.uniMacId || ''
@@ -1534,7 +1247,7 @@ const runCommand = async (config: CommandConfig) => {
         mac: commandTarget.mac || commandTarget.uniMacId || '-'
       });
       if (ready) {
-        const releaseRetrySession = tryClaimLegacyBleCommandSession(config.timeoutMs, {
+        const releaseRetrySession = config.key === 'historyAll' ? () => undefined : tryClaimLegacyBleCommandSession(config.timeoutMs, {
           reason: `ble-command-debug:${config.key}:disconnect-retry`,
           caller: 'bleCommandDebug.runCommand.retry',
           deviceId: commandTarget.deviceId || commandTarget.mac || commandTarget.uniMacId || ''
@@ -1582,8 +1295,24 @@ const clearLogs = () => {
   logs.value = [];
 };
 
-const jumpOtaUpgrade = () => {
-  uni.navigateTo({ url: '/pagesA/mines/otaUpgrade' });
+const jumpOtaUpgrade = (useTestPackage = false) => {
+  const query = useTestPackage
+    ? `?otaTest=1&version=${encodeURIComponent(OTA_TEST_PACKAGE.version)}&source=ble-preflight`
+    : '';
+  uni.navigateTo({ url: `/pagesA/mines/otaUpgrade${query}` });
+};
+
+// 升级中断时戒指可能只广播 PPlusOTA，无法完成常规 GATT 连接和前置检查。
+// 此入口只打开恢复升级页；真正开始传输仍需测试人员在下一页主动确认。
+const jumpOtaBootRecovery = () => {
+  if (runningKey.value) return;
+  const query = [
+    'otaTest=1',
+    'otaRecovery=1',
+    `version=${encodeURIComponent(OTA_TEST_PACKAGE.version)}`,
+    'source=ble-boot-recovery'
+  ].join('&');
+  uni.navigateTo({ url: `/pagesA/mines/otaUpgrade?${query}` });
 };
 
 const executeFactoryReset = async () => {
@@ -1624,17 +1353,15 @@ const handleFactoryReset = () => {
 };
 
 onBeforeUnmount(() => {
-  stopBatteryTest();
-  stopWearObservationWait?.();
-  stopMtuHistoryObservationWait?.();
-  stopMtuHistoryCapture?.();
+  stopL19PpgProbe();
+  stopOtaPreflight();
   pendingTimers.forEach((timer) => clearTimeout(timer));
   pendingTimers.clear();
 });
 </script>
 
 <template>
-  <view class="debug-page">
+  <view class="debug-page" :class="{ 'v13-page v13-subpage v13-mine-detail': isV13 }">
     <view class="debug-card">
       <view class="section-head">
         <view class="section-title">当前设备</view>
@@ -1643,6 +1370,133 @@ onBeforeUnmount(() => {
       <view v-for="row in deviceRows" :key="row[0]" class="kv-row">
         <text class="kv-label">{{ row[0] }}</text>
         <text class="kv-value" selectable>{{ row[1] }}</text>
+      </view>
+    </view>
+
+    <view class="debug-card">
+      <view class="section-head">
+        <view class="section-title">OTA 升级前检查</view>
+        <view class="section-status" :class="{ connected: otaPreflightReport }">{{ otaPreflightBusy ? '检查中' : otaPreflightReport ? '已完成' : '待检查' }}</view>
+      </view>
+      <view class="battery-test-guide">
+        本检查只读取当前戒指的系统连接状态、GATT 服务/特征和已协商 MTU，用于确认后续升级条件。
+        不下载固件、不写入任何特征、不切换 BOOT/升级模式、不重启或断开设备。
+      </view>
+      <view class="battery-test-grid">
+        <button class="period-test-btn" :disabled="Boolean(runningKey)" @click="runOtaPreflight">{{ otaPreflightBusy ? '检查中…' : '开始前置检查' }}</button>
+        <button class="period-test-btn danger" :disabled="!otaPreflightBusy" @click="stopOtaPreflight">停止检查</button>
+        <button class="period-test-btn secondary" :disabled="!otaPreflightReport || otaPreflightBusy" @click="copyOtaPreflightReport">复制检查报告</button>
+        <button class="period-test-btn secondary" :disabled="!otaPreflightReport || otaPreflightBusy || Boolean(runningKey)" @click="jumpOtaUpgrade(true)">进入 2.8.8.6 测试升级</button>
+      </view>
+      <view class="battery-test-guide">{{ otaPreflightProgress }}</view>
+      <view v-if="!currentDevice.deviceId" class="ota-recovery-panel">
+        <view class="ota-recovery-title">升级失败恢复</view>
+        <view class="hint recovery-hint">若设备名称已变为 PPlusOTA，无需先完成常规连接；请保持附近仅有待恢复设备，然后进入恢复升级。</view>
+        <button class="period-test-btn ota-recovery-button" :disabled="Boolean(runningKey)" @click="jumpOtaBootRecovery">恢复 PPlusOTA 升级</button>
+      </view>
+      <view class="hint">升级前请保持戒指电量充足、手机蓝牙开启、设备在近距离且应用保持前台。拿到升级文件后，将按此报告核对目标型号、当前版本、文件格式和服务协议。</view>
+      <view v-if="otaPreflightReport" class="history-report">
+        <view class="period-test-title">{{ otaPreflightReport.deviceName || '当前设备' }} · {{ otaPreflightReport.deviceId }}</view>
+        <view class="hint">检查时间：{{ otaPreflightReport.checkedAt }}；MTU：{{ otaPreflightReport.mtu || '未读取' }}{{ otaPreflightReport.mtuError ? `（${otaPreflightReport.mtuError}）` : '' }}</view>
+        <view v-for="(check, index) in otaPreflightReport.checks" :key="index" class="history-check-row">
+          <view class="history-check-result">{{ check }}</view>
+        </view>
+        <view v-for="service in otaPreflightReport.services" :key="service.uuid" class="history-check-row">
+          <view class="history-check-label">{{ service.label }} · {{ service.uuid }}</view>
+          <view v-if="service.error" class="history-check-warning">特征读取失败：{{ service.error }}</view>
+          <view v-else-if="!service.characteristics.length" class="hint">未返回特征</view>
+          <view v-for="characteristic in service.characteristics" :key="characteristic.uuid" class="hint">特征 {{ characteristic.uuid }} · {{ characteristic.properties.join(' / ') || '无属性' }}</view>
+        </view>
+      </view>
+    </view>
+
+    <view class="debug-card">
+      <view class="section-head">
+        <view class="section-title">RW 佩戴位置与状态测试</view>
+        <view class="section-status" :class="{ connected: rwWearProbeReport }">
+          {{ runningKey === 'rwWearProbe' ? '测试中' : rwWearProbeReport ? '已完成' : '待测试' }}
+        </view>
+      </view>
+      <view class="battery-test-guide">
+        只读取两条协议回包：QKeer V2 LastData（0x70）及 AppRingWearHand（0x0268）。不会启动心率/血氧测量，也不会写入左右手设置或修改戒指数据。
+      </view>
+      <view class="hint">
+        0x0268 读取设备设置的佩戴位置：0=左手、1=右手；它不能表示戒指当前是否戴在手上。0x70 用于验证是否存在独立的佩戴状态回包。
+      </view>
+      <view class="battery-test-grid">
+        <button
+          class="period-test-btn"
+          :class="{ running: runningKey === 'rwWearProbe' }"
+          :disabled="Boolean(runningKey)"
+          @click="runRwWearProbe"
+        >
+          {{ runningKey === 'rwWearProbe' ? '读取中（约14秒）...' : '开始佩戴识别测试' }}
+        </button>
+        <button class="period-test-btn secondary" :disabled="!rwWearProbeReport || Boolean(runningKey)" @click="copyRwWearProbeReport">
+          复制佩戴识别报告
+        </button>
+      </view>
+      <view v-if="rwWearProbeReport" class="history-report">
+        <view class="period-test-title">{{ rwWearProbeReport.conclusion }}</view>
+        <view class="history-check-row">
+          <view class="history-check-label">0x70 · LastData</view>
+          <view class="history-check-result">
+            {{ rwWearProbeReport.lastData.status }}；isWorn：{{ rwWearProbeReport.lastData.isWorn === null ? '未解析' : rwWearProbeReport.lastData.isWorn ? 'true' : 'false' }}；回包记录数：{{ rwWearProbeReport.lastData.recordsCount }}；耗时：{{ rwWearProbeReport.lastData.elapsedMs }} ms
+          </view>
+        </view>
+        <view class="history-check-row">
+          <view class="history-check-label">0x0268 · AppRingWearHand</view>
+          <view class="history-check-result">
+            {{ rwWearProbeReport.wearHand.status }}；佩戴位置：{{ rwWearProbeReport.wearHand.handPositionText }}；flag：{{ rwWearProbeReport.wearHand.flag ?? '-' }}；data：{{ rwWearProbeReport.wearHand.dataHex || '空' }}；耗时：{{ rwWearProbeReport.wearHand.elapsedMs }} ms
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view class="debug-card">
+      <view class="section-head">
+        <view class="section-title">L19 PPG 原始波形测试</view>
+        <view class="section-status" :class="{ connected: l19PpgProbeReport }">
+          {{ runningKey === 'l19PpgProbe' ? '采集中' : l19PpgProbeReport ? '已完成' : '待测试' }}
+        </view>
+      </view>
+      <view class="battery-test-guide">
+        仅对已连接的 L19 戒指发送 60 秒 0x32 血氧波形请求，记录红光、红外与三轴加速度原始帧。
+      </view>
+      <view class="hint">
+        按协议请求 50 Hz；报告会显示设备实际回传频率。每条波形记录为红光、红外、X/Y/Z 加速度。原始帧只保留在本次测试报告中，不上传后台、不写入健康数据。
+      </view>
+      <view class="battery-test-grid">
+        <button
+          class="period-test-btn"
+          :class="{ running: runningKey === 'l19PpgProbe' }"
+          :disabled="Boolean(runningKey) || !isL19LegacyDevice"
+          @click="runL19PpgProbe"
+        >
+          {{ runningKey === 'l19PpgProbe' ? '采集中（约65秒）...' : '开始 60 秒 PPG 波形测试' }}
+        </button>
+        <button class="period-test-btn secondary" :disabled="!l19PpgProbeReport || Boolean(runningKey)" @click="copyL19PpgProbeReport">
+          复制 PPG 测试报告
+        </button>
+        <button class="period-test-btn secondary" :disabled="Boolean(runningKey)" @click="clearL19PpgProbe">清空测试结果</button>
+      </view>
+      <view v-if="!isL19LegacyDevice" class="hint">请先连接名称含 L19 的 Legacy 戒指后再测试。</view>
+      <view v-if="l19PpgProbeReport" class="history-report">
+        <view class="period-test-title">{{ l19PpgProbeReport.conclusion }}</view>
+        <view class="history-check-row">
+          <view class="history-check-label">采集结果</view>
+          <view class="history-check-result">
+            收到 {{ l19PpgProbeReport.notifications.receivedFrames }} 帧；保留 {{ l19PpgProbeReport.notifications.retainedFrames }} 帧；
+            波形帧 {{ l19PpgProbeReport.notifications.waveformCandidateFrames }}；
+            原始采样 {{ l19PpgProbeReport.notifications.waveformSampleRecords }} 组；
+            实测约 {{ l19PpgProbeReport.notifications.observedSampleRateHz || '-' }} Hz；
+            进度 {{ l19PpgProbeReport.notifications.progressPercent }}%；
+            0x32/0x00 帧 {{ l19PpgProbeReport.notifications.activeMeasureFrames }}。
+          </view>
+        </view>
+        <view v-if="l19PpgProbeReport.error" class="history-check-row">
+          <view class="history-check-warning">{{ l19PpgProbeReport.error }}</view>
+        </view>
       </view>
     </view>
 
@@ -1668,126 +1522,12 @@ onBeforeUnmount(() => {
       <view class="period-test">
         <view class="period-test-head">
           <view>
-            <view class="period-test-title">华为 MTU / 历史链路测试</view>
-            <view class="period-test-desc">校验实际 MTU、历史 Notify 长度/分片、物理断开与连接恢复</view>
-          </view>
-        </view>
-        <view class="battery-test-guide">
-          <text>测试只发送一次 0x36 增量历史命令并观察10秒；不主动断开、不删除历史、不上传健康数据。请在设备已连接时执行。</text>
-        </view>
-        <view v-if="lastMtuHistoryReport" class="battery-test-guide">
-          <text>{{ lastMtuHistoryReport.conclusion }}</text>
-          <text>实际 MTU：{{ lastMtuHistoryReport.mtu?.actual ?? '未读取到' }}；历史包：{{ lastMtuHistoryReport.history?.historyPacketCount ?? 0 }}；物理断开：{{ lastMtuHistoryReport.connection?.disconnected ? '是' : '否' }}</text>
-        </view>
-        <view class="battery-test-grid">
-          <button
-            class="period-test-btn"
-            :class="{ running: runningKey === 'mtuHistory' }"
-            :disabled="Boolean(runningKey)"
-            @click="runMtuHistoryCompatibilityTest"
-          >
-            {{ runningKey === 'mtuHistory' ? '测试中（约10秒）...' : '开始链路测试' }}
-          </button>
-          <button class="period-test-btn secondary" :disabled="!lastMtuHistoryReport || Boolean(runningKey)" @click="copyMtuHistoryReport">
-            复制测试报告
-          </button>
-        </view>
-      </view>
-
-      <view class="period-test">
-        <view class="period-test-head">
-          <view>
-            <view class="period-test-title">佩戴门禁与心率测量链路</view>
-            <view class="period-test-desc">分开校验正确佩戴链路，以及摘下戒指后的门禁与探测回包</view>
-          </view>
-        </view>
-        <view class="battery-test-guide">
-          <text>“正确佩戴测试”需佩戴并保持静止；“摘下戒指校验”需将戒指放在桌面。两项均不读取历史、不上传健康数据。</text>
-        </view>
-        <view class="battery-test-grid">
-          <button
-            class="period-test-btn"
-            :class="{ running: runningKey === 'wearMeasure' }"
-            :disabled="Boolean(runningKey)"
-            @click="runWearMeasureChainTest"
-          >
-            {{ runningKey === 'wearMeasure' ? '测试中...' : '正确佩戴测试' }}
-          </button>
-          <button
-            class="period-test-btn"
-            :class="{ running: runningKey === 'wearNotWorn' }"
-            :disabled="Boolean(runningKey)"
-            @click="runNotWornGateValidation"
-          >
-            {{ runningKey === 'wearNotWorn' ? '校验中...' : '摘下戒指校验' }}
-          </button>
-          <button class="period-test-btn secondary" :disabled="!lastWearMeasureReport || Boolean(runningKey)" @click="copyWearMeasureReport">
-            复制测试日志
-          </button>
-        </view>
-      </view>
-
-      <view class="period-test">
-        <view class="period-test-head">
-          <view>
-            <view class="period-test-title">充电与电量隔离测试</view>
-            <view class="period-test-desc">不读取历史、不上传数据。测试开始后，将戒指放入充电仓，再拿出充电仓。</view>
-          </view>
-        </view>
-        <view class="battery-test-guide">
-          <text>先跑“纯监听”：收到 101/102 表示固件主动上报；再跑“定时查询”：可确认电量命令是否返回充电状态。</text>
-        </view>
-        <view class="battery-test-grid">
-          <button
-            class="period-test-btn"
-            :class="{ running: batteryTestMode === 'passive' }"
-            :disabled="Boolean(runningKey)"
-            @click="runBatteryIsolationTest('passive')"
-          >
-            {{ batteryTestMode === 'passive' ? '监听中...' : '纯监听 30 秒' }}
-          </button>
-          <button
-            class="period-test-btn"
-            :class="{ running: batteryTestMode === 'polling' }"
-            :disabled="Boolean(runningKey)"
-            @click="runBatteryIsolationTest('polling')"
-          >
-            {{ batteryTestMode === 'polling' ? '查询中...' : '定时查询 30 秒' }}
-          </button>
-          <button v-if="batteryTestMode" class="period-test-btn stop" @click="stopBatteryTest">停止测试</button>
-        </view>
-      </view>
-
-      <view class="period-test">
-        <view class="period-test-head">
-          <view>
-            <view class="period-test-title">采集周期写入回读</view>
-            <view class="period-test-desc">仅测试设备有效的 20 / 30 分钟，写入后读取设备实际值</view>
-          </view>
-        </view>
-        <view class="period-button-grid">
-          <button
-            v-for="minutes in collectPeriodOptions"
-            :key="minutes"
-            class="period-test-btn"
-            :class="{ running: runningKey === 'collectPeriod' && testingCollectPeriodMinutes === minutes }"
-            :disabled="Boolean(runningKey)"
-            @click="runCollectPeriodTest(minutes)"
-          >
-            {{ runningKey === 'collectPeriod' && testingCollectPeriodMinutes === minutes ? '测试中...' : `${minutes} 分钟` }}
-          </button>
-        </view>
-      </view>
-
-      <view class="period-test">
-        <view class="period-test-head">
-          <view>
             <view class="period-test-title">设备维护</view>
             <view class="period-test-desc">仅供测试人员执行 OTA 或恢复出厂设置</view>
           </view>
         </view>
         <view class="maintenance-button-grid">
-          <button class="period-test-btn" :disabled="Boolean(runningKey)" @click="jumpOtaUpgrade">OTA 升级</button>
+          <button class="period-test-btn" :disabled="Boolean(runningKey)" @click="jumpOtaUpgrade()">OTA 升级</button>
           <button
             class="period-test-btn danger"
             :class="{ running: runningKey === 'factoryReset' }"
@@ -1827,6 +1567,11 @@ onBeforeUnmount(() => {
 </template>
 
 <style lang="scss" scoped>
+.history-report { margin-top: 24rpx; padding-top: 20rpx; border-top: 1px solid #e5e7eb; }
+.history-check-row { padding: 16rpx 0; border-bottom: 1px solid #f1f5f9; }
+.history-check-label { font-size: 26rpx; color: #1f2937; }
+.history-check-result { margin-top: 8rpx; font-size: 24rpx; line-height: 1.6; color: #2563eb; word-break: break-all; }
+.history-check-warning { color: #b45309; }
 .debug-page {
   min-height: 100vh;
   padding: 28rpx;
@@ -1984,6 +1729,28 @@ onBeforeUnmount(() => {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14rpx;
   margin-top: 22rpx;
+}
+
+.ota-recovery-panel {
+  margin-top: 20rpx;
+  padding: 20rpx;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 18rpx;
+  background: #eff6ff;
+}
+
+.ota-recovery-title {
+  color: #1d4ed8;
+  font-size: 25rpx;
+  font-weight: 700;
+}
+
+.recovery-hint {
+  margin-top: 10rpx;
+}
+
+.ota-recovery-button {
+  margin-top: 16rpx;
 }
 
 .maintenance-button-grid {

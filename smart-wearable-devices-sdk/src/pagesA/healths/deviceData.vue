@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import '@/pagesA/healths/i18n/pack';
 import { computed, ref, watch } from 'vue';
+import { useAppearancePage } from '@/appearance/useAppearance';
+import { useDisplayPreferences } from '@/appearance/displayPreferences';
+import V13Header from '@/appearance/V13Header.vue';
+import { hasBoundRingIdentity } from '@/utils/ringBinding';
+const {isV13}=useAppearancePage();
+const {displayStyle,motionClass}=useDisplayPreferences();
+const measurementRequested=ref(false),measurementCancelled=ref(false);
 import { onBackPress, onHide, onLoad, onUnload } from '@dcloudio/uni-app';
 import { useI18n } from '@/i18n';
 import { useUserStore } from '@/stores/user';
@@ -20,8 +27,10 @@ import { isRwForegroundMetric, useRwForegroundMeasurement } from '@/composables/
 import { formatBleErrorMessage, isExpectedBleRuntimeError } from '@/utils/bleError';
 import { appendRingDiagnosticLog } from '@/utils/ringDiagnosticLog';
 import { beginRingBackgroundCriticalTask } from '@/utils/ringBackgroundTasks';
+import { requiresRingWearPreflight } from '@/utils/ringWearGate';
 import { submitData } from '@/common/api/homeDetail';
 import { resolveRingProtocol } from '@/sdk/ring-ble';
+import { hasQKeerL19SeDevice } from '@/utils/deviceCapabilities';
 import type { submitDataType } from '@/types/api/homeDetail';
 
 const {
@@ -38,6 +47,7 @@ const {
 } = useRingBLE();
 const { runRwForegroundMeasurement, stopActiveRwMeasurement } = useRwForegroundMeasurement();
 const userStore = useUserStore();
+const measurementAvailable=computed(()=>!!userStore.token&&hasBoundRingIdentity(userStore.deviceInfo));
 
 const { t } = useI18n();
 
@@ -122,49 +132,56 @@ const getMeasureStepDesc = (stepStatus: (typeof measureStepOrder)[number], value
   if (wearCheckStatus.value === 'checking') return t('等待测量');
   if (measureStatus.value === stepStatus) return t('测量中');
   if (valueText) return valueText;
-  if (measureStatus.value === 'completed') return t('等待数据');
+  if (measureStatus.value === 'completed') return isV13.value ? t('本轮未返回') : t('等待数据');
 
   const currentIndex = measureStepOrder.indexOf(measureStatus.value as (typeof measureStepOrder)[number]);
   if (currentIndex < 0) return t('等待测量');
   return measureStepOrder.indexOf(stepStatus) < currentIndex ? t('等待数据') : t('等待测量');
 };
 
-const measureStepItems = computed(() => [
+const measureStepItems = computed(() => {
+  const steps = [
   {
     key: 'heart-rate',
     label: t('心率'),
     desc: getMeasureStepDesc('measuring_hr', heartRate.value ? `${heartRate.value} bpm` : null),
     active: wearCheckStatus.value === 'worn' && measureStatus.value === 'measuring_hr',
-    done: ['measuring_hrv', 'measuring_spo2', 'measuring_temp', 'completed'].includes(measureStatus.value) || Boolean(heartRate.value)
+    done: isV13.value ? Boolean(heartRate.value) : ['measuring_hrv', 'measuring_spo2', 'measuring_temp', 'completed'].includes(measureStatus.value) || Boolean(heartRate.value)
   },
   {
     key: 'hrv',
     label: 'HRV',
     desc: getMeasureStepDesc('measuring_hrv', heartRateVariability.value ? `${heartRateVariability.value} ms` : null),
     active: wearCheckStatus.value === 'worn' && measureStatus.value === 'measuring_hrv',
-    done: ['measuring_spo2', 'measuring_temp', 'completed'].includes(measureStatus.value) || Boolean(heartRateVariability.value)
+    done: isV13.value ? Boolean(heartRateVariability.value) : ['measuring_spo2', 'measuring_temp', 'completed'].includes(measureStatus.value) || Boolean(heartRateVariability.value)
   },
   {
     key: 'spo2',
     label: t('血氧'),
     desc: getMeasureStepDesc('measuring_spo2', spo2Value.value ? `${spo2Value.value}%` : null),
     active: wearCheckStatus.value === 'worn' && measureStatus.value === 'measuring_spo2',
-    done: ['measuring_temp', 'completed'].includes(measureStatus.value) || Boolean(spo2Value.value)
+    done: isV13.value ? Boolean(spo2Value.value) : ['measuring_temp', 'completed'].includes(measureStatus.value) || Boolean(spo2Value.value)
   },
   {
     key: 'skin-temperature',
     label: t('皮肤温度'),
     desc: getMeasureStepDesc('measuring_temp', temperature.value ? `${formatTemperatureMetric(temperature.value)}°C` : null),
     active: wearCheckStatus.value === 'worn' && measureStatus.value === 'measuring_temp',
-    done: measureStatus.value === 'completed' || Boolean(temperature.value)
+    done: isV13.value ? Boolean(temperature.value) : measureStatus.value === 'completed' || Boolean(temperature.value)
   }
-]);
+  ];
+  // RW has no temperature hardware, so the measurement page must not promise
+  // a value that the device cannot collect.
+  return isTemperatureUnsupportedDevice() ? steps.filter((step) => step.key !== 'skin-temperature') : steps;
+});
 
 const isIOS = computed(() => {
   const systemInfo = uni.getSystemInfoSync();
   return systemInfo.platform.toLowerCase().includes('ios');
 });
 const isRwDevice = () => resolveRingProtocol(userStore.deviceInfo as any) === 'rw';
+const isTemperatureUnsupportedDevice = () =>
+  isRwDevice() || hasQKeerL19SeDevice([userStore.deviceInfo]);
 const getSubmitMac = () => getSubmitDeviceMac(userStore, isIOS.value);
 const getFullMeasurementDiagnosticContext = (extra: Record<string, unknown> = {}) => {
   const deviceInfo = (userStore.deviceInfo || {}) as Record<string, any>;
@@ -627,7 +644,8 @@ const startSpo2Measurement = () => {
       advanceMeasureAtWindowEnd(() => {
         if (measureStatus.value !== 'measuring_spo2') return;
         freezeSpo2WindowResult(stepStartedAt);
-        startTemperatureMeasurement();
+        if (isTemperatureUnsupportedDevice()) void completeMeasurement();
+        else startTemperatureMeasurement();
       }, SPO2_MEASUREMENT_WINDOW_MS, 500);
     }
   });
@@ -635,12 +653,17 @@ const startSpo2Measurement = () => {
   measureTimeout = setTimeout(() => {
     if (runToken === measurementRunToken && measureStatus.value === 'measuring_spo2') {
       freezeSpo2WindowResult(stepStartedAt);
-      startTemperatureMeasurement();
+      if (isTemperatureUnsupportedDevice()) void completeMeasurement();
+      else startTemperatureMeasurement();
     }
   }, DEFAULT_MEASUREMENT_STEP_TIMEOUT_MS);
 };
 
 const startTemperatureMeasurement = () => {
+  if (isTemperatureUnsupportedDevice()) {
+    void completeMeasurement();
+    return;
+  }
   const runToken = measurementRunToken;
   beginMeasurementStep('measuring_temp');
   const stepStartedAt = measureStepStartedAt;
@@ -655,7 +678,7 @@ const startTemperatureMeasurement = () => {
       started &&
       runToken === measurementRunToken &&
       measureStatus.value === 'measuring_temp' &&
-      (isRwDevice() || getCurrentStepRecords().some(
+      (isTemperatureUnsupportedDevice() || getCurrentStepRecords().some(
         (data: any) => data.type === 'active_Temperature' && data.temperatureStatus === 0x01
       ))
     ) {
@@ -717,18 +740,19 @@ watch(
     // 进入正式测量后，心率、HRV、血氧、温度可能交错补发不同 frameId 的状态帧；
     // 这些帧只用于提取当前指标，不能再次触发佩戴门禁并推翻已确认的 worn。
 
-    if (isRwDevice() && measureStatus.value === 'measuring_spo2' && getLatestSpo2Data(measureStepStartedAt)?.bloodOxygen) {
+    if (isTemperatureUnsupportedDevice() && measureStatus.value === 'measuring_spo2' && getLatestSpo2Data(measureStepStartedAt)?.bloodOxygen) {
       measureProgress.value = Math.max(measureProgress.value, 75);
       const stepStartedAt = measureStepStartedAt;
       advanceMeasureAtWindowEnd(() => {
         if (measureStatus.value !== 'measuring_spo2') return;
         freezeSpo2WindowResult(stepStartedAt);
-        startTemperatureMeasurement();
+        if (isTemperatureUnsupportedDevice()) void completeMeasurement();
+        else startTemperatureMeasurement();
       }, SPO2_MEASUREMENT_WINDOW_MS, 500);
       return;
     }
 
-    if (isRwDevice() && measureStatus.value === 'measuring_temp' && getLatestTemperatureData(measureStepStartedAt)?.temperature) {
+    if (isTemperatureUnsupportedDevice() && measureStatus.value === 'measuring_temp' && getLatestTemperatureData(measureStepStartedAt)?.temperature) {
       quickProgressToCompletionPending();
       const stepStartedAt = measureStepStartedAt;
       advanceMeasureAtWindowEnd(() => {
@@ -739,7 +763,7 @@ watch(
       return;
     }
 
-    if (isRwDevice()) return;
+    if (isTemperatureUnsupportedDevice()) return;
 
     if (
       measureStatus.value === 'measuring_spo2' &&
@@ -805,16 +829,20 @@ const appendMetricParam = (params: string[], key: string, value: unknown) => {
   params.push(`${key}=${encodeURIComponent(`${numeric}`)}`);
 };
 
-const jumpDetail = async () => {
+const jumpDetail = async (completedAt='',submitted=false) => {
   hydrateReportMetrics();
   const params: string[] = [];
+  if(completedAt)params.push(`completedAt=${encodeURIComponent(completedAt)}`);
+  params.push(`saveState=${submitted?'submitted':'unconfirmed'}`);
   const appendMetricAliases = (keys: string[], value: unknown) => {
     keys.forEach((key) => appendMetricParam(params, key, value));
   };
 
   appendMetricAliases(['heartRate', 'heart_rate', 'hr'], heartRate.value);
   appendMetricAliases(['spo2', 'SpO2', 'SPO2', 'bloodOxygen', 'blood_oxygen', 'oxygen'], spo2Value.value);
-  appendMetricAliases(['temperature', 'bodyTemperature', 'body_temperature', 'bodyTemp'], temperature.value);
+  if (!isTemperatureUnsupportedDevice()) {
+    appendMetricAliases(['temperature', 'bodyTemperature', 'body_temperature', 'bodyTemp'], temperature.value);
+  }
   appendMetricAliases(['heartRateVariability', 'heart_rate_variability', 'hrv', 'HRV'], heartRateVariability.value);
   appendMetricAliases(['stressIndex', 'stress_index', 'stress'], stressIndex.value);
   appendMetricAliases(['bloodSugar', 'blood_sugar', 'glucose'], bloodSugar.value);
@@ -842,6 +870,9 @@ watch(
   () => measureStatus.value,
   async (newStatus, oldStatus) => {
     if (newStatus !== 'completed' || oldStatus === 'completed') return;
+    const completedRunToken=measurementRunToken;
+    const completedAt=new Date().toISOString();
+    let submitted=false;
 
     const latestStressData: any = getLatestStressData();
     const latestBloodSugarData: any = getLatestBloodSugarData();
@@ -853,7 +884,7 @@ watch(
     const latestHeartRate = heartRate.value;
     const latestHrv = heartRateVariability.value;
     const latestSpo2 = spo2Value.value;
-    const latestTemperature = temperature.value;
+    const latestTemperature = isTemperatureUnsupportedDevice() ? null : temperature.value;
     if (latestHeartRate != null) measurementRecord.heartRate = latestHeartRate;
     if (latestHrv != null) measurementRecord.hrv = latestHrv;
     if (stressIndex.value != null) measurementRecord.stress = stressIndex.value;
@@ -868,7 +899,7 @@ watch(
       measurementRecord.heartRate == null ? 'heart_rate' : '',
       measurementRecord.hrv == null ? 'hrv' : '',
       measurementRecord.spo2 == null ? 'spo2' : '',
-      measurementRecord.temperature == null ? 'temperature' : ''
+      !isTemperatureUnsupportedDevice() && measurementRecord.temperature == null ? 'temperature' : ''
     ].filter(Boolean);
     if (missingCoreMetrics.length > 0) {
       logFullMeasurementAnomaly('full-measurement-partial-result-error', {
@@ -880,7 +911,7 @@ watch(
     if (
       measurementRecord.heartRate == null &&
       measurementRecord.spo2 == null &&
-      measurementRecord.temperature == null &&
+      (!isTemperatureUnsupportedDevice() && measurementRecord.temperature == null) &&
       measurementRecord.hrv == null
     ) {
       showMeasurementGuidance('no_data');
@@ -898,6 +929,7 @@ watch(
         deviceMac: getSubmitMac(),
         dataList: [measurementRecord]
       });
+      submitted=true;
     } catch (error) {
       logFullMeasurementAnomaly('full-measurement-submit-error', {
         error: describeDiagnosticError(error),
@@ -911,7 +943,7 @@ watch(
       uni.hideLoading();
     }
 
-    jumpDetail();
+    if(completedRunToken===measurementRunToken)jumpDetail(completedAt,submitted);
   },
   { immediate: false }
 );
@@ -996,13 +1028,24 @@ const handleMeasure = async (forceRestart = false) => {
 
     preflightStage.value = 'checking_wear';
     wearCheckStatus.value = 'checking';
-    const wearResult = await withTimeout(
-      queryCurrentWearState('heart_rate', WEAR_CHECK_TIMEOUT_MS),
-      WEAR_CHECK_TIMEOUT_MS + 1_000,
-      '佩戴状态确认超时'
-    );
+    const measurementProtocol = resolveRingProtocol(userStore.deviceInfo as any);
+    const shouldRunWearPreflight = requiresRingWearPreflight(measurementProtocol);
+    let wearResult: Awaited<ReturnType<typeof queryCurrentWearState>> | null = null;
+    if (!shouldRunWearPreflight) {
+      logFullMeasurementAnomaly('full-measurement-wear-preflight-bypassed', {
+        reason: 'rw-no-readable-wear-state',
+        protocol: measurementProtocol,
+        evidence: '0x70-timeout;0x0268-static-config'
+      });
+    } else {
+      wearResult = await withTimeout(
+        queryCurrentWearState('heart_rate', WEAR_CHECK_TIMEOUT_MS),
+        WEAR_CHECK_TIMEOUT_MS + 1_000,
+        '佩戴状态确认超时'
+      );
+    }
     if (runToken !== measurementRunToken) return;
-    if (!wearResult.supported || wearResult.state !== 'worn') {
+    if (wearResult && (!wearResult.supported || wearResult.state !== 'worn')) {
       const wearRecord = (wearResult.record || {}) as Record<string, any>;
       const wearStatus = Number(
         wearRecord.heartbeatStatus ??
@@ -1020,7 +1063,8 @@ const handleMeasure = async (forceRestart = false) => {
       return;
     }
 
-    wearCheckStatus.value = 'worn';
+    // RW 的确认来自本轮合法传感器值；在第一条数据回来前保持 checking。
+    wearCheckStatus.value = wearResult?.state === 'worn' ? 'worn' : 'checking';
     preflightStage.value = 'measuring';
     // 建立本轮测量基线必须晚于连接和通信初始化，避免初始化阶段返回的缓存/历史指标被当成本次测量结果。
     clearRealtimeMeasurementRecords();
@@ -1072,14 +1116,22 @@ const handleRetryMeasurement = () => {
 
 const handleBack = () => {
   stopMeasurementFlow();
-  uni.navigateBack();
+  uni.navigateBack({fail:()=>{if(isV13.value)uni.switchTab({url:'/pages/health/health'});}});
 };
+const openDeviceStatus = () => uni.navigateTo({ url: '/pagesA/mines/v2Center?section=sync' });
 
-onLoad(async () => {
+const beginMeasurement=async()=>{
+  if(isStartingMeasurement.value)return;
+  if(isV13.value&&!measurementAvailable.value){openDeviceStatus();return;}
+  measurementRequested.value=true;measurementCancelled.value=false;
   spo2FallbackValue = normalizeIntegerMetric(getLatestSpo2Data(0)?.bloodOxygen);
   clearRealtimeMeasurementRecords();
   await handleMeasure();
-});
+};
+const cancelMeasurement=()=>{
+  stopMeasurementFlow();measurementRequested.value=false;measurementCancelled.value=true;
+};
+onLoad(async()=>{if(!isV13.value)await beginMeasurement();});
 
 onUnload(() => {
   stopMeasurementFlow();
@@ -1099,19 +1151,33 @@ onHide(async () => {
 });
 </script>
 <template>
-  <view class="measure-page">
+  <view class="measure-page" :class="[{'v2-measure':isV13},isV13?motionClass:'']" :style="isV13?displayStyle:{}">
+    <V13Header v-if="isV13" :title="t('测量')" back :back-action="handleBack" />
     <uv-navbar
+      v-else
       placeholder
       leftIcon="arrow-left"
-      :title="t('全面测量')"
-      bgColor="#f1f3f6"
+      :title="isV13 ? t('测量') : t('全面测量')"
+      :bgColor="isV13 ? 'transparent' : '#f1f3f6'"
       @leftClick="handleBack"
     ></uv-navbar>
 
+    <view v-if="isV13 && !measurementRequested" class="measure-intro">
+      <text class="intro-copy">测量 · 以本轮设备返回为准</text>
+      <text class="intro-title">先确认支持的测量，<br/>再开始。</text>
+      <text v-if="measurementCancelled" class="intro-copy" role="status">本次已停止处理，不生成完整结果；戒指可能仍在结束采集，重新开始前会等待上一轮窗口释放。</text>
+      <text v-if="!measurementAvailable" class="intro-copy">当前设备与测量项目尚未确认，先核对设备与连接。</text><text v-else class="intro-copy">本轮沿用当前已接入的戒指测量流程。请稳定佩戴并保持手部静止，未收到的指标保留为空。</text>
+      <view v-for="item in measurementAvailable?measureStepItems:[]" :key="item.key" class="intro-project"><text>{{item.label}}</text><text>{{item.key==='heart-rate'?'次/分钟':item.key==='hrv'?'毫秒':item.key==='spo2'?'%':'°C'}}</text></view>
+      <text class="intro-copy">项目是否可用以实际设备协议与返回为准；测量不等于专业检测或医疗诊断。进入本页不会自动启动采集。</text>
+      <button v-if="measurementAvailable" class="measure-action measure-action--primary" :disabled="isStartingMeasurement" @tap="beginMeasurement">{{isStartingMeasurement?'正在结束上一轮…':'开始本次测量'}}</button>
+      <button v-else class="measure-action measure-action--primary" @tap="openDeviceStatus">查看设备与连接 →</button><button v-if="measurementAvailable" class="measure-device-link" @tap="openDeviceStatus">查看设备与连接 →</button>
+      <button class="measure-action measure-action--secondary" @tap="handleBack">先不测量，返回身体记录</button>
+    </view>
+    <template v-else>
     <view class="measure-hero">
       <view class="measure-hero-copy">
-        <text class="measure-eyebrow">{{ t('智能戒指健康检测') }}</text>
-        <text class="measure-title">{{ measureStatusText }}</text>
+        <text class="measure-eyebrow">{{ isV13 ? t('本轮测量') : t('智能戒指健康检测') }}</text>
+        <text class="measure-title" role="status" aria-live="polite">{{ measureStatusText }}</text>
         <text class="measure-desc">{{ measureHintText }}</text>
       </view>
       <view class="measure-orbit">
@@ -1169,7 +1235,8 @@ onHide(async () => {
         {{ preflightStage === 'settling' ? t('保持戒指连接，等待上一轮采集释放后自动重试') : t('保持戒指连接，仅重置本轮测量') }}
       </text>
     </view>
-
+    <button v-if="isV13 && preflightStage!=='completed'" class="measure-action measure-action--secondary" @tap="cancelMeasurement">停止本次测量</button>
+    </template>
   </view>
 </template>
 
@@ -1415,4 +1482,32 @@ onHide(async () => {
     transform: rotate(360deg);
   }
 }
+</style>
+
+<style scoped>
+.v2-measure{background:linear-gradient(160deg,#e0edf4,#edf5f8 450rpx,#f7fafb 1140rpx);color:#163348;padding:30rpx 46rpx}
+.v2-measure .v13-header{margin:-30rpx -46rpx 0}
+.measure-intro{padding:32rpx 0}.intro-title{display:block;font-size:var(--v2-heading-size,42rpx);line-height:1.7;margin:30rpx 0}.intro-copy{display:block;color:#526b7c;font-size:var(--v2-caption-size,27rpx);line-height:1.85;margin:26rpx 0}
+.intro-project{display:flex;justify-content:space-between;gap:24rpx;min-height:48px;align-items:center;border-bottom:1rpx solid #d6e2e9;font-size:var(--v2-body-size,30rpx)}
+.v2-measure .progress-card{background:transparent;box-shadow:none;padding:24rpx 0}.v2-measure .measure-title{font-size:var(--v2-heading-size,40rpx)}.v2-measure .measure-desc,.v2-measure .step-desc{font-size:var(--v2-caption-size,26rpx);color:#526b7c;line-height:1.8}.v2-measure .measure-orbit{display:none}.v2-measure .measure-hero{min-height:0;padding:28rpx 0}.v2-measure .step-label{font-size:var(--v2-body-size,30rpx)}
+.v2-measure .measure-action{height:auto;white-space:normal;font-weight:400;font-size:var(--v2-body-size,30rpx);line-height:1.7;min-height:44px;padding:24rpx;margin:24rpx 0;border-radius:24rpx}.v2-measure .measure-action--primary{background:#d5e7f3;color:#225b83}.v2-measure .measure-action--secondary{background:transparent;color:#225b83}
+
+.v2-measure .measure-hero{background:transparent;color:#163348;border-radius:0;box-shadow:none;margin-top:20rpx}
+.v2-measure .measure-hero-copy{padding-right:0}
+.v2-measure .measure-title,.v2-measure .intro-title{font-weight:400;line-height:1.6}
+.v2-measure .measure-eyebrow{font-size:var(--v2-caption-size,26rpx);color:#526b7c;opacity:1}
+.v2-measure .measure-desc{opacity:1}
+.v2-measure .progress-header,.v2-measure .step-label{font-weight:400;color:#163348;font-size:var(--v2-body-size,30rpx)}
+.v2-measure .progress-track{background:#dce5eb}
+.v2-measure .progress-fill{background:#225b83;box-shadow:none}
+.v2-measure .step-item{background:transparent;box-shadow:none;border-radius:0;border-bottom:1rpx solid #dce5eb}
+.v2-measure .step-item--active{background:rgba(255,255,255,.65)}
+.v2-measure .step-item--active .step-dot,.v2-measure .step-item--done .step-dot{background:#225b83;box-shadow:none}
+.v2-measure .measure-retry__hint{font-size:var(--v2-caption-size,26rpx);color:#526b7c;line-height:1.8}
+.v2-measure .measure-action--secondary{border-color:#c3d5e0}
+.v2-measure .measure-device-link{background:transparent;color:#225b83;text-align:left;font-size:var(--v2-body-size,30rpx);line-height:1.7;min-height:44px;padding:20rpx 0;margin:12rpx 0;white-space:normal}
+.v2-measure .measure-device-link::after{border:0}
+.v2-measure .measure-actions{flex-direction:column;gap:0}
+.v2-measure .step-copy{flex-wrap:wrap;gap:12rpx 24rpx}
+.v2-measure .step-desc{overflow-wrap:anywhere}
 </style>

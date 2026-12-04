@@ -3,6 +3,9 @@ import { ref } from 'vue';
 import { useRingStore } from './ring';
 import { getUserInfo, updateUserInfo } from '@/common/api/user';
 import { sanitizeWechatNickName } from '@/utils/wechatProfile';
+import { clearBoundRingDevice } from '@/api/ringDevice';
+import { clearRemoteBindInfoCache } from '@/common/api/device';
+import { disconnectRingForAccountSwitch } from '@/utils/accountRingDisconnect';
 
 const LOGIN_TOKEN_KEYS = [
   'token',
@@ -30,6 +33,7 @@ const PHONE_FIELD_KEYS = [
 ];
 
 type ApplyLoginResponseOptions = {
+  resetAccountContext?: boolean;
   wxProfile?: unknown;
   wxNickName?: string;
 };
@@ -71,10 +75,8 @@ const pickFirstObject = (source: unknown, keys: string[], seen = new Set<unknown
   return null;
 };
 
-const createLoginFallbackUserInfo = (tokenValue: string) => ({
-  id: tokenValue,
-  nickName: 'User'
-});
+const createLoginFallbackUserInfo = () => ({ nickName: 'User' });
+const hasLoginIdentity=(value:any,credential:string)=>!!value&&(typeof value.id==='number'?Number.isFinite(value.id)&&value.id>0:typeof value.id==='string'&&!!value.id.trim()&&value.id!==credential);
 
 const getPhoneLast4 = (source: Record<string, any> | null | undefined) => {
   const phoneText = pickFirstValue(source, PHONE_FIELD_KEYS);
@@ -130,6 +132,7 @@ export const useUserStore = defineStore('user', () => {
   const userInfo = ref<Record<string, any>>(uni.getStorageSync('userInfo') || {});
   const reconnectCount = ref(1);
   const isShowLoginPopup = ref(false);
+  let loginRevision=0;
 
   const updateToken = (payload: string) => {
     token.value = payload;
@@ -152,8 +155,11 @@ export const useUserStore = defineStore('user', () => {
     if (!token.value) {
       return userInfo.value;
     }
+    const requestToken = token.value;
     const res = await getUserInfo();
-    setUserInfo(res || {});
+    if (requestToken !== token.value) return userInfo.value;
+    if(!hasLoginIdentity(res,requestToken))throw Error('账号资料未返回有效用户标识，请重新读取');
+    setUserInfo(res);
     return userInfo.value;
   };
 
@@ -162,11 +168,12 @@ export const useUserStore = defineStore('user', () => {
       logout();
       return false;
     }
+    const requestToken=token.value;
     try {
       await fetchUserInfo();
-      return true;
+      return requestToken===token.value;
     } catch {
-      logout();
+      if(requestToken===token.value)logout();
       return false;
     }
   };
@@ -180,12 +187,14 @@ export const useUserStore = defineStore('user', () => {
 
   const applyWechatNickNameForDefaultUser = async (wxNickName: string) => {
     if (!wxNickName) return;
+    const requestToken=token.value;
     const currentUserInfo = userInfo.value || {};
     const currentNickName = currentUserInfo.nickName ?? currentUserInfo.nickname;
     if (!isPhoneDefaultNickName(currentNickName, currentUserInfo)) return;
 
     try {
       await withLoginProfileTimeout(updateUserInfo({ nickName: wxNickName }), 3000);
+      if(requestToken!==token.value||currentUserInfo.id!==userInfo.value?.id)return;
       setUserInfo({
         ...currentUserInfo,
         nickName: wxNickName
@@ -202,17 +211,29 @@ export const useUserStore = defineStore('user', () => {
       throw new Error('登录接口未返回 token');
     }
 
+    const revision=++loginRevision;
+    if (options.resetAccountContext) {
+      updateToken('');
+      setUserInfo({});
+      // Disconnect the old device through its controller, keeping the shared
+      // Bluetooth adapter open so subsequent scans do not reuse a closed adapter.
+      await withLoginProfileTimeout(disconnectRingForAccountSwitch(), 5000);
+      if(revision!==loginRevision)return userInfo.value;
+      ringStore.clearRuntime();
+      ringStore.setBoundDevice(null);
+      ringStore.updateNormalMac('');
+      ringStore.updateIosMacId('');
+      ringStore.resetLastReadTimestamp();
+      await clearBoundRingDevice();
+      if(revision!==loginRevision)return userInfo.value;
+      clearRemoteBindInfoCache();
+    }
+
+    // Clear the old account first. Clearing after this assignment erased the
+    // freshly issued token and sent the user straight back to the login page.
     updateToken(loginToken);
     const loginUserInfo = pickFirstObject(payload, LOGIN_USER_INFO_KEYS);
-    if (loginUserInfo) {
-      setUserInfo(loginUserInfo);
-    } else {
-      // A token belongs to exactly one account. Never keep the previous
-      // account profile while the new profile request is still in flight or
-      // fails, otherwise a successful account switch can still show the old
-      // phone number locally.
-      setUserInfo(createLoginFallbackUserInfo(loginToken));
-    }
+    setUserInfo(hasLoginIdentity(loginUserInfo,loginToken)?loginUserInfo!:createLoginFallbackUserInfo());
 
     try {
       await withLoginProfileTimeout(fetchUserInfo());
@@ -220,12 +241,13 @@ export const useUserStore = defineStore('user', () => {
       // 登录态已写入本地，用户资料失败不阻断进入首页。
     }
 
-    await applyWechatNickNameForDefaultUser(wxNickName);
+    if(revision===loginRevision&&token.value===loginToken)await applyWechatNickNameForDefaultUser(wxNickName);
 
     return userInfo.value;
   };
 
   const logout = () => {
+    loginRevision++;
     updateToken('');
     setUserInfo({});
     isShowLoginPopup.value = false;

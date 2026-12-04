@@ -1,10 +1,18 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import { useI18n } from '@/i18n';
+const companionLogo = "/static/images/ai-health-agent-blue.png";
+const { t } = useI18n();
+import { computed, ref, watch, onMounted, onUnmounted } from 'vue';
+import { onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import { getAiLabStatus } from '@/common/api/aiLab';
 import AiHealthAgentEntry from '@/pages/health/components/AiHealthAgentEntry.vue';
 
+import { useUserStore } from '@/stores/user';
+const props=defineProps<{approvedOnly?:boolean; v2?:boolean; textOnly?:boolean; introduction?:boolean}>();
+const serviceIntroduction=()=>uni.navigateTo({url:'/pagesA/mines/aiService'});
+const user=useUserStore();
+const owner=()=>JSON.stringify([user.userInfo?.id,user.token]);
+let revision=0;
 enum APPLY_STATUS {
   not_apply = -1,
   applying = 0,
@@ -12,14 +20,13 @@ enum APPLY_STATUS {
   rejected = 2
 }
 
-const { t } = useI18n();
 const applyStatus = ref<APPLY_STATUS>(APPLY_STATUS.not_apply);
 const jumpUrl = ref('');
 const remark = ref('');
 const isLoading = ref(false);
 const isOpeningH5 = ref(false);
 const isXiaoqingH5Url = (value: string) =>
-  /^https:\/\/sh\.qkeering\.com\/xiaoqin(?:g)?(?:\/|[?#]|$)/i.test(String(value || '').trim());
+  /^https:\/\/sh\.qkeering\.com\/(?:xiaoqin|xiaoqing|xiaoqing2|xiaoqing3)(?:\/|[?#]|$)/i.test(String(value || '').trim());
 const openFullWebviewUrl = (value: string, needsXiaoqingTicket = false) => {
   const handoffId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const storageKey = `qkeer:webview-handoff:${handoffId}`;
@@ -48,16 +55,16 @@ const openFullWebviewUrl = (value: string, needsXiaoqingTicket = false) => {
 };
 
 const actionText = computed(() => {
-  if (isLoading.value || isOpeningH5.value) return t('加载中');
+  if (isLoading.value || isOpeningH5.value) return '加载中';
   switch (applyStatus.value) {
     case APPLY_STATUS.applying:
-      return t('审核中');
+      return '审核中';
     case APPLY_STATUS.passed:
-      return t('进入');
+      return '进入';
     case APPLY_STATUS.rejected:
-      return t('重新申请');
+      return '重新申请';
     default:
-      return t('申请体验');
+      return '申请体验';
   }
 });
 
@@ -91,9 +98,13 @@ const openApprovedPage = async () => {
   openFullWebviewUrl(url, isXiaoqingH5Url(configuredUrl));
 };
 
-const handleApplyClick = () => {
+const handleApplyClick = async () => {
   if (isLoading.value || isOpeningH5.value || applyStatus.value === APPLY_STATUS.applying) return;
 
+  if (props.approvedOnly) {
+    const valid=await fetchApplyStatus();
+    if (!valid || applyStatus.value!==APPLY_STATUS.passed) return;
+  }
   if (applyStatus.value === APPLY_STATUS.passed) {
     void openApprovedPage();
     return;
@@ -102,56 +113,54 @@ const handleApplyClick = () => {
   if (applyStatus.value === APPLY_STATUS.rejected && remark.value) {
     uni.showModal({
       title: t('申请未通过'),
-      content: t('拒绝原因：{remark}', { remark: remark.value }),
+      content: `拒绝原因：${remark.value}`,
       confirmText: t('重新申请'),
-      success: () => {
-        // AI 智能体页面路由已注释下线（见 src/pages.json），暂不跳转。
-        // if (confirm) uni.navigateTo({ url: '/pages/awareness/aiApply' });
+      success: ({ confirm }) => {
+        if (confirm) uni.navigateTo({ url: '/pages/awareness/aiApply' });
       }
     });
     return;
   }
 
-  // AI 智能体页面路由已注释下线（见 src/pages.json），暂不跳转。
-  // uni.navigateTo({ url: '/pages/awareness/aiApply' });
+  uni.navigateTo({ url: '/pages/awareness/aiApply' });
 };
 
 const fetchApplyStatus = async () => {
-  if (isLoading.value) return;
-  isLoading.value = true;
+  const generation=++revision, session=owner();
+  applyStatus.value=APPLY_STATUS.not_apply;jumpUrl.value='';remark.value='';
+  if(!user.token){isLoading.value=false;return false;}
+  isLoading.value=true;
   try {
-    const result: any = await getAiLabStatus();
-    if (result && typeof result.status === 'number') {
-      applyStatus.value = result.status as APPLY_STATUS;
-      jumpUrl.value = result.jumpUrl || '';
-      remark.value = result.remark || '';
+    const result:any=await getAiLabStatus({custom:{toast:false,catch:true}});
+    if(generation!==revision||session!==owner())return false;
+    if(result&&typeof result.status==='number'){
+      applyStatus.value=result.status as APPLY_STATUS;jumpUrl.value=result.jumpUrl||'';remark.value=result.remark||'';return true;
     }
-  } catch (error) {
-    console.warn('[AiLab] 获取申请状态失败', error);
-  } finally {
-    isLoading.value = false;
-  }
+    return false;
+  } catch { return false; }
+  finally {if(generation===revision)isLoading.value=false;}
 };
-
-onLoad(() => uni.$on('refreshAiStatus', fetchApplyStatus));
-onShow(fetchApplyStatus);
-onUnload(() => uni.$off('refreshAiStatus', fetchApplyStatus));
+watch(owner,()=>{void fetchApplyStatus();},{flush:'sync'});
+onMounted(()=>{uni.$on('refreshAiStatus',fetchApplyStatus);void fetchApplyStatus();});
+onShow(()=>{void fetchApplyStatus();});
+onUnmounted(()=>{revision++;uni.$off('refreshAiStatus',fetchApplyStatus);});
 </script>
 
 <template>
   <view
+    v-if="!approvedOnly || (!isLoading && applyStatus === APPLY_STATUS.passed)"
     class="ai-lab-container"
     :class="{ disabled: isLoading || isOpeningH5 || applyStatus === APPLY_STATUS.applying }"
   >
-    <AiHealthAgentEntry @tap="handleApplyClick" />
-    <view class="ai-lab-action" @tap.stop="handleApplyClick">
+    <button v-if="textOnly" class="v2-text-entry" @tap="handleApplyClick"><text>录音不可用，改用文字</text><uv-icon name="arrow-right" size="13" color="#225b83"/></button><view v-else-if="v2" class="v2-xiaoqing" role="button" aria-label="与小轻聊聊" @tap="handleApplyClick"><image :src="companionLogo" mode="aspectFit"/><view><text class="v2-xiaoqing__title">小轻，陪你一起看</text><text class="v2-xiaoqing__copy">从你关心的事聊起</text></view><text>›</text></view><AiHealthAgentEntry v-else @tap="handleApplyClick" />
+    <view v-if="!v2" class="ai-lab-action" @tap.stop="handleApplyClick">
       <text>{{ actionText }}</text>
     </view>
     <!-- 审核要求：AI 输出的定位与医疗边界必须在 App 内可见。 -->
     <view class="ai-lab-disclaimer">
       <text>{{ t('AI 内容仅用于健康趋势参考，不构成医疗诊断或治疗建议；如有身体不适，请及时就医。') }}</text>
     </view>
-  </view>
+  </view><button v-else-if="approvedOnly&&introduction&&!isLoading" class="v2-service-intro" @tap="serviceIntroduction">了解小轻服务与申请 ›</button>
 </template>
 
 <style lang="scss" scoped>
@@ -181,7 +190,6 @@ onUnload(() => uni.$off('refreshAiStatus', fetchApplyStatus));
   justify-content: center;
   box-shadow: 0 6rpx 18rpx rgba(46, 112, 252, 0.1);
 }
-
 .ai-lab-disclaimer {
   padding: 16rpx 8rpx 0;
   color: #979797;
@@ -190,3 +198,9 @@ onUnload(() => uni.$off('refreshAiStatus', fetchApplyStatus));
   text-align: center;
 }
 </style>
+
+<style scoped>.v2-xiaoqing{display:flex;align-items:center;gap:24rpx;padding:28rpx 24rpx;margin:28rpx 0;background:#e3eff5;border-radius:28rpx;color:#24485c;min-height:64px}.v2-xiaoqing image{width:100rpx;height:100rpx;flex-shrink:0}.v2-xiaoqing>view{flex:1;min-width:0}.v2-xiaoqing__title{display:block;font-size:var(--v2-body-size,30rpx);line-height:1.6}.v2-xiaoqing__copy{display:block;font-size:var(--v2-caption-size,25rpx);color:#586a7d;line-height:1.7;margin-top:8rpx}</style>
+
+<style scoped>.v2-text-entry{display:flex;justify-content:space-between;align-items:center;gap:20rpx;flex-wrap:wrap;width:100%;min-height:100rpx;padding:26rpx 0;margin:0;border-radius:0;border-bottom:1rpx solid #dce5eb;background:transparent;color:#163348;text-align:left;font-size:var(--v2-body-size,32rpx);line-height:1.7}.v2-text-entry::after{border:0}</style>
+
+<style scoped>.v2-service-intro{background:transparent;color:#225b83;border-radius:0;min-height:44px;padding:20rpx 0;margin:18rpx 0;text-align:left;font-size:var(--v2-caption-size,26rpx);line-height:1.8}.v2-service-intro::after{border:0}</style>

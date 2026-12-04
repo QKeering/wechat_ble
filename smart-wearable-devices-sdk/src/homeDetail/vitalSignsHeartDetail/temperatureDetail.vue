@@ -11,11 +11,16 @@ import type { heartRateDetail, Point } from '@/types/api/homeDetail';
 import type { HistoryPageSilentRequestConfig } from '@/composables/useRingBusinessHistoryPageSync';
 import { cloneDeep } from 'lodash-es';
 import { useUserStore } from '@/stores/user';
-import { buildDailyDetailTimeTicks, buildDetailChartAxis, buildDetailRangeTimeTicks } from './detailTimeAxis';
-import { useVitalDetailSummaryRefresh } from './useVitalDetailSummaryRefresh';
-
+import { useRingStore } from '@/stores';
+import { resolveRingProtocol } from '@/sdk/ring-ble';
+import { buildDailyDetailTimeTicks, buildDetailRangeTimeTicks } from './detailTimeAxis';
 const { t } = useI18n();
 const userStore = useUserStore();
+const ringStore = useRingStore();
+const isCurrentRwRing = () =>
+  [userStore.deviceInfo, ringStore.deviceInfo, ringStore.boundDevice].some(
+    (device) => device && resolveRingProtocol(device as any) === 'rw'
+  );
 import echarts from '@/utils/echarts';
 const getVitalDetailSilentRequestConfig = (): HistoryPageSilentRequestConfig => ({
   timeout: 90000,
@@ -25,10 +30,11 @@ const getVitalDetailSilentRequestConfig = (): HistoryPageSilentRequestConfig => 
 const chartRefT = ref<any>(null);
 
 // 滑动日期相关
-const list = computed<string[]>(() => [t('日'), t('周'), t('月')]);
+const list = ref<string[]>(['日', '周', '月']);
 const current = ref<number>(0);
 const currentName = ref('day');
 const currentList = ref<string[]>(['day', 'week', 'month']);
+list.value = ['日', '周', '月'];
 const offset = ref<number>(0);
 
 const scrollTop = ref<number>(0);
@@ -46,9 +52,10 @@ const heartRateList = ref([
 
 const heartRateObj = ref<heartRateDetail>({});
 const chartData = ref<Point[]>([]);
-const chartAxis = computed(() => buildDetailChartAxis(chartData.value, currentName.value, heartRateObj.value));
 const chartTimeTicks = computed(() =>
-  currentName.value === 'day' ? buildDailyDetailTimeTicks() : buildDetailRangeTimeTicks(chartAxis.value.xData)
+  currentName.value === 'day'
+    ? buildDailyDetailTimeTicks()
+    : buildDetailRangeTimeTicks((chartData.value || []).map((item: any) => String(item?.time ?? item?.recordTime ?? '')))
 );
 const normalizeTemperatureDisplay = (value: unknown) => {
   if (value === null || value === undefined || value === '') return 0;
@@ -161,16 +168,31 @@ const nextDay = async () => {
       initChart(chartRefT.value.chartRef);
     }
   } else {
-    (uni as any).$uv.toast(t('不能导航到未来的日期'));
+    (uni as any).$uv.toast('不能导航到未来的日期');
   }
 };
 const getProcessedOption = () => {
   // 深拷贝原option
   const newOption = cloneDeep(activeEchartOption.value) as any;
-  // 横轴按真实时间排布：日视图固定 00:00-24:00，周/月视图覆盖完整区间，
-  // 没有数据的时段留 null（不画柱子），避免把有数据的那几个小时拉伸铺满整条横轴。
-  const axis = chartAxis.value;
-  const fullXData = axis.xData;
+  // 使用实际数据而不是测试数据
+  // 1. 根据数据生成完整的x轴数据，如果没有数据则生成24小时数据
+  let fullXData: string[];
+  let fullSeriesData: number[];
+
+  if (chartData.value && chartData.value?.length > 0) {
+    // 有数据时使用实际数据
+    fullXData = chartData.value.map((item: Point) => item.time?.toString() || '00:00');
+    fullSeriesData = chartData.value.map((item) => Number(item.value) || 0);
+  } else {
+    // 没有数据时生成24小时的默认数据
+    fullXData = Array.from({ length: 24 }, (_, i) => {
+      const hour = i.toString().padStart(2, '0');
+      return `${hour}:00`;
+    });
+    fullSeriesData = chartData.value.map((item) => Number(item.value) || 0);
+  }
+  // const fullXData = chartData.value.map((item: Point) => item.time?.toString() || '00:00');
+  // const fullSeriesData = chartData.value.map((item) => Number(item.value) || 0);
   const startColor = '#e9f7ee';
   const endColor = '#69ca8d';
 
@@ -186,28 +208,77 @@ const getProcessedOption = () => {
     const rgb = startRgb.map((c, i) => Math.round(c + (endRgb[i] - c) * percent));
     return `rgb(${rgb.join(',')})`;
   };
-  const lastIndex = Math.max(1, fullXData.length - 1);
-  const seriesData = axis.seriesData.map((value, index) => {
-    if (value === null) return null;
-    // 柱子颜色按一天中的位置渐变，而不是按样本序号。
+  // const seriesData = test1;
+  const seriesData = fullSeriesData.map((value, index) => {
+    // 处理单个数据点的情况
+    let percent = 0.5; // 默认使用中间颜色
+
+    if (fullSeriesData.length > 1) {
+      // 多个数据点时正常计算百分比
+      percent = index / (fullSeriesData.length - 1);
+    }
+
+    // 生成纯色（随索引增加，颜色越来越深）
+    const solidColor = mixColors(percent);
+
     return {
-      value,
-      itemStyle: { color: mixColors(index / lastIndex) }
+      value: value,
+      // 每个柱子单独设置纯色
+      itemStyle: { color: solidColor }
     };
   });
-  // 替换xAxis.data和series.data为按时间对齐后的数据
+  // 替换xAxis.data和series.data为扩展后的数据
   newOption.xAxis.data = fullXData;
   newOption.series[0].data = seriesData;
-  newOption.grid = {
-    ...(newOption.grid || {}),
-    left: 46,
-    right: 12,
-    bottom: 18,
-    containLabel: false
-  };
 
-  // 详情卡片使用独立的时间刻度层，避免 ECharts 标签和页面刻度重复。
-  newOption.xAxis.axisLabel = { ...(newOption.xAxis.axisLabel || {}), show: false };
+  newOption.xAxis.axisLabel = {
+    ...newOption.xAxis.axisLabel,
+    interval: 0,
+    formatter: (value: string, index: number) => {
+      const dataLength = newOption.xAxis.data.length;
+      // 如果数据长度为24，则只显示指定刻度
+      if (dataLength === 24) {
+        return [0, 6, 12, 18, 23].includes(index) ? value : '';
+      } else {
+        // 数据长度不为24时，显示两端和部分中间刻度
+        const firstIndex = 0;
+        const lastIndex = dataLength - 1;
+
+        // 总是显示第一个和最后一个刻度
+        if (index === firstIndex || index === lastIndex) {
+          return value;
+        }
+
+        // 根据数据长度决定中间显示几个刻度
+        if (dataLength <= 5) {
+          // 数据很少时，显示所有刻度
+          return value;
+        } else if (dataLength <= 10) {
+          // 中等长度数据，显示中间1个刻度
+          const midIndex = Math.floor(dataLength / 2);
+          return index === midIndex ? value : '';
+        } else {
+          // 较长数据，显示中间2个刻度（四等分点）
+          const midIndex = Math.floor(dataLength / 2);
+          const quarter1 = Math.floor(dataLength / 4);
+          const quarter3 = Math.floor((dataLength * 3) / 4);
+          return index === quarter1 || index === quarter3 || index === midIndex ? value : '';
+        }
+      }
+    }
+  };
+  // // 针对单个数据点的特殊处理
+  // if (fullSeriesData.length === 1) {
+  //   // 显示数据点标记
+  //   newOption.series[0].symbol = 'circle';
+  //   newOption.series[0].symbolSize = 6;
+  //   // 显示tooltip以便查看数据
+  //   newOption.tooltip.show = true;
+  // }
+  // else {
+  //   // 多个数据点时使用默认配置
+  //   newOption.series[0].symbol = 'none';
+  // }
   return newOption;
 };
 const initChart = async (chartRef: any) => {
@@ -255,28 +326,20 @@ const getTemperatureDetail = async () => {
 const leftClick = () => {
   uni.navigateBack();
 };
-const {
-  register: registerSummaryRefresh,
-  unregister: unregisterSummaryRefresh,
-  refreshIfSummaryBecameReady
-} = useVitalDetailSummaryRefresh({
-  currentDate,
-  currentName,
-  reload: getTemperatureDetail
-});
 onLoad(async (options) => {
-  const loadStartedAt = Date.now();
-  registerSummaryRefresh();
+  if (isCurrentRwRing()) {
+    uni.showToast({ title: '当前 RW 戒指不支持体温测量', icon: 'none' });
+    uni.navigateBack();
+    return;
+  }
   currentName.value = currentList.value[current.value];
   temperature.value = normalizeTemperatureDisplay(options?.temperature);
   await getTemperatureDetail();
-  refreshIfSummaryBecameReady(loadStartedAt);
 });
 onPageScroll((e) => {
   scrollTop.value = e.scrollTop;
 });
 onUnload(() => {
-  unregisterSummaryRefresh();
   if (chartRefT.value && chartRefT.value.chartRef) {
     chartRefT.value.chartRef.dispose();
   }
@@ -320,14 +383,14 @@ onUnload(() => {
               <text class="fs-24 ml-10">°C</text>
             </view>
           </view>
-          <view class="status-tag" :class="statusClass">{{ t(temperatureText) }}</view>
+          <view class="status-tag" :class="statusClass">{{ temperatureText }}</view>
         </view>
       </view>
       <view class="mt-30">
         <homeHeartChart
           ref="chartRefT"
-          :card-title="t('指标数据')"
-          :stats="heartRateList.map((item) => ({ ...item, label: t(item.label) }))"
+          card-title="指标数据"
+          :stats="heartRateList"
           :showRigntBox="false"
           :showChartTitle="false"
           :showButtomCard="false"

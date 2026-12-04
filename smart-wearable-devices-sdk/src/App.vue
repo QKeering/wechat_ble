@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { onLaunch, onShow, onHide } from '@dcloudio/uni-app';
 import { useRingBLE } from '@/composables/useRingBLE';
+import { getBindInfo } from '@/common/api/device';
 import { useRingBusinessController } from '@/composables/useRingBusinessController';
 import { isMeasurementIntentPending } from '@/composables/useRingMeasurementGate';
+import { useRingStore } from '@/stores/ring';
 import { useUserStore } from '@/stores/user';
 import { refreshAppForegroundSessionId } from '@/utils/appForegroundSession';
 import { appendRingDiagnosticLog } from '@/utils/ringDiagnosticLog';
+import { hasBoundRingIdentity } from '@/utils/ringBinding';
 import { QKEER_BUILD_INFO } from '@/utils/buildInfo';
 import { refreshSystemLocale, syncTabBarLocale } from '@/i18n';
 import {
@@ -171,7 +174,18 @@ onShow((options: any) => {
           if (!canProbeLink) {
             ring.resumeRuntimeRecovery();
             resumeBusinessAutoRefresh();
-            await restoreLastBusinessDevice({ refreshAfterRestore: false });
+            // 冷启动时 Pinia 里还没有绑定设备，直接回连会被 SDK 当作「从未绑定」跳过。
+            // 只回连后端确认过的绑定；隐私授权被拒时 SDK 会自行熔断，不会形成 page-show 授权循环。
+            const boundDevice = await getBindInfo();
+            if (isStaleResume()) return;
+            if (hasBoundRingIdentity(boundDevice)) {
+              useRingStore().setBoundDevice(boundDevice);
+              await restoreLastBusinessDevice({ refreshAfterRestore: false });
+            } else {
+              appendRingDiagnosticLog('APP', 'foreground-ring-restore-skip', {
+                reason: 'no-confirmed-bound-device'
+              });
+            }
             return;
           }
           // 恢复开关仍挂起时 reconnect() 会被拦截，体检/原地补齐期间用 token 放行。
@@ -349,6 +363,7 @@ onHide(() => {
 @import '@/uni_modules/uv-ui-tools/index.scss';
 @import '@/styles/utils.scss';
 @import '@/styles/agent.scss';
+@import '@/styles/appearance-v13.scss';
 
 page {
   color: #010101;

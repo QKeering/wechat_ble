@@ -11,7 +11,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBackPress, onLoad } from '@dcloudio/uni-app';
+import { onBackPress, onLoad, onUnload } from '@dcloudio/uni-app';
 import { ref } from 'vue';
 import { useUserStore } from '@/stores/user';
 import { t } from '@/i18n';
@@ -19,7 +19,14 @@ import { requestH5Ticket } from '@/common/api/aiLab';
 
 const userStore = useUserStore();
 const url = ref('');
-let leavingWebView = false;
+let leavingWebView = false,webViewActive=true;
+onUnload(()=>{webViewActive=false;url.value='';});
+let recoveringAccess=false;
+function recoverXiaoqingAccess(){
+ if(!webViewActive||leavingWebView||recoveringAccess)return;
+ recoveringAccess=true;url.value='';
+ uni.redirectTo({url:'/pagesA/mines/v2Center?section=accessRecovery',fail:()=>{recoveringAccess=false;uni.navigateBack({fail:()=>uni.reLaunch({url:'/pages/awareness/awareness'})});}});
+}
 
 const leaveWebViewPage = () => {
   if (leavingWebView) return;
@@ -60,7 +67,8 @@ const handleWebViewError = (event: any) => {
   uni.showToast({ title: t('页面加载失败，请稍后重试'), icon: 'none' });
 };
 
-onBackPress(() => {
+onBackPress((event) => {
+  if(event.from==='navigateBack')return false;
   leaveWebViewPage();
   return true;
 });
@@ -75,7 +83,7 @@ function getTodaysVersion() {
 }
 
 const XIAOQING_TODAY_SCENE_ID = 'xiaoqing_today';
-const buildXiaoqingTicketUrl = (value: string, ticket: string) => {
+const buildXiaoqingTicketUrl = (value: string, ticket: string, sceneId = XIAOQING_TODAY_SCENE_ID) => {
   const source = String(value || '').trim();
   const hashIndex = source.indexOf('#');
   const hash = hashIndex >= 0 ? source.slice(hashIndex + 1) : '';
@@ -86,13 +94,14 @@ const buildXiaoqingTicketUrl = (value: string, ticket: string) => {
     .split('&')
     .filter(Boolean)
     .filter((item) => !['ticket', 'tab', 'sceneid'].includes(decodeURIComponent(item.split('=', 1)[0] || '').toLowerCase()));
-  const query = [...retained, `ticket=${encodeURIComponent(ticket)}`, 'tab=today', `sceneId=${XIAOQING_TODAY_SCENE_ID}`].join('&');
-  const hashTicket = `ticket=${encodeURIComponent(ticket)}&sceneId=${XIAOQING_TODAY_SCENE_ID}`;
+  const query = [...retained, `ticket=${encodeURIComponent(ticket)}`, 'tab=today', `sceneId=${encodeURIComponent(sceneId)}`].join('&');
+  const hashTicket = `ticket=${encodeURIComponent(ticket)}&sceneId=${encodeURIComponent(sceneId)}`;
   const nextHash = hash ? `${hash}${hash.includes('?') ? '&' : '?'}${hashTicket}` : hashTicket;
   return `${base}?${query}#${nextHash}`;
 };
 
 onLoad(async (options: any) => {
+  if(!webViewActive)return;
   // 获取用户ID
   const userId = userStore.userInfo?.id || '';
 
@@ -105,19 +114,29 @@ onLoad(async (options: any) => {
   // - url: 完整的URL（会覆盖其他参数）
   // - route: 路由路径（如 'aiPet' 或 '#/aiPet'）
   // - path: 与route相同，别名
-  const handoffId = String(options?.handoff || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  const rawHandoff=options?.handoff;
+  if(rawHandoff!=null&&(typeof rawHandoff!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(rawHandoff.trim()))){recoverXiaoqingAccess();return;}
+  const handoffId = typeof rawHandoff==='string'?rawHandoff.trim():'';
   const handoffStorageKey = handoffId ? `qkeer:webview-handoff:${handoffId}` : '';
   let handedOffUrl = '';
   if (handoffStorageKey) {
     try {
-      handedOffUrl = String(uni.getStorageSync(handoffStorageKey) || '').trim();
+      const saved=uni.getStorageSync(handoffStorageKey);
+      handedOffUrl = typeof saved==='string'?saved.trim():'';
     } catch {
       handedOffUrl = '';
     }
     uni.removeStorage({ key: handoffStorageKey });
   }
-  let fullUrl = handedOffUrl || decodeURIComponent(options?.url || '');
-  let hashRoute = decodeURIComponent(options?.route || options?.path || '');
+  if(handoffStorageKey&&!handedOffUrl){recoverXiaoqingAccess();return;}
+  let fullUrl='',hashRoute='';
+  try{
+    fullUrl=handedOffUrl;
+    if(!fullUrl){if(options?.url!=null&&typeof options.url!=='string')throw Error('invalid entry');fullUrl=decodeURIComponent(options?.url||'');}
+    if(!fullUrl){const route=options?.route??options?.path??'';if(typeof route!=='string')throw Error('invalid route');hashRoute=decodeURIComponent(route);}
+  }catch{recoverXiaoqingAccess();return;}
+  if(String(options?.xiaoqingTicket||'')==='1'&&!fullUrl){recoverXiaoqingAccess();return;}
+
 
   // 如果hashRoute不以#开头，添加#
   if (hashRoute && !hashRoute.startsWith('#') && !hashRoute.startsWith('/')) {
@@ -135,23 +154,32 @@ onLoad(async (options: any) => {
 
   // 如果传入了完整URL，直接使用
   if (fullUrl) {
-    const isXiaoqingUrl = /^https:\/\/sh\.qkeering\.com\/xiaoqin(?:g)?(?:\/|[?#]|$)/i.test(fullUrl);
+    const isXiaoqingUrl = /^https:\/\/sh\.qkeering\.com\/(?:xiaoqin|xiaoqing|xiaoqing2|xiaoqing3)(?:\/|[?#]|$)/i.test(fullUrl);
+    const sceneId = /^https:\/\/sh\.qkeering\.com\/xiaoqing3(?:\/|[?#]|$)/i.test(fullUrl)
+      ? 'xiaoqing_v3' : XIAOQING_TODAY_SCENE_ID;
+    const needsFreshXiaoqingTicket = String(options?.xiaoqingTicket || '') === '1' || isXiaoqingUrl;
+    if(needsFreshXiaoqingTicket&&!isXiaoqingUrl){recoverXiaoqingAccess();return;}
     let hasTicket = /(?:[?&#]|%3F|%23|%26)ticket=/i.test(fullUrl);
     // Do not depend on a route marker to authenticate Xiaoqing. Some WeChat
     // environments drop secondary route parameters while retaining the H5 URL.
     // The destination URL itself is authoritative and is already restricted to
     // the trusted Xiaoqing host/path.
-    if (isXiaoqingUrl && !hasTicket) {
+    if (needsFreshXiaoqingTicket) {
+      const ticketOwner=JSON.stringify([userStore.userInfo?.id,userStore.token]);
       try {
-        const response: any = await requestH5Ticket({ sceneId: XIAOQING_TODAY_SCENE_ID });
-        const ticket = String(response?.ticket || response?.data?.ticket || '').trim();
+        const response: any = await requestH5Ticket({ sceneId });
+        if(!webViewActive||leavingWebView)return;
+        if(ticketOwner!==JSON.stringify([userStore.userInfo?.id,userStore.token])){recoverXiaoqingAccess();return;}
+        const rawTicket=response?.ticket??response?.data?.ticket;
+        const ticket=typeof rawTicket==='string'?rawTicket.trim():'';
         if (!ticket) throw new Error('H5 ticket 为空');
-        fullUrl = buildXiaoqingTicketUrl(fullUrl, ticket);
+        fullUrl = buildXiaoqingTicketUrl(fullUrl, ticket, sceneId);
         hasTicket = true;
       } catch (error) {
+        if(!webViewActive||leavingWebView)return;
         console.error('[WebView] 获取小轻登录票据失败', error);
         uni.showToast({ title: t('登录凭证获取失败，请稍后再试'), icon: 'none' });
-        setTimeout(() => uni.navigateBack(), 1200);
+        recoverXiaoqingAccess();
         return;
       }
     }
@@ -160,7 +188,7 @@ onLoad(async (options: any) => {
         source: handedOffUrl ? 'storage-handoff' : 'route-query'
       });
       uni.showToast({ title: t('登录参数传递失败，请重新进入'), icon: 'none' });
-      setTimeout(() => uni.navigateBack(), 1200);
+      recoverXiaoqingAccess();
       return;
     }
     url.value = fullUrl;

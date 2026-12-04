@@ -1,0 +1,16 @@
+{
+  "status": "passed",
+  "note": "Local simulator; no credential edits, health-record write calls or release. Native component events supplement browser pointer tests.",
+  "checks": [
+    "native-v13-save",
+    "native-historical-date",
+    "native-review-handoff",
+    "native-habit-report-return",
+    "native-calendar-open-and-return-captured",
+    "native-activity-layout",
+    "native-classic-rollback",
+    "native-v13-final-selection",
+    "native-v13-relaunch"
+  ],
+  "visualReview": "2026-10-25: unobstructed calendar has no native tab overlap; returning restores three tabs and retains historical date and trends. Screenshots containing live health values remain local and uncommitted."
+}

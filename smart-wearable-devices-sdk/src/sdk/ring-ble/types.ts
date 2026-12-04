@@ -52,6 +52,11 @@ export interface RingBleWriteDevice {
 export interface RingBleRuntime {
   getDeviceInfo: () => RingBleWriteDevice;
   onParsedData?: (parsed: RingParsedData) => void;
+  /**
+   * Raw BLE notification hook for internal protocol diagnostics. These bytes
+   * must not be treated as decoded health data without protocol validation.
+   */
+  onRawNotification?: (notification: RingBleRawNotification) => void;
   onDeviceReady?: (device: RingDeviceInfo) => void;
   onDisconnected?: (reason?: unknown) => void;
   onBluetoothReadyChange?: (ready: boolean) => void;
@@ -62,6 +67,16 @@ export interface RingBleRuntime {
   getBoundDevice?: () => Promise<RingBoundDevice | null | undefined>;
   bindDevice?: (payload: RingBindPayload) => Promise<unknown>;
   unbindDevice?: (payload: RingUnbindPayload) => Promise<unknown>;
+}
+
+export interface RingBleRawNotification {
+  protocol: RingProtocolKind;
+  deviceId?: string;
+  deviceName?: string;
+  serviceId?: string;
+  characteristicId?: string;
+  receivedAt: number;
+  raw: number[];
 }
 
 export type RingReconnectStatus = 'idle' | 'reconnecting' | 'success' | 'failed';

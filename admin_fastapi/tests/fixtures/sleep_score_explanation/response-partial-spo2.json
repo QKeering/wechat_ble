@@ -1,0 +1,348 @@
+{
+  "score": 76.2,
+  "level": "良好",
+  "requestId": "req_example_partial_spo2",
+  "algorithmVersion": "sleep-v4-duration-goal-20261117",
+  "calculationMode": "segments",
+  "metrics": {
+    "calculationMode": "segments",
+    "windowSource": "declared",
+    "windowStartTs": 1795276800,
+    "windowEndTs": 1795303800,
+    "windowSeconds": 27000,
+    "windowMinutes": 450.0,
+    "totalSleepSeconds": 21600,
+    "totalSleepMinutes": 360.0,
+    "awakeMinutes": 90.0,
+    "unknownSeconds": 0,
+    "unknownMinutes": 0.0,
+    "coverage": 1.0,
+    "minimumCoverage": 0.95,
+    "timingStatus": "complete",
+    "sleepEfficiency": 80.0,
+    "sleepEfficiencyUpperBound": 80.0,
+    "stageMinutes": {
+      "awake": 90.0,
+      "light": 252.0,
+      "deep": 108.0,
+      "rem": 0.0
+    },
+    "deepRemRatio": 0.3,
+    "wakeTimes": 2,
+    "averageHrv": 32.0,
+    "hrvCoverageSeconds": 21600,
+    "hrvCoverage": 1.0,
+    "receivedRecords": 0,
+    "receivedSegments": 6,
+    "effectiveIntervals": 6
+  },
+  "diagnostics": {
+    "version": "app-diagnostics-1.0",
+    "outcome": "complete",
+    "summary": "已生成睡眠评分；请同时查看数据质量说明。",
+    "issues": []
+  },
+  "scoreBreakdown": {
+    "duration": 18.2,
+    "deepRem": 15.0,
+    "efficiency": 14.0,
+    "wake": 11.0,
+    "hrv": 13.0,
+    "spo2": 5.0
+  },
+  "durationDetails": {
+    "mode": "goal",
+    "sufficiencyScore": 14.4,
+    "goalScore": 3.8,
+    "fallbackScore": 0.0,
+    "targetSleepMinutes": 480,
+    "actualSleepMinutes": 360.0,
+    "goalCompletionRatio": 0.75,
+    "goalShortfallMinutes": 120.0
+  },
+  "scoreExplanation": {
+    "version": "sleep-explanation-v1-20261122",
+    "algorithmVersion": "sleep-v4-duration-goal-20261117",
+    "requestId": "req_example_partial_spo2",
+    "calculatedAt": "2026-11-22T08:42:16+00:00",
+    "outcome": "scored",
+    "score": 76.2,
+    "maxScore": 100.0,
+    "level": "良好",
+    "summary": "本次得分主要受睡眠时长和睡眠效率影响。",
+    "topFactors": [
+      "duration",
+      "efficiency"
+    ],
+    "items": [
+      {
+        "key": "duration",
+        "title": "睡眠时长",
+        "score": 18.2,
+        "maxScore": 25.0,
+        "gapToMax": 6.8,
+        "dataStatus": "recorded",
+        "summary": "实际睡眠 360 分钟 · 目标完成 75.0%",
+        "explanation": [
+          "已记录浅睡、深睡和 REM 共 360 分钟，清醒和未分类时间不计入。",
+          "时长采用平滑连续曲线；7–9 小时为充足性满分区间，过短或过长均可能降低该项得分。",
+          "本项合计 18.2 分，按计算值保留一位小数。"
+        ],
+        "evidence": {
+          "mode": "goal",
+          "sufficiencyScore": 14.4,
+          "goalScore": 3.8,
+          "fallbackScore": 0.0,
+          "targetSleepMinutes": 480,
+          "actualSleepMinutes": 360.0,
+          "goalCompletionRatio": 0.75,
+          "goalShortfallMinutes": 120.0,
+          "sleepHours": 6.0,
+          "curveScoreBeforeRounding": 18.0,
+          "awakeMinutes": 90.0,
+          "unknownMinutes": 0.0
+        },
+        "rule": {
+          "id": "duration_goal",
+          "description": "round(C(h) × 20 / 25, 1) + round(5 × min(actualMinutes / targetMinutes, 1), 1)",
+          "parameters": {
+            "curveAnchorsHoursPoints": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                4.0,
+                3.0
+              ],
+              [
+                5.0,
+                10.0
+              ],
+              [
+                6.0,
+                18.0
+              ],
+              [
+                7.0,
+                25.0
+              ],
+              [
+                9.0,
+                25.0
+              ],
+              [
+                10.0,
+                18.0
+              ],
+              [
+                11.0,
+                10.0
+              ],
+              [
+                12.0,
+                3.0
+              ]
+            ],
+            "interpolation": "A + (B-A) × (3t²-2t³), t=(h-a)/(b-a)",
+            "aboveLastAnchorScore": 3,
+            "roundingDecimals": 1
+          }
+        },
+        "components": [
+          {
+            "key": "sufficiency",
+            "title": "时长充足性",
+            "score": 14.4,
+            "maxScore": 20.0,
+            "description": "按实际睡眠时长的连续曲线计分，得 14.4 分。"
+          },
+          {
+            "key": "goal",
+            "title": "个人目标达成",
+            "score": 3.8,
+            "maxScore": 5.0,
+            "description": "目标 480 分钟，完成度封顶 100%；目标项得 3.8 分。"
+          }
+        ]
+      },
+      {
+        "key": "deepRem",
+        "title": "深睡与 REM",
+        "score": 15.0,
+        "maxScore": 20.0,
+        "gapToMax": 5.0,
+        "dataStatus": "recorded",
+        "summary": "合计 108 分钟 · 占比约 30.0%",
+        "explanation": [
+          "占比 25% 至不足 35%，或大于 50% 至 55%，得 15 分。",
+          "按未取整占比匹配规则；分期依据来自设备记录。"
+        ],
+        "evidence": {
+          "ratio": 0.3,
+          "deepMinutes": 108.0,
+          "remMinutes": 0.0,
+          "actualSleepMinutes": 360.0
+        },
+        "rule": {
+          "id": "deep_rem_15",
+          "description": "占比 25% 至不足 35%，或大于 50% 至 55%，得 15 分。",
+          "parameters": {}
+        },
+        "components": []
+      },
+      {
+        "key": "efficiency",
+        "title": "睡眠效率",
+        "score": 14.0,
+        "maxScore": 20.0,
+        "gapToMax": 6.0,
+        "dataStatus": "recorded",
+        "summary": "实际睡眠占统计窗口约 80.0%",
+        "explanation": [
+          "实际睡眠 360 分钟 ÷ 统计窗口 450 分钟，按未取整效率计分。",
+          "睡眠效率 ≥75% 且 <85%，得 14 分。"
+        ],
+        "evidence": {
+          "percent": 80.0,
+          "actualSleepMinutes": 360.0,
+          "windowMinutes": 450.0,
+          "awakeMinutes": 90.0,
+          "unknownMinutes": 0.0
+        },
+        "rule": {
+          "id": "efficiency_14",
+          "description": "睡眠效率 ≥75% 且 <85%，得 14 分。",
+          "parameters": {}
+        },
+        "components": []
+      },
+      {
+        "key": "wake",
+        "title": "夜醒次数",
+        "score": 11.0,
+        "maxScore": 15.0,
+        "gapToMax": 4.0,
+        "dataStatus": "recorded",
+        "summary": "识别到 2 次符合条件的夜醒",
+        "explanation": [
+          "夜醒 2 次，得 11 分。",
+          "计数要求相邻分段连续、从睡眠转为清醒，且清醒分段活动值大于 10。缺少活动值时不会计入该次夜醒；记录次数可能与主观感受不同。"
+        ],
+        "evidence": {
+          "count": 2,
+          "activityThresholdExclusive": 10
+        },
+        "rule": {
+          "id": "wake_11",
+          "description": "夜醒 2 次，得 11 分。",
+          "parameters": {}
+        },
+        "components": []
+      },
+      {
+        "key": "hrv",
+        "title": "心率变异性 HRV",
+        "score": 13.0,
+        "maxScore": 15.0,
+        "gapToMax": 2.0,
+        "dataStatus": "recorded",
+        "summary": "睡眠期平均约 32.0 ms · 覆盖 100.0%",
+        "explanation": [
+          "HRV ≥32 且 <45 ms，得 13 分。",
+          "使用睡眠分段时长加权的设备 HRV；当前接口未使用个人历史基线。"
+        ],
+        "evidence": {
+          "averageMs": 32.0,
+          "coverage": 1.0,
+          "coverageMinimum": 0.3,
+          "defaultApplied": false,
+          "baselineUsed": false
+        },
+        "rule": {
+          "id": "hrv_population_13",
+          "description": "HRV ≥32 且 <45 ms，得 13 分。",
+          "parameters": {}
+        },
+        "components": []
+      },
+      {
+        "key": "spo2",
+        "title": "夜间血氧",
+        "score": 5.0,
+        "maxScore": 5.0,
+        "gapToMax": 0.0,
+        "dataStatus": "partial",
+        "summary": "睡眠期已记录最低血氧 97% · 本项 5 分",
+        "explanation": [
+          "睡眠期最低血氧 97%，对应扣分 0 分；下降事件代理对应扣分 0 分。",
+          "本项从 5 分扣除上述分数，最低为 0 分；本次得 5 分。",
+          "血氧范围描述依据实际采样值，不代表连续医学监测；下降事件代理不是临床 ODI 或 AHI。",
+          "整晚记录不满足完整采样条件，不能据此判断未记录时段的血氧。"
+        ],
+        "evidence": {
+          "assessed": true,
+          "defaultApplied": false,
+          "sleepNadir": 97.0,
+          "sleepCoverage": 0.0014,
+          "desaturationProxyPerHour": 0.0,
+          "eventAnalysisAvailable": true,
+          "nightSampling": {
+            "scope": "sleep_window_including_awake",
+            "windowStartTs": 1795276800,
+            "windowEndTs": 1795303800,
+            "validSamples": 2,
+            "invalidSamples": 0,
+            "minimum": 97.0,
+            "maximum": 98.0,
+            "maximumGapSeconds": 26970,
+            "continuityLimitSeconds": 60,
+            "samplingComplete": false,
+            "allSamplesWithin95To100": true
+          },
+          "wholeNightRangeTextEligible": false
+        },
+        "rule": {
+          "id": "spo2_measured",
+          "description": "最低血氧与下降事件分别扣分，合计扣分后本项最低为 0；数据不足时默认计 5 分。",
+          "parameters": {}
+        },
+        "components": []
+      }
+    ],
+    "dataNotes": [
+      "血氧采样不完整，描述仅适用于已记录数据。"
+    ]
+  },
+  "hrvCoverage": 1.0,
+  "hrvDegraded": false,
+  "dataQuality": "正常; 血氧有效样本 2 条，连续观测覆盖率 0.1%；下降事件仅为启发式代理",
+  "spo2": {
+    "provided": true,
+    "assessed": true,
+    "status": "available",
+    "receivedSamples": 2,
+    "validSamples": 2,
+    "duplicateSamples": 0,
+    "discardedSamples": 0,
+    "outsideSleepSamples": 0,
+    "observedSeconds": 30.0,
+    "coverage": 0.0014,
+    "eventAnalysisAvailable": true,
+    "score": 5,
+    "nadir": 97.0,
+    "desaturationProxyPerHour": 0.0,
+    "note": "血氧序列按现有启发式规则计分；下降事件代理不是临床 ODI/AHI，数据缺口不补值，未评估不代表正常。"
+  },
+  "interpretation": {
+    "status": "良好",
+    "statusCode": "good",
+    "isNormal": true,
+    "needImprove": false,
+    "summary": "本次得分主要受睡眠时长和睡眠效率影响。",
+    "suggestion": "可以查看影响本次得分的主要项目，并结合实际感受判断。",
+    "riskNotice": "该结果仅用于日常健康管理参考，不作为医学诊断。",
+    "normalRange": "80 分及以上为优秀，60 至不足 80 分为良好，40 至不足 60 分为一般，低于 40 分为较差",
+    "emotionTone": "放松"
+  }
+}

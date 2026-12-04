@@ -10,6 +10,7 @@ export interface FamilyMember {
   relation: FamilyRelation | string;
   phone?: string;
   avatar?: string;
+  status?: string;
   permissions?: Record<string, boolean>;
   deviceId?: string;
   deviceMac?: string;
@@ -208,6 +209,8 @@ export interface FamilyElderProfileResult {
 }
 
 export interface FamilyInviteResult {
+  scopeProtocol?: string;
+  permissionScope?: Record<string, boolean>;
   inviteCode: string;
   expireTime: string;
   miniProgramCodeUrl: string;
@@ -322,7 +325,7 @@ export const searchFamilyUser = (params: { phone: string }, config = {}): Promis
   (uni as any).$uv.http.get('/app/family/users/search', { params, ...config });
 
 export const createFamilyInvite = (
-  params: { inviteType: number; targetPhone?: string; elderUserId?: number; elderProfileId?: number; relationId?: number },
+  params: { inviteType: number; targetPhone?: string; elderUserId?: number; elderProfileId?: number; relationId?: number; scopeProtocol?: string; permissionScope?: Record<string, boolean> },
   config = {}
 ): Promise<FamilyInviteResult> => (uni as any).$uv.http.post('/app/family/invite', params, config);
 

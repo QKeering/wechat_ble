@@ -59,13 +59,20 @@ let systemName = 'Android 14';
 let writeFailure: unknown = null;
 let bluetoothAdapterAvailable = true;
 let bluetoothAdapterOpenCount = 0;
+let bluetoothAdapterOpenFailure: unknown = null;
 const serviceCache: Record<string, string> = {};
 (globalThis as any).uni = {
   getSystemInfoSync: () => ({ platform: systemPlatform, system: systemName, uniPlatform: 'mp-weixin' }),
   getBluetoothAdapterState: ({ success }: { success: (result: unknown) => void }) =>
     success({ available: bluetoothAdapterAvailable, discovering: false }),
-  openBluetoothAdapter: ({ success }: { success: (result: unknown) => void }) => {
+  openBluetoothAdapter: ({ success, fail }: { success: (result: unknown) => void; fail: (error: unknown) => void }) => {
     bluetoothAdapterOpenCount += 1;
+    if (bluetoothAdapterOpenFailure) {
+      const error = bluetoothAdapterOpenFailure;
+      bluetoothAdapterOpenFailure = null;
+      fail(error);
+      return;
+    }
     bluetoothAdapterAvailable = true;
     success({});
   },
@@ -82,7 +89,10 @@ const serviceCache: Record<string, string> = {};
   onBluetoothDeviceFound: (callback: (result: { devices: any[] }) => void) => {
     discoveredCallbacks.push(callback);
   },
-  startBluetoothDevicesDiscovery: ({ success }: { success: (result: unknown) => void }) => success({}),
+  startBluetoothDevicesDiscovery: ({ success }: { success: (result: unknown) => void }) => {
+    if (!discoveredCallbacks.length) throw new Error('Discovery listener must be installed before native scan starts.');
+    success({});
+  },
   stopBluetoothDevicesDiscovery: ({ success }: { success: (result: unknown) => void }) => success({}),
   getBluetoothDevices: () => undefined,
   createBLEConnection: ({ success }: { success: (result: unknown) => void }) => success({}),
@@ -139,6 +149,17 @@ if (Number(bluetoothAdapterOpenCount) !== 2 || !bluetoothAdapterAvailable) {
     `Legacy initBluetooth should open before state check on every initialization: ${JSON.stringify({ bluetoothAdapterOpenCount, bluetoothAdapterAvailable })}`
   );
 }
+bluetoothAdapterAvailable = true;
+bluetoothAdapterOpenFailure = { errMsg: 'openBluetoothAdapter:fail already opened' };
+let alreadyOpenReadyEvents = 0;
+const alreadyOpenAdapter = createLegacyRingAdapter(
+  { devices: { value: [] }, isScanning: { value: false } } as any,
+  { onBluetoothReadyChange: (available: boolean) => { if (available) alreadyOpenReadyEvents += 1; } } as any
+);
+await alreadyOpenAdapter.initBluetooth();
+if (alreadyOpenReadyEvents < 1 || !bluetoothAdapterAvailable) {
+  throw new Error('Legacy adapter should treat an already-open Bluetooth adapter response as ready.');
+}
 adapterStateCallbacks.length = 0;
 await adapter.startScan({ includeUnknown: true, timeoutMs: 1000 });
 discoveredCallbacks[0]?.({
@@ -147,6 +168,16 @@ discoveredCallbacks[0]?.({
       deviceId: 'scan-seen',
       name: 'SY03',
       advertisData: new Uint8Array([0xd6, 0x06, 0x02, 0x00, 0x81, 0x00, 0x52, 0x3e, 0, 0, 0, 0x05, 0x1b]).buffer
+    },
+    {
+      deviceId: '46:00:00:00:12:D9',
+      name: 'SY15-A',
+      advertisData: ''
+    },
+    {
+      deviceId: 'ios-random-device-id',
+      name: 'SY15-A',
+      advertisData: ''
     }
   ]
 });
@@ -158,6 +189,20 @@ if (typeof state.devices.value[0]?.lastSeenAt !== 'number') {
 
 if (state.devices.value[0]?.protocol !== 'rw' || state.devices.value[0]?.advertis?.macInfo !== '3E:00:00:00:05:1B' || state.devices.value[0]?.mac !== '3E:00:00:00:05:1B') {
   throw new Error(`Default legacy scan path should keep RW stable advertis identity: ${JSON.stringify(state.devices.value[0])}`);
+}
+
+const rwAndroidMacOnlyDevice = state.devices.value.find((device) => device.deviceId === '46:00:00:00:12:D9');
+if (
+  rwAndroidMacOnlyDevice?.protocol !== 'rw' ||
+  rwAndroidMacOnlyDevice?.uniMacId !== '46:00:00:00:12:D9' ||
+  rwAndroidMacOnlyDevice?.mac !== '46:00:00:00:12:D9'
+) {
+  throw new Error(`RW Android scan without advertisData should use the complete deviceId MAC: ${JSON.stringify(rwAndroidMacOnlyDevice)}`);
+}
+
+const rwIosRandomOnlyDevice = state.devices.value.find((device) => device.deviceId === 'ios-random-device-id');
+if (rwIosRandomOnlyDevice?.uniMacId || rwIosRandomOnlyDevice?.mac) {
+  throw new Error(`RW scan without advertisData must not promote a random platform id to MAC: ${JSON.stringify(rwIosRandomOnlyDevice)}`);
 }
 
 let bluetoothReady: boolean | null = null;

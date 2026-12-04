@@ -2125,6 +2125,27 @@ if (reconnectAdvertisOnlyCandidate?.deviceId !== 'rw-new-platform-id') {
   throw new Error('Reconnect scan fallback should match RW devices when the stored identity is only advertis macInfo.');
 }
 
+const reconnectRwCandidateFromLegacyFallbackBinding = findReconnectScanCandidate(
+  {
+    mac: '46:00:00:00:12:D9',
+    uniMacId: '46:00:00:00:12:D9',
+    name: '轻刻智能戒指',
+    protocol: 'legacy'
+  } as any,
+  [
+    {
+      deviceId: '46:00:00:00:12:D9',
+      name: 'SY15-A',
+      protocol: 'rw',
+      advertis: { macInfo: '46:00:00:00:12:D9' },
+      advertisHex: 'D60602008100524600000012D98043443330343630303032'
+    } as any
+  ]
+);
+if (reconnectRwCandidateFromLegacyFallbackBinding?.deviceId !== '46:00:00:00:12:D9') {
+  throw new Error('An exact fresh bound-MAC match should let the scanned SY/RW protocol replace a legacy fallback binding protocol.');
+}
+
 if (
   findReconnectScanCandidate({ name: 'SY03', protocol: 'rw' }, [
     { deviceId: 'rw-1', name: 'SY03', protocol: 'rw' },

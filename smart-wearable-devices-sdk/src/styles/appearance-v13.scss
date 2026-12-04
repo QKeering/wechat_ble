@@ -1,0 +1,163 @@
+// PM V13 visual tokens; scoped to explicitly selected template surfaces.
+.v13-page {
+  background: #fbf9f5;
+  color: #102640;
+  min-height: 100vh;
+  box-sizing: border-box;
+  font-family: 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Microsoft YaHei', sans-serif;
+  .v13-heading { display: block; font-size: 46rpx; line-height: 1.5; font-weight: 600; }
+  .v13-copy { display: block; font-size: 26rpx; line-height: 1.8; color: #586a7d; margin-top: 12rpx; }
+  .v13-content { padding: 48rpx 46rpx 70rpx; }
+  .v13-row { display: flex; align-items: center; justify-content: space-between; gap: 24rpx; min-height: 116rpx; padding: 18rpx 0; border-bottom: 1rpx solid #dce3ea; box-sizing: border-box; font-size: 30rpx; }
+  .v13-row:active { opacity: .72; }
+  .v13-row__caption { display: block; font-size: 25rpx; line-height: 1.7; color: #586a7d; margin-top: 8rpx; }
+  button:active { opacity: .8; }
+}
+
+// The Mine journey includes family sharing, forms, device settings and help.
+// Opt-in roots keep all classic declarations intact. Semantic warning/success
+// colors and charts remain unchanged; only surfaces and action colors are shared.
+.v13-page.v13-subpage {
+  min-height: 100vh;
+  background: #fbf9f5 !important;
+  color: #102640;
+  padding-left: 46rpx !important;
+  padding-right: 46rpx !important;
+  padding-bottom: calc(64rpx + env(safe-area-inset-bottom));
+  font-size: 30rpx;
+  line-height: 1.6;
+  .card, .state-card, .section-card, .invite-card, .form-card,
+  .intro-card, .device-card, .family-card, .sharing-card, .success-card,
+  .faq-card, .fallback-card, .section, .list, .bg-white {
+    background: #fff;
+    border-radius: 28rpx;
+    border: 1rpx solid #dce3ea;
+    box-shadow: none;
+    box-sizing: border-box;
+  }
+  .card, .state-card, .section-card, .invite-card, .form-card,
+  .intro-card, .device-card, .family-card, .sharing-card, .success-card,
+  .faq-card, .fallback-card { padding: 30rpx; }
+  .card-title, .section-title, .invite-title, .intro-title, .faq-title,
+  .page-title, .success-title { color: #102640; font-size: 38rpx; font-weight: 600; }
+  .card-desc, .section-desc, .invite-desc, .intro-desc, .faq-desc,
+  .state-desc, .empty-desc, .section-subtitle, .guide-desc, .privacy-note,
+  .guardian-status, .metric-label, .info-label, .item-desc, .device-id,
+  .section-note, .t-979797 { color: #586a7d; line-height: 1.7; }
+  .metric, .metric-card, .result-panel, .invite-preview,
+  .permission-empty, .description-input, .contact-input, .code-input,
+  .invite-code-row, .input, .textarea, .picker-text {
+    background: #f3f5f5;
+    color: #102640;
+    border-radius: 18rpx;
+  }
+  .metric-value, .info-value, .guardian-name, .item-title, .label,
+  .device-name, .name, .result-code, .bound-device-name { color: #102640; }
+  .metric-value.blue, .edit-remark, .detail-anchor, .new-invite,
+  .bind-guide, .feedback-link, .example-toggle, .text-action { color: #2459b8; }
+  .member-pill, .option-chip, .category-item, .relation-item, .mode-card {
+    min-height: 44px;
+    box-sizing: border-box;
+    border-radius: 20rpx;
+  }
+  .member-pill.active, .category-item.active, .mode-card.active,
+  .option-chip.selected, .relation-item.active {
+    border-color: #2459b8;
+    background: #e6eef8;
+    color: #2459b8;
+  }
+  .avatar, .pending-avatar, .empty-orbit { background: #e6eef8; color: #2459b8; }
+  .member-pill.active .avatar, .invite-icon { background: #2459b8; color: #fff; }
+  .primary, .primary-button, .submit-button, .share-button, .accept-button,
+  .minor-button, .lookup, .self-check-button, .sync-action, .retry {
+    background: #2459b8;
+    color: #fff;
+    border-radius: 24rpx;
+    box-shadow: none;
+  }
+  .secondary, .secondary-button, .scan-button, .pending-accept,
+  .copy-button, .retry-search-button { background: #e6eef8; color: #2459b8; border-radius: 24rpx; }
+  button:not(.uv-reset-button) { min-height: 44px; font-size: 28rpx; }
+  button[disabled], .primary-button--disabled { background: #dce3ea; color: #586a7d; box-shadow: none; }
+  input, textarea { min-width: 0; box-sizing: border-box; font-size: 28rpx; }
+  input { min-height: 44px; }
+  .pending-item, .guardian-row, .permission-item, .info-item { border-color: #dce3ea; }
+  .bottom-action, .footer, .action-bar { background: #fbf9f5; padding-bottom: calc(24rpx + env(safe-area-inset-bottom)); }
+  .bgcWrapper { display: none; }
+}
+.v13-page.v13-family {
+  padding-top: 0;
+  .v13-header { margin-left: -46rpx; margin-right: -46rpx; }
+  .back, .edit-remark, .detail-anchor, .cancel-action, .new-invite, .bind-guide {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+  // Elder mode retains its larger type and semantic status colors.
+  .status-card, .status { border-radius: 28rpx; box-shadow: none; }
+  .status-title { font-weight: 600; }
+}
+
+// Keep the existing charts, date controls and score factors, changing only material.
+.v13-detail {
+  min-height: 100vh;
+  background: #fbf9f5;
+  color: #102640;
+  .bgcWrapper { display: none; }
+  .bg-white { background: #fff !important; border: 1rpx solid #e4e9ed; box-shadow: none; }
+  .r-50 { border-radius: 28rpx; }
+  .calendar-day { border-radius: 24rpx !important; background: #edf0ef; }
+  .calendar-day--selected { background: #2459b8 !important; }
+  .uv-navbar__content { background: #fbf9f5 !important; }
+}
+
+// V.2 reading tokens: inherit per-view preferences, including 150% text.
+.v13-page .v13-copy { font-size: var(--v2-caption-size, 26rpx) !important; }
+.v13-page .v13-heading { font-size: var(--v2-heading-size, 44rpx) !important; }
+.v13-page .v13-row { font-size: var(--v2-body-size, 32rpx) !important; flex-wrap: wrap; }
+.v13-page .v13-row__caption { font-size: var(--v2-caption-size, 26rpx) !important; }
+.v13-page.v13-subpage { background: #f5f9fb !important; }
+// Reduce decorative motion only when explicitly chosen; preserve static status text.
+.v2-reduced-motion view,.v2-reduced-motion text,.v2-reduced-motion image,.v2-reduced-motion button,.v2-reduced-motion scroll-view,.v2-reduced-motion canvas {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+// V.2 secondary surfaces; retain chart and warning semantics.
+.v13-page.v13-subpage {
+  color: #24485c;
+  .card, .state-card, .section-card, .invite-card, .form-card,
+  .intro-card, .device-card, .family-card, .sharing-card, .success-card,
+  .faq-card, .fallback-card, .section, .list { border: 0; background: #fff; }
+  .primary, .primary-button, .submit-button, .share-button, .accept-button,
+  .minor-button, .lookup, .self-check-button, .sync-action, .retry {
+    background: #dcebf2; color: #24485c; border: 0;
+  }
+  .secondary, .secondary-button, .scan-button, .pending-accept,
+  .copy-button, .retry-search-button { background: #edf4f7; color: #315f78; border: 0; }
+  button::after { border: 0; }
+  .member-pill.active, .category-item.active, .mode-card.active,
+  .option-chip.selected, .relation-item.active { border-color: transparent; background: #dcebf2; color: #24485c; }
+  .bottom-action, .footer, .action-bar { background: #f5f9fb; }
+}
+.v13-detail { background: #f5f9fb; .uv-navbar__content { background: #f5f9fb !important; } .bg-white { border: 0; } }
+
+// Family subpages inherit the same reading preferences as their parent.
+.v13-page.v13-family {
+  .label,.summary,.card-desc,.preview-desc,.permission-summary,.state-desc,.expire,.disabled-tip {font-size:var(--v2-caption-size,26rpx);line-height:1.8;overflow-wrap:anywhere;}
+  .inviter,.card-title,.preview-title {font-size:var(--v2-body-size,32rpx);line-height:1.7;overflow-wrap:anywhere;}
+  button,button[class] {font-size:var(--v2-body-size,32rpx);height:auto;min-height:44px;line-height:1.7;white-space:normal;overflow-wrap:anywhere;box-sizing:border-box;}
+  .code-row {flex-wrap:wrap;align-items:center;}
+  .code-input {min-width:0;min-height:44px;height:auto;font-size:var(--v2-body-size,32rpx);line-height:1.7;}
+  .lookup {min-width:88px;padding:16rpx;}
+}
+
+.v13-page.v13-mine-detail {
+  font-size:var(--v2-body-size,32rpx);
+  .card-title,.section-title,.intro-title,.faq-title,.page-title,.success-title {font-size:var(--v2-heading-size,44rpx);line-height:1.6;overflow-wrap:anywhere;}
+  .card-desc,.section-desc,.intro-desc,.faq-desc,.state-desc,.empty-desc,.section-subtitle,.guide-desc,.privacy-note,.info-label,.item-desc,.device-id,.section-note {font-size:var(--v2-caption-size,26rpx);line-height:1.8;overflow-wrap:anywhere;}
+  .info-value,.item-title,.label,.device-name,.name,.bound-device-name,.fs-28,.fs-30,.fs-32 {font-size:var(--v2-body-size,32rpx);line-height:1.7;overflow-wrap:anywhere;}
+  button,button[class] {font-size:var(--v2-body-size,32rpx);height:auto;min-height:44px;line-height:1.7;white-space:normal;overflow-wrap:anywhere;}
+  input,textarea {font-size:var(--v2-body-size,32rpx);line-height:1.7;}
+}

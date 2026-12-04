@@ -1,0 +1,13 @@
+{
+  "environment": "Local V3 synthetic QA browser, no real user data",
+  "observations": [
+    "Selected existing synthetic topic without scope write, returned to home retaining old topic.",
+    "Home -> WeChat continuation showed not configured. Association screen showed unverified identity and explicit scope/general options.",
+    "Association header returned WeChat continuation; second header returned original home, not previous topic chat."
+  ],
+  "limitations": [
+    "No external customer-service opening or messaging performed.",
+    "Actual native WeChat customer-service view P037 and all other provider states remain unverified.",
+    "Screenshots inspected inline via CUA; no saved screenshot file claimed."
+  ]
+}

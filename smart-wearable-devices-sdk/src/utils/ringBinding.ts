@@ -18,13 +18,13 @@ const getField = (source: Record<string, any> | null | undefined, ...keys: strin
   if (!source || typeof source !== 'object') return '';
   for (const key of keys) {
     if (Object.prototype.hasOwnProperty.call(source, key)) {
-      return `${source[key] || ''}`.trim();
+      return typeof source[key]==='string'?source[key].trim():'';
     }
   }
   const entries = Object.keys(source).map((key) => [normalizeFieldName(key), source[key]] as const);
   for (const key of keys) {
     const matched = entries.find(([name]) => name === normalizeFieldName(key));
-    if (matched) return `${matched[1] || ''}`.trim();
+    if (matched) return typeof matched[1]==='string'?matched[1].trim():'';
   }
   return '';
 };

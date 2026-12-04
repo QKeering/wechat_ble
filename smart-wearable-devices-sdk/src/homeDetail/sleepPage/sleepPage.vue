@@ -1,9 +1,18 @@
 <script setup lang="ts">
 // @ts-nocheck
+import RecordDateCalendar from '@/components/RecordDateCalendar.vue';
 import '@/homeDetail/i18n/pack';
 import { useI18n } from '@/i18n';
+import { useAppearance } from '@/appearance/useAppearance';
+import V13Header from '@/appearance/V13Header.vue';
+import V13SleepRecord from '@/appearance/V13SleepRecord.vue';
+const { isV13 } = useAppearance();
+const sleepRecordReturnLabel=()=>{const pages=getCurrentPages();return pages[pages.length-2]?.route==='pages/awareness/awareness'?'回到这晚的解读':'返回刚才的记录';};
+function returnFromV13SleepRecord(){uni.navigateBack({fail:()=>uni.switchTab({url:'/pages/health/health'})});}
+
 import { computed, ref } from 'vue';
 import { onLoad, onPageScroll, onShow, onPullDownRefresh, onUnload } from '@dcloudio/uni-app';
+import SleepInsight from './components/SleepInsight.vue';
 import sleepTime from '@/homeDetail/sleepPage/components/sleepTime.vue';
 import sleepRage from '@/homeDetail/sleepPage/components/sleepRage.vue';
 import sleepScore from '@/homeDetail/sleepPage/components/sleepScore.vue';
@@ -20,6 +29,8 @@ import { useRingBusinessHistoryPageSync } from '@/composables/useRingBusinessHis
 import { appendRingDiagnosticLog, RW_DIAGNOSTIC_BUILD_TAG } from '@/composables/useRwForegroundMeasurement';
 import { useUserStore } from '@/stores/user';
 import { useRingStore } from '@/stores';
+import { getGoalInfo } from '@/common/api/user';
+import { getSleepGoalMinutes, USER_GOAL_UPDATED_EVENT } from '@/utils/goalSettings';
 
 import type { sleepOverview, sleepDetail, sleepSegment, heartRateDetail, sleepNapType, sleepSummaryData } from '@/types/api/homeDetail';
 import {
@@ -39,10 +50,22 @@ import { usePopupFixer } from '@/hooks/usePopupFixer';
 import { resolveRingProtocol } from '@/sdk/ring-ble';
 import { normalizeSleepScore, publishSleepOverviewUpdate } from '@/utils/sleepOverview';
 import { HEALTH_METRICS_RECORDED_EVENT, type HealthMetricsRecordedPayload } from '@/utils/healthMetricsRefresh';
+import { isSuspiciousRwSleepRecord } from '@/utils/sleepDataQuality';
+import { hasQKeerL19SeDevice } from '@/utils/deviceCapabilities';
 
 const { t } = useI18n();
 
 const { isPopupActive, fixedPageStyle } = usePopupFixer();
+const isSleepFactorsOpen = ref(false);
+const v13MoreMetrics = ref(false);
+const openV13Review = () => {
+  uni.setStorageSync('qkeer:v13-review-date', formatLocalDate(selectedSleepPageDate.value));
+  uni.switchTab({ url: '/pages/health/health' });
+};
+const onSleepFactorsChange = (open: boolean) => {
+  isSleepFactorsOpen.value = open;
+  isPopupActive.value = open;
+};
 const ringBleBridge = useRingBusinessHistoryPageSync();
 const userStore = useUserStore();
 const ringStore = useRingStore();
@@ -62,17 +85,40 @@ const listData = ref<string[]>([
 ]);
 const getCurrentRingProtocol = () => resolveRingProtocol((ringStore.deviceInfo || userStore.deviceInfo || {}) as any);
 const isCurrentRwRing = () => getCurrentRingProtocol() === 'rw';
+const isCurrentTemperatureUnsupported = () =>
+  isCurrentRwRing() || hasQKeerL19SeDevice([ringStore.deviceInfo, ringStore.boundDevice, userStore.deviceInfo]);
 const visibleListData = computed(() =>
-  isCurrentRwRing() ? listData.value.filter((cardId) => cardId !== 'skinTemperature') : listData.value
+  isCurrentTemperatureUnsupported() ? listData.value.filter((cardId) => cardId !== 'skinTemperature') : listData.value
 );
 const visibleCards = ref<string[]>([]);
 const cardForm = ref({});
 
 const sleepOverviewObj = ref<sleepOverview>();
+const sleepGoalMinutes = ref<number | null>(null);
+const scoreSleepOverview = computed(() => ({ ...sleepOverviewObj.value, targetSleepMinutes: sleepGoalMinutes.value }));
+let goalLoadId = 0;
+const onSleepGoalUpdated = (payload: unknown) => {
+  const minutes = getSleepGoalMinutes(payload);
+  if (minutes == null) return; // A step-only update does not change the sleep goal.
+  goalLoadId += 1;
+  sleepGoalMinutes.value = minutes;
+};
+const loadSleepGoal = async () => {
+  const id = ++goalLoadId;
+  try {
+    const response = await getGoalInfo();
+    if (id === goalLoadId) sleepGoalMinutes.value = getSleepGoalMinutes(response);
+  } catch {
+    if (id === goalLoadId) sleepGoalMinutes.value = null;
+  }
+};
 const sleepDetailObj = ref<sleepDetail>();
 const sleepSegmentObj = ref<sleepSegment>();
 const heartRateObj = ref<heartRateDetail>();
 const hrvObj = ref<heartRateDetail>();
+const rawSleepHeartRate = ref({});
+const rawSleepHrv = ref({});
+const rawSleepTemperature = ref({});
 const oxyGenObj = ref<heartRateDetail>();
 const temperatureObj = ref<heartRateDetail>();
 const sleepNapList = ref<sleepNapType[]>([]);
@@ -420,7 +466,6 @@ const getDisplaySleepDurationMinutes = (detail?: sleepDetail, segment?: sleepSeg
   const overviewMinutes = getOverviewSleepDurationMinutes();
   const uniqueDetailMinutes = getUniqueSleepDetailDurationMinutes(detail);
   const sectionMinutes = getSleepSectionMainSleepMinutes(segment?.chartDataSection);
-
   if (isPlausibleMainSleepMinutes(detailMinutes) && !shouldPreferOverviewSleepDuration(detailMinutes)) {
     const fullerCandidate = [uniqueDetailMinutes, sectionMinutes, overviewMinutes].find(
       (minutes) => isPlausibleMainSleepMinutes(minutes) && minutes > detailMinutes + MAIN_SLEEP_OVERVIEW_TOLERANCE_MINUTES
@@ -439,6 +484,7 @@ const mainSleepAnalysis = computed(() => getMainSleepAnalysis(sleepDetailObj.val
 
 const displaySleepDetailObj = computed(() => {
   const detail = sleepDetailObj.value || {};
+  if ((detail as any).source === 'all-day-sleep-v1') return detail;
   const analysis = mainSleepAnalysis.value;
   const displayMinutes = getDisplaySleepDurationMinutes(detail as sleepDetail, sleepSegmentObj.value);
   return {
@@ -450,6 +496,7 @@ const displaySleepDetailObj = computed(() => {
 
 const displaySleepSegmentObj = computed(() => {
   const segment = sleepSegmentObj.value || {};
+  if ((segment as any).source === 'all-day-sleep-v1') return segment;
   const analysis = mainSleepAnalysis.value;
   const segmentSection = Array.isArray(segment.chartDataSection) ? segment.chartDataSection : [];
   const analysisSection = Array.isArray(analysis.chartDataSection) ? analysis.chartDataSection : [];
@@ -464,27 +511,9 @@ const displaySleepSegmentObj = computed(() => {
   };
 });
 
-const getSleepStageMinutes = (section: any[] | undefined, stageName: string) => {
-  if (!Array.isArray(section)) return 0;
-  return section.reduce((total, item: any) => (item?.time === stageName ? total + toPositiveNumber(item?.value) : total), 0);
-};
-
-const hasSuspiciousRwSleepData = computed(() => {
-  const overviewMinutes = getOverviewSleepDurationMinutes();
-  const displayMinutes = toPositiveNumber(displaySleepDetailObj.value?.sleepDuration);
-  const section = displaySleepSegmentObj.value?.chartDataSection;
-  return isSuspiciousRwSleepRecord({
-    protocol: getCurrentRingProtocol(),
-    durationMinutes: Math.max(overviewMinutes, displayMinutes),
-    awakeMinutes: getSleepStageMinutes(section, '清醒'),
-    awakeCount: (sleepOverviewObj.value as any)?.awakeCount
-  });
-});
-
-const isSleepQualityCard = (cardId: string) => ['sleepScore', 'sleepInterval', 'subjectiveSleepScore'].includes(cardId);
-
 const displaySleepTimelineSegmentObj = computed(() => {
   const segment = displaySleepSegmentObj.value || {};
+  if ((segment as any).source === 'all-day-sleep-v1') return segment;
   const analysis = mainSleepAnalysis.value;
   return {
     ...segment,
@@ -495,6 +524,29 @@ const displaySleepTimelineSegmentObj = computed(() => {
         : (segment as any).chartDataSection
   };
 });
+
+const getSleepStageMinutes = (section: Point[] | undefined, stageName: string) => {
+  if (!Array.isArray(section)) return 0;
+  return section.reduce((total, item: any) => {
+    return normalizeSleepStageText(item?.time ?? item?.name ?? item?.type) === stageName
+      ? total + toPositiveNumber(item?.value)
+      : total;
+  }, 0);
+};
+
+const hasSuspiciousRwSleepData = computed(() => {
+  const overviewMinutes = getOverviewSleepDurationMinutes();
+  const displayMinutes = toPositiveNumber(displaySleepDetailObj.value?.sleepDuration);
+  const section = displaySleepSegmentObj.value?.chartDataSection;
+  return isSuspiciousRwSleepRecord({
+    protocol: getCurrentRingProtocol(),
+    durationMinutes: Math.max(overviewMinutes, displayMinutes),
+    awakeMinutes: getSleepStageMinutes(section, '清醒'),
+    awakeCount: sleepOverviewObj.value?.awakeCount
+  });
+});
+
+const isSleepQualityCard = (cardId: string) => ['sleepScore', 'sleepInterval', 'subjectiveSleepScore'].includes(cardId);
 
 const getDisplayMetricNumber = (value: unknown) => {
   if (value == null || value === '') return null;
@@ -788,6 +840,9 @@ let sleepPageDeferredLoadTimer: any = null;
 const isCurrentSleepPageLoad = (loadId?: number) => loadId == null || loadId === sleepPageLoadId;
 
 const resetSleepPageDateData = () => {
+  rawSleepHeartRate.value = {};
+  rawSleepHrv.value = {};
+  rawSleepTemperature.value = {};
   sleepOverviewObj.value = undefined;
   sleepDetailObj.value = undefined;
   sleepSegmentObj.value = undefined;
@@ -888,7 +943,7 @@ const loadSleepPageData = async (currentDate = new Date(), options: { waitSecond
     { endpoint: 'sleep-nap', run: () => getSleepNapList(currentDate, loadId) },
     { endpoint: 'sleep-summary', run: () => getsleepSummaryData(currentDate, loadId) }
   ];
-  if (!isCurrentRwRing()) {
+  if (!isCurrentTemperatureUnsupported()) {
     secondaryTasks.splice(3, 0, { endpoint: 'sleep-temperature', run: () => getTemperatureDetail(currentDate, loadId) });
   } else {
     temperatureObj.value = undefined;
@@ -1048,6 +1103,7 @@ const getRatDetail = async (currentDate = new Date(), loadId?: number) => {
   });
   if (res && isCurrentSleepPageLoad(loadId)) {
     heartRateObj.value = normalized;
+    rawSleepHeartRate.value = getSleepPayloadObject(res) || {};
   }
 };
 // 获取心率变异性详情
@@ -1066,6 +1122,7 @@ const getHrvDetailData = async (currentDate = new Date(), loadId?: number) => {
   });
   if (res && isCurrentSleepPageLoad(loadId)) {
     hrvObj.value = normalized;
+    rawSleepHrv.value = getSleepPayloadObject(res) || {};
   }
 };
 // 获取血氧详情
@@ -1089,7 +1146,7 @@ const getOxyGenDetail = async (currentDate = new Date(), loadId?: number) => {
 
 // 获取温度详情
 const getTemperatureDetail = async (currentDate = new Date(), loadId?: number) => {
-  if (isCurrentRwRing()) {
+  if (isCurrentTemperatureUnsupported()) {
     if (isCurrentSleepPageLoad(loadId)) temperatureObj.value = undefined;
     appendSleepPageDiagnosticLog('sleep-page-temperature-skip', {
       reason: 'rw-device-no-temperature',
@@ -1116,6 +1173,15 @@ const getTemperatureDetail = async (currentDate = new Date(), loadId?: number) =
   }, requestConfig));
   if (res && isCurrentSleepPageLoad(loadId)) {
     temperatureObj.value = res;
+  }
+  // A separate sleep-window endpoint prevents all-day values being labelled sleep temperature.
+  try {
+    const sleepTemperature = await querySleepPage('sleep-window-temperature', currentDate, (requestConfig) =>
+      (uni as any).$uv.http.get('/app/data/sleep/temperatureDetail', { params: { date: isoDate }, ...requestConfig }));
+    if (isCurrentSleepPageLoad(loadId)) rawSleepTemperature.value = getSleepPayloadObject(sleepTemperature) || {};
+  } catch {
+    // Older deployments do not yet provide this endpoint. Never fall back to all-day temperature.
+    if (isCurrentSleepPageLoad(loadId)) rawSleepTemperature.value = {};
   }
 };
 // 获取小睡列表
@@ -1149,12 +1215,13 @@ const getsleepSummaryData = async (currentDate = new Date(), loadId?: number) =>
   }
 };
 const openTimePicker = () => {
+  if(isV13.value){uni.navigateTo({url:`/pagesA/mines/historyDate?date=${formatLocalDate(selectedSleepPageDate.value)}`,events:{selectedDate:(event:{date:string})=>{void confirm({fulldate:event.date});}}});return;}
   calendar.value.open();
 };
 const confirm = async (date: any) => {
   // 处理选择的日期，date可能是数组或单个日期对象
   let selectedDate;
-  selectedDate = new Date(date.fulldate);
+  selectedDate = new Date(`${date.fulldate}T12:00:00`);
   const todayEnd = new Date();
   todayEnd.setHours(23, 59, 59, 999);
   if (Number.isNaN(selectedDate.getTime()) || selectedDate.getTime() > todayEnd.getTime()) {
@@ -1199,13 +1266,14 @@ const handleHealthMetricsRecorded = (payload?: HealthMetricsRecordedPayload) => 
   void loadSleepPageDataWithDiagnostics(new Date(), { trigger: 'metrics-recorded-event' });
 };
 onLoad((options) => {
+  uni.$on(USER_GOAL_UPDATED_EVENT, onSleepGoalUpdated);
   uni.$off(HEALTH_METRICS_RECORDED_EVENT, handleHealthMetricsRecorded);
   uni.$on(HEALTH_METRICS_RECORDED_EVENT, handleHealthMetricsRecorded);
   // 统一转换为数字并设置默认值，普通入口无参数时默认加载今天。
   const rawDayIndex = options?.selectedDayIndex;
   const parsedDayIndex = rawDayIndex !== undefined && rawDayIndex !== '' ? Number(rawDayIndex) : 2;
-  const dayIndex = Number.isFinite(parsedDayIndex) ? parsedDayIndex : 2;
-  selectedDayIndex.value = dateList.value[dayIndex] ? dayIndex : 2;
+  const dayIndex = rawDayIndex === undefined && options?.selectedDate ? 3 : Number.isFinite(parsedDayIndex) ? parsedDayIndex : 2;
+  selectedDayIndex.value = dayIndex === 3 || dateList.value[dayIndex] ? dayIndex : 2;
 
   if (selectedDayIndex.value !== 3) {
     hasSelectedDate.value = false;
@@ -1232,8 +1300,10 @@ onLoad((options) => {
     scheduleSleepPageDataLoad(dateList.value[2].date, 'page-load-fallback');
   }
 });
-onShow(async () => {});
+onShow(() => { void loadSleepGoal(); });
 onUnload(() => {
+  goalLoadId += 1;
+  uni.$off(USER_GOAL_UPDATED_EVENT, onSleepGoalUpdated);
   uni.$off(HEALTH_METRICS_RECORDED_EVENT, handleHealthMetricsRecorded);
   if (sleepPageDeferredLoadTimer) {
     clearTimeout(sleepPageDeferredLoadTimer);
@@ -1264,10 +1334,12 @@ defineExpose({
 <template>
   <page-meta :page-style="fixedPageStyle"></page-meta>
 
-  <view class="relative p-30" style="box-sizing: border-box">
-    <uv-navbar @leftClick="leftClick" placeholder leftIcon="arrow-left" :title="t('睡眠')" :bgColor="scrollTop > 0 ? '#ffffff' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
+  <view :class="{ 'v13-detail': isV13, 'v13-sleep-page': isV13 }" class="relative p-30" style="box-sizing: border-box">
+    <V13Header v-if="isV13" :title="t('睡眠')" back />
+    <uv-navbar v-else @leftClick="leftClick" placeholder leftIcon="arrow-left" :title="t('睡眠')" :bgColor="scrollTop > 0 ? '#ffffff' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
+    <button v-if="isV13 && (isSleepCoreLoading || hasSuspiciousRwSleepData)" class="v13-sleep-page__date" @tap="openTimePicker">{{ formatLocalDate(selectedSleepPageDate) }} · {{ t('更换日期') }}</button>
     <view class="bgcWrapper"></view>
-    <view class="pt-30 pr-30 pl-30 relative mb-30" style="z-index: 1; box-sizing: border-box">
+    <view v-if="!isV13" class="pt-30 pr-30 pl-30 relative mb-30" style="z-index: 1; box-sizing: border-box">
       <view class="calendar-week flex">
         <view
           class="calendar-day flex fd-c jc-center ai-center mr-20"
@@ -1311,7 +1383,7 @@ defineExpose({
         </view>
       </view>
     </view>
-    <uni-calendar
+    <RecordDateCalendar
       ref="calendar"
       :insert="false"
       :end-date="calendarEndDate"
@@ -1324,19 +1396,22 @@ defineExpose({
     </view>
 
     <view v-else>
+      <SleepInsight v-if="!hasSuspiciousRwSleepData" :day="formatLocalDate(selectedSleepPageDate)" @refresh="loadSleepPageData(selectedSleepPageDate, {waitSecondary:true,trigger:'sleep-confirmed'})" />
+      <V13SleepRecord id="v13-sleep-record" v-if="isV13 && !hasSuspiciousRwSleepData" :date="formatLocalDate(selectedSleepPageDate)" :detail="displaySleepDetailObj" :overview="scoreSleepOverview" :segment="displaySleepSegmentObj" :heart-rate="rawSleepHeartRate" :hrv="rawSleepHrv" :temperature="rawSleepTemperature" :temperature-unsupported="isCurrentTemperatureUnsupported()" :expanded="v13MoreMetrics" :return-label="sleepRecordReturnLabel()" @back="returnFromV13SleepRecord" @calendar="openTimePicker" @expand="v13MoreMetrics = !v13MoreMetrics" @review="openV13Review" />
       <view v-if="hasSuspiciousRwSleepData" class="sleep-data-quality-notice">
         <text class="sleep-data-quality-notice__title">{{ t('本次睡眠数据待确认') }}</text>
         <text class="sleep-data-quality-notice__body">{{ t('检测到戒指在醒来后仍持续记录睡眠。本次睡眠时长、区间和评分暂不展示，也不作为健康结论。') }}</text>
       </view>
+      <template v-if="!isV13 || v13MoreMetrics || hasSuspiciousRwSleepData">
       <view v-for="cardId in visibleListData" :key="cardId">
-        <template v-if="!hasSuspiciousRwSleepData || !isSleepQualityCard(cardId)">
+        <template v-if="(!isSleepFactorsOpen || cardId === 'sleepScore') && (!hasSuspiciousRwSleepData || !isSleepQualityCard(cardId))">
         <sleepTime v-if="cardId === 'subjectiveSleepScore'" :sleepDetailObj="displaySleepDetailObj" :sleepSegmentObj="displaySleepTimelineSegmentObj">
           <DetailInfo id="sleep_duration" v-model:isPopupActive="isPopupActive" size="small" style="margin-left: 6rpx"></DetailInfo>
         </sleepTime>
         <sleepRage v-else-if="cardId === 'sleepInterval'" :sleepSegmentObj="displaySleepSegmentObj">
           <DetailInfo id="sleep_stages" v-model:isPopupActive="isPopupActive" style="margin-left: 2rpx"></DetailInfo>
         </sleepRage>
-        <sleepScore v-else-if="cardId === 'sleepScore'" :sleepOverviewObj="sleepOverviewObj" :sleepSegmentObj="displaySleepSegmentObj">
+        <sleepScore :currentDate="formatLocalDate(selectedSleepPageDate)" v-else-if="cardId === 'sleepScore'" :sleepOverviewObj="scoreSleepOverview" :sleepSegmentObj="displaySleepSegmentObj" :sleepHeartRate="rawSleepHeartRate" :sleepHrv="rawSleepHrv" :sleepTemperature="rawSleepTemperature" :temperatureUnsupported="isCurrentTemperatureUnsupported()" @update:isPopupActive="onSleepFactorsChange">
           <DetailInfo id="sleep_score" v-model:isPopupActive="isPopupActive" style="margin-left: 2rpx"></DetailInfo>
         </sleepScore>
         <HeartRate v-else-if="cardId === 'heartRate'" :heartRateData="displayHeartRateObj" :isHeartTate="false" :sleepSegmentObj="displaySleepSegmentObj">
@@ -1349,8 +1424,8 @@ defineExpose({
           <DetailInfo id="heart_rate_variability" v-model:isPopupActive="isPopupActive" style="margin-left: 6rpx"></DetailInfo>
         </heartRateVariability>
         <temperature v-else-if="cardId === 'skinTemperature'" :temperatureData="displayTemperatureObj" :isHeartTate="false" />
-        <sleepNap v-else-if="cardId === 'napRecord'" @refresh="getSleepNapList" :sleepNapList="sleepNapList" :currentDate="selectedSleepPageDate" />
-        <eventSummary v-else-if="cardId === 'activitySummary'" :sleepSummaryObj="sleepSummaryObj" />
+        <sleepNap v-else-if="cardId === 'napRecord'" @refresh="getSleepNapList(selectedSleepPageDate)" :sleepNapList="sleepNapList" :currentDate="selectedSleepPageDate" />
+        <eventSummary v-else-if="cardId === 'activitySummary'" :sleepSummaryObj="sleepSummaryObj" :currentDate="selectedSleepPageDate" />
         </template>
       </view>
       <view @tap="jumpEdit" class="bg-white r-50 flex ai-center jc-center p-30">
@@ -1359,11 +1434,14 @@ defineExpose({
           <text class="ml-10 fs-36">{{ t('编辑卡片') }}</text>
         </view>
       </view>
+      </template>
     </view>
     <uv-safe-bottom></uv-safe-bottom>
   </view>
 </template>
 <style lang="scss" scoped>
+.v13-sleep-page { padding: 0 !important; }
+.v13-sleep-page__date { min-height: 44px; margin: 20rpx 46rpx; border-radius: 24rpx; color: #2459b8; background: #e6eef8; font-size: 27rpx; }
 .sleep-page-loading {
   min-height: 360rpx;
   display: flex;
@@ -1387,6 +1465,29 @@ defineExpose({
   margin-top: 22rpx;
   color: #667085;
   font-size: 28rpx;
+}
+
+.sleep-data-quality-notice {
+  display: flex;
+  margin-bottom: 30rpx;
+  padding: 30rpx;
+  flex-direction: column;
+  border: 2rpx solid #ffd8a8;
+  border-radius: 32rpx;
+  background: #fff8ed;
+}
+
+.sleep-data-quality-notice__title {
+  color: #b65a00;
+  font-size: 32rpx;
+  font-weight: 600;
+}
+
+.sleep-data-quality-notice__body {
+  margin-top: 12rpx;
+  color: #8b5a2b;
+  font-size: 26rpx;
+  line-height: 1.6;
 }
 
 @keyframes sleep-page-spin {
@@ -1423,25 +1524,5 @@ defineExpose({
 }
 .calendar-day--selected {
   background: #2e70fc;
-}
-.sleep-data-quality-notice {
-  display: flex;
-  margin-bottom: 30rpx;
-  padding: 30rpx;
-  flex-direction: column;
-  border: 2rpx solid #ffd8a8;
-  border-radius: 32rpx;
-  background: #fff8ed;
-}
-.sleep-data-quality-notice__title {
-  color: #b65a00;
-  font-size: 32rpx;
-  font-weight: 600;
-}
-.sleep-data-quality-notice__body {
-  margin-top: 12rpx;
-  color: #8b5a2b;
-  font-size: 26rpx;
-  line-height: 1.6;
 }
 </style>

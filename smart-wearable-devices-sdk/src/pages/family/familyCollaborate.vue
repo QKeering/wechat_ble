@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import '@/pages/family/i18n/pack';
-import { computed, ref } from 'vue';
-import { onPullDownRefresh, onShow } from '@dcloudio/uni-app';
+import { useI18n } from '@/i18n';
+import { useAppearancePage } from '@/appearance/useAppearance';
+import V13Header from '@/appearance/V13Header.vue';
+const { t } = useI18n();
+const { isV13 } = useAppearancePage();
+import {useDisplayPreferences} from '@/appearance/displayPreferences';
+const {displayStyle,motionClass}=useDisplayPreferences();
+import { computed, ref, watch } from 'vue';
+import {useUserStore} from '@/stores/user';
+import {validFamilyRows} from './familyContract';
+import { onPullDownRefresh, onShow, onUnload } from '@dcloudio/uni-app';
 import {
   createFamilyAssistRequest,
   createFamilyGroup,
@@ -12,10 +21,9 @@ import {
   type FamilyGroup,
   type FamilyMember
 } from '@/common/api/family';
-import { useI18n } from '@/i18n';
 
-const { t } = useI18n();
-
+const user=useUserStore(),owner=()=>JSON.stringify([user.userInfo?.id,user.token]);let revision=0,active=true;
+const ready=ref(false),message=ref('');
 const groups = ref<FamilyGroup[]>([]);
 const requests = ref<FamilyAssistRequest[]>([]);
 const members = ref<FamilyMember[]>([]);
@@ -30,10 +38,7 @@ const relationOptions = computed(() =>
   members.value
     .filter((item) => item.relationId)
     .map((item) => ({
-      label: t('{name} · {summary}', {
-        name: item.name || t('家人'),
-        summary: item.cardSummary || t('亲友共享对象')
-      }),
+      label: `${item.name || '家人'} · ${item.cardSummary || '亲友共享对象'}`,
       value: Number(item.relationId),
       memberId: Number(item.id)
     }))
@@ -46,25 +51,29 @@ const selectedRelationId = computed(() => {
 
 const selectedMemberName = computed(() => {
   const matched = members.value.find((item) => Number(item.id) === selectedMemberId.value);
-  return matched?.name || t('请选择家人');
+  return matched?.name || '请选择家人';
 });
 
 const fetchData = async () => {
-  loading.value = true;
-  try {
-    const [home, groupData, requestData] = await Promise.all([getFamilyHome(), getFamilyGroups(), getFamilyAssistRequests()]);
-    members.value = home?.members || [];
-    groups.value = groupData || [];
-    requests.value = requestData || [];
-    if (!selectedMemberId.value && members.value.length) {
-      selectedMemberId.value = Number(members.value[0].id);
-    }
-  } finally {
-    loading.value = false;
-  }
+ const id=++revision,session=owner();loading.value=true;ready.value=false;message.value='';groups.value=[];requests.value=[];members.value=[];selectedMemberId.value=null;
+ const current=()=>active&&id===revision&&session===owner();
+ try{
+  if(!user.token)throw Error('请先登录，再读取当前账号的协作资料');
+  const [home,groupData,requestData]=await Promise.all([getFamilyHome(),getFamilyGroups(),getFamilyAssistRequests()]);
+  if(!current())return;
+  const rows=(value:any)=>Array.isArray(value)&&value.every(row=>row&&typeof row==='object'&&!Array.isArray(row)&&Number.isSafeInteger(row.id)&&row.id>0)&&new Set(value.map(row=>row.id)).size===value.length;
+  if(!validFamilyRows(home?.members,'members')||!rows(groupData)||!rows(requestData))throw Error('协作资料尚未完整返回，请重新读取');
+  members.value=home.members;groups.value=groupData;requests.value=requestData;ready.value=true;
+ }catch(error){if(current())message.value=error instanceof Error?error.message:'协作资料暂未读取，请重试';}
+ finally{if(current())loading.value=false;}
 };
+watch(owner,()=>{revision++;ready.value=false;loading.value=false;submitting.value=false;groups.value=[];requests.value=[];members.value=[];selectedMemberId.value=null;contactPhone.value='';deviceMac.value='';description.value='';message.value='账号已切换，请重新读取协作资料';},{flush:'sync'});
+onUnload(()=>{active=false;revision++;});
+const goBack=()=>{const fallback=()=>uni.redirectTo({url:'/pages/family/family'});try{if(getCurrentPages().length>1)uni.navigateBack({fail:fallback});else fallback();}catch{fallback();}};
 
 const createDefaultGroup = async () => {
+  if(!ready.value||submitting.value||!user.token)return;
+  const session=owner(),id=revision,current=()=>active&&session===owner()&&id===revision;
   const relationIds = relationOptions.value.map((item) => item.value);
   if (!relationIds.length) {
     uni.showToast({ title: t('请先添加家人'), icon: 'none' });
@@ -77,29 +86,35 @@ const createDefaultGroup = async () => {
       description: '用于多子女共同关注父母健康、设备同步和异常提醒。',
       relationIds
     });
+    if(!current())return;
     uni.showToast({ title: t('已创建家庭群组'), icon: 'none' });
     await fetchData();
   } catch (error) {
+    if(!current())return;
     uni.showToast({ title: t('创建失败，请稍后重试'), icon: 'none' });
   } finally {
-    submitting.value = false;
+    if(active&&session===owner())submitting.value = false;
   }
 };
 
 const chooseMember = () => {
+  if(!ready.value||submitting.value)return;
+  const session=owner(),id=revision,options=relationOptions.value.slice();
   if (!relationOptions.value.length) {
     uni.showToast({ title: t('请先添加家人'), icon: 'none' });
     return;
   }
   uni.showActionSheet({
-    itemList: relationOptions.value.map((item) => item.label),
+    itemList: options.map((item) => item.label),
     success: (res) => {
-      selectedMemberId.value = relationOptions.value[res.tapIndex]?.memberId || selectedMemberId.value;
+      if(active&&session===owner()&&id===revision)selectedMemberId.value = options[res.tapIndex]?.memberId || null;
     }
   });
 };
 
 const submitAssist = async () => {
+  if(!ready.value||submitting.value||!user.token)return;
+  const session=owner(),id=revision,current=()=>active&&session===owner()&&id===revision;
   if (!selectedRelationId.value || !selectedMemberId.value) {
     uni.showToast({ title: t('请选择需要协助的家人'), icon: 'none' });
     return;
@@ -118,13 +133,15 @@ const submitAssist = async () => {
       deviceMac: deviceMac.value,
       description: description.value
     });
+    if(!current())return;
     description.value = '';
     uni.showToast({ title: t('已提交协助请求'), icon: 'none' });
     await fetchData();
   } catch (error) {
+    if(!current())return;
     uni.showToast({ title: t('提交失败，请稍后重试'), icon: 'none' });
   } finally {
-    submitting.value = false;
+    if(active&&session===owner())submitting.value = false;
   }
 };
 
@@ -140,9 +157,12 @@ onPullDownRefresh(async () => {
 </script>
 
 <template>
-  <view class="collab-page">
-    <uv-navbar placeholder leftIcon="" :title="t('协同照护')" bgColor="#f1f3f6"></uv-navbar>
+  <view class="collab-page" :class="[{ 'v13-page v13-subpage v13-family': isV13 },isV13?motionClass:'']" :style="isV13?displayStyle:undefined">
+    <V13Header v-if="isV13" :title="t('协同照护')" back :backAction="goBack" />
+    <uv-navbar v-else placeholder :autoBack="false" @leftClick="goBack" :title="t('协同照护')" bgColor="#f1f3f6"></uv-navbar>
 
+    <view v-if="!ready" class="section"><text>{{loading?'正在读取协作资料':message}}</text><button :disabled="loading" @tap="fetchData">重新读取</button></view>
+    <template v-if="ready">
     <view class="intro-card">
       <view class="intro-title">{{ t('家庭协同照护') }}</view>
       <view class="intro-desc">{{ t('把父母健康、设备状态和人工协助放在同一个家庭协作入口，方便后续多子女一起守护。') }}</view>
@@ -154,13 +174,13 @@ onPullDownRefresh(async () => {
           <view class="section-title">{{ t('家庭群组') }}</view>
           <view class="section-desc">{{ t('用于后续多子女协同查看提醒和周/月报告。') }}</view>
         </view>
-        <uv-button :text="t('创建')" :loading="submitting" color="#E8F0FF" :customStyle="{ width: '128rpx', height: '68rpx' }" :customTextStyle="{ color: '#2E70FC', fontSize: '28rpx' }" @click="createDefaultGroup" />
+        <uv-button text="创建" :loading="submitting" color="#E8F0FF" :customStyle="{ width: '128rpx', height: '68rpx' }" :customTextStyle="{ color: '#2E70FC', fontSize: '28rpx' }" @click="createDefaultGroup" />
       </view>
       <view v-if="!groups.length" class="empty-line">{{ t('暂无家庭群组，可一键用当前家人创建。') }}</view>
       <view v-for="group in groups" :key="group.id" class="group-card">
         <view class="group-name">{{ group.groupName }}</view>
-        <view class="group-desc">{{ group.description || t('家庭健康协作群组') }}</view>
-        <view class="group-members">{{ t('{count} 位家人 · {status}', { count: group.memberCount || 0, status: group.status === 1 ? t('使用中') : t('已停用') }) }}</view>
+        <view class="group-desc">{{ group.description || '家庭健康协作群组' }}</view>
+        <view class="group-members">{{ group.memberCount == null ? '人数待核对' : group.memberCount }} 位家人 · {{ group.status === 1 ? '使用中' : group.status === 0 ? '已停用' : '状态待核对' }}</view>
       </view>
     </view>
 
@@ -171,14 +191,14 @@ onPullDownRefresh(async () => {
       <view class="form-row picker" @click="chooseMember">
         <view>
           <view class="form-label">{{ t('协助对象') }}</view>
-          <view class="form-value">{{ t(selectedMemberName) }}</view>
+          <view class="form-value">{{ selectedMemberName }}</view>
         </view>
         <uv-icon name="arrow-right" color="#9CA3AF" size="16"></uv-icon>
       </view>
       <input v-model="contactPhone" class="input" :placeholder="t('联系电话，可选')" placeholder-class="placeholder" />
       <input v-model="deviceMac" class="input" :placeholder="t('设备 MAC，可选')" placeholder-class="placeholder" />
       <textarea v-model="description" class="textarea" :placeholder="t('请描述需要协助的问题，例如：设备已给父亲佩戴但绑定不上')" placeholder-class="placeholder" />
-      <uv-button :text="t('提交协助请求')" :loading="submitting" color="#2E70FC" :customStyle="{ height: '88rpx', marginTop: '22rpx' }" :customTextStyle="{ fontSize: '32rpx' }" @click="submitAssist" />
+      <uv-button text="提交协助请求" :loading="submitting" :color="isV13 ? '#2459B8' : '#2E70FC'" :customStyle="{ height: '88rpx', marginTop: '22rpx' }" :customTextStyle="{ fontSize: '32rpx' }" @click="submitAssist" />
     </view>
 
     <view class="section">
@@ -186,13 +206,14 @@ onPullDownRefresh(async () => {
       <view v-if="!requests.length" class="empty-line">{{ t('暂无人工协助请求。') }}</view>
       <view v-for="item in requests.slice(0, 5)" :key="item.id" class="request-card">
         <view class="request-top">
-          <view class="request-name">{{ item.memberName || item.displayName || t('家人') }}</view>
-          <view class="request-status">{{ t(item.statusText || '待处理') }}</view>
+          <view class="request-name">{{ item.memberName || item.displayName || '家人' }}</view>
+          <view class="request-status">{{ item.statusText || '状态待核对' }}</view>
         </view>
         <view class="request-desc">{{ item.description }}</view>
         <view class="request-meta">{{ item.updateTime || item.createTime || '' }}</view>
       </view>
     </view>
+    </template>
   </view>
 </template>
 

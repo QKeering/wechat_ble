@@ -107,6 +107,9 @@ export default defineConfig(({ command }) => {
   const buildInfo = createBuildInfo();
   return {
     plugins: [uni()],
+    // Mini Program release JS is lowered here once. Avoid a second Babel pass
+    // in DevTools (manifest es6/enhance=false) that expands async helpers per file.
+    build: process.env.UNI_PLATFORM === "mp-weixin" ? { target: "es2015" } : undefined,
     define: {
       __QKEER_BUILD_INFO__: JSON.stringify(buildInfo)
     },

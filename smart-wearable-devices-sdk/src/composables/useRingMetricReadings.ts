@@ -231,6 +231,16 @@ export const getSubmitDeviceMac = (store: RingStoreLike, isIOS: boolean) => {
   const rwStableMac = currentStableMac || (isColonSeparatedBleMac(store.deviceInfo?.uniMacId) ? store.deviceInfo?.uniMacId : '');
   const stableMac = currentStableMac || store.normalMac;
   if (resolveRingProtocol(store.deviceInfo as RingDeviceInfo) === 'rw') return rwStableMac || '';
+  // HarmonyOS also exposes rotating communication IDs. Business submissions use
+  // the advertised/bound identity, regardless of the phone OS; BLE keeps deviceId.
+  const fullMac = (value: unknown) => /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/i.test(String(value || '').trim());
+  const currentIdentity = [
+    store.deviceInfo?.advertis?.macInfo,
+    store.deviceInfo?.uniMacId,
+    store.deviceInfo?.mac
+  ].find(fullMac);
+  if (currentIdentity) return String(currentIdentity).trim().toUpperCase();
+  if (fullMac(store.normalMac)) return String(store.normalMac).trim().toUpperCase();
   if (isIOS) return stableMac || store.iosMacId || store.deviceInfo?.uniMacId || '';
   return store.deviceInfo?.deviceId || stableMac || store.iosMacId || '';
 };

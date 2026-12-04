@@ -1,0 +1,21 @@
+{
+  "product": "XiaoQing V3",
+  "page": "P090",
+  "environment": "Isolated local synthetic QA server/SQLite; no real account or external provider",
+  "verified": [
+    "Latest review endpoint loads separate device/report/service status",
+    "With local QA server deliberately stopped, failed save retains original note and offers same-save retry",
+    "After restarting that confirmed QA server, retry saves version 1",
+    "Readback restores note/version and unchanged note disables duplicate save",
+    "Persisted synthetic record count is 1, version 1, aiUse false, externalSharing false",
+    "Read/save dismisses input keyboard using existing runtime API; runtime files unchanged",
+    "Return action restores original synthetic topic"
+  ],
+  "notVerified": [
+    "All P090 state variants",
+    "Production auth/provider and real devices",
+    "All viewport and source-matched visual comparisons"
+  ],
+  "complete": false,
+  "screenshots": "Reviewed inline only, no durable screenshot file"
+}

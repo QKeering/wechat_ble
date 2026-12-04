@@ -1,0 +1,587 @@
+{
+  "user_id": "TEST_ONLY_SLEEP_SPO2",
+  "records": [
+    {
+      "ts": 1794481200,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794481500,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794481800,
+      "sleepType": 2,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794482100,
+      "sleepType": 3,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794482400,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794482700,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794483000,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794483300,
+      "sleepType": 2,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794483600,
+      "sleepType": 3,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794483900,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794484200,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794484500,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794484800,
+      "sleepType": 2,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794485100,
+      "sleepType": 3,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794485400,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794485700,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794486000,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794486300,
+      "sleepType": 2,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794486600,
+      "sleepType": 3,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794486900,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794487200,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794487500,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794487800,
+      "sleepType": 2,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794488100,
+      "sleepType": 3,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794488400,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794488700,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794489000,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794489300,
+      "sleepType": 2,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794489600,
+      "sleepType": 3,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794489900,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794490200,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794490500,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794490800,
+      "sleepType": 2,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794491100,
+      "sleepType": 3,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794491400,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794491700,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794492000,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794492300,
+      "sleepType": 2,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794492600,
+      "sleepType": 3,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794492900,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794493200,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794493500,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794493800,
+      "sleepType": 2,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794494100,
+      "sleepType": 3,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794494400,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794494700,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794495000,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794495300,
+      "sleepType": 2,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794495600,
+      "sleepType": 3,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794495900,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794496200,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794496500,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794496800,
+      "sleepType": 2,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794497100,
+      "sleepType": 3,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794497400,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794497700,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794498000,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794498300,
+      "sleepType": 2,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794498600,
+      "sleepType": 3,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794498900,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794499200,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794499500,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794499800,
+      "sleepType": 2,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794500100,
+      "sleepType": 3,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794500400,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794500700,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794501000,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794501300,
+      "sleepType": 2,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794501600,
+      "sleepType": 3,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794501900,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794502200,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794502500,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794502800,
+      "sleepType": 2,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794503100,
+      "sleepType": 3,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794503400,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794503700,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794504000,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794504300,
+      "sleepType": 2,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794504600,
+      "sleepType": 3,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794504900,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794505200,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794505500,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794505800,
+      "sleepType": 2,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794506100,
+      "sleepType": 3,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794506400,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794506700,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794507000,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794507300,
+      "sleepType": 2,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794507600,
+      "sleepType": 3,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794507900,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794508200,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794508500,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794508800,
+      "sleepType": 2,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794509100,
+      "sleepType": 3,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794509400,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    },
+    {
+      "ts": 1794509700,
+      "sleepType": 1,
+      "hrv": 42,
+      "activity": 0
+    }
+  ],
+  "spo2Records": [
+    {
+      "ts": 1794481200,
+      "spo2": 0.97
+    }
+  ]
+}

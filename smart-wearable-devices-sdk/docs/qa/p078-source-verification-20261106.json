@@ -1,0 +1,26 @@
+{
+  "page": "P078",
+  "complete": false,
+  "reference": "E:/qkeer/PM/轻刻V2升级评审_20261102/交接包/轻刻_V.2_主交付_20261102/V.2主交付/页面图/P078.png",
+  "product": "WeChat Mini Program",
+  "directory": "E:/qkeer/code/wechat_ble/smart-wearable-devices-sdk",
+  "sourceReviewed": [
+    "src/pagesA/mines/components/V2AccessRecovery.vue",
+    "src/pages/webview-custom/webview-custom.vue"
+  ],
+  "verified": [
+    "Source layout matches title and basic explanation/account/eligibility routes",
+    "Old WebView URL cleared before recovery",
+    "Malformed destinations rejected before ticket request",
+    "Late ticket success or error after leaving cannot reopen old destination",
+    "Duplicate recovery and navigation fallback tests passed"
+  ],
+  "command": "node scripts/verify-access-recovery.mjs",
+  "exitCode": 0,
+  "notVerified": [
+    "Native visual appearance",
+    "Real revoked account or scope interaction",
+    "Live deployment status"
+  ],
+  "productCodeChanged": false
+}

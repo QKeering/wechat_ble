@@ -9,10 +9,10 @@ export interface SleepOverviewUpdatedPayload {
 }
 
 export const normalizeSleepScore = (value: unknown): number | null => {
-  if (value == null || value === '') return null;
-  const score = Number(String(value).replace(/[^\d.-]/g, ''));
-  if (!Number.isFinite(score) || score <= 0 || score > 100) return null;
-  return Math.round(score);
+  if ((typeof value !== 'number' && typeof value !== 'string') || !/^\s*\d+(?:\.\d+)?\s*分?\s*$/.test(String(value))) return null;
+  const score = Number(String(value).replace('分', '').trim());
+  if (!Number.isFinite(score) || score < 0 || score > 100) return null;
+  return score;
 };
 
 export const publishSleepOverviewUpdate = (payload: SleepOverviewUpdatedPayload) => {

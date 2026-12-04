@@ -1,0 +1,7 @@
+import assert from 'node:assert/strict';import fs from 'node:fs';import ts from 'typescript';import {transform} from 'esbuild';
+const script=fs.readFileSync('src/appearance/V13Today.vue','utf8').split('<script setup lang="ts">')[1].split('</script>')[0],ast=ts.createSourceFile('today.ts',script,ts.ScriptTarget.Latest,true);
+const call=ast.statements.filter(ts.isExpressionStatement).map(n=>n.expression).find(n=>ts.isCallExpression(n)&&n.expression.getText(ast)==='watch'&&n.arguments[0].getText(ast)==='panel');assert.ok(call);
+const code=(await transform('const change='+call.arguments[1].getText(ast),{loader:'ts'})).code;
+for(const resetting of [false,true]){const nextMode={value:'observe'},panelPositions=new Map(),props={pageScrollTop:380},calls=[],ticks=[];const change=new Function('panelPositions','props','uni','nextTick','nextMode','let panelRevision=0,resetPanelPosition='+resetting+';'+code+';return change;')(panelPositions,props,{pageScrollTo:options=>calls.push(options)},()=>new Promise(resolve=>ticks.push(resolve)),nextMode);
+const first=change('next','today');props.pageScrollTop=40;const second=change('today','next');ticks[0]();ticks[1]();await Promise.all([first,second]);assert.equal(nextMode.value,'choices');assert.equal(calls.length,1);assert.equal(calls[0].scrollTop,resetting?0:380);assert.equal(calls[0].duration,0);assert.equal(panelPositions.size,resetting?0:2);}
+console.log('PASS actual Today panel scroll: root position retained, stale transition ignored, account reset stores no old positions');

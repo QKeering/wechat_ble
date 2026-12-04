@@ -18,7 +18,12 @@ export const getSleepDurationMinutes = (...values: unknown[]): number => {
  * RW 某些固件会在用户醒来后继续上报睡眠阶段。超过 12 小时且没有任何清醒记录时，
  * 不将这条记录作为睡眠时长或评分的展示依据，避免把错误的原始记录包装成健康结论。
  */
-export const isSuspiciousRwSleepRecord = (input: { protocol?: string | null; durationMinutes?: unknown; awakeMinutes?: unknown; awakeCount?: unknown }) => {
+export const isSuspiciousRwSleepRecord = (input: {
+  protocol?: string | null;
+  durationMinutes?: unknown;
+  awakeMinutes?: unknown;
+  awakeCount?: unknown;
+}) => {
   if (String(input.protocol || '').toLowerCase() !== 'rw') return false;
 
   const durationMinutes = toNonNegativeNumber(input.durationMinutes) || 0;

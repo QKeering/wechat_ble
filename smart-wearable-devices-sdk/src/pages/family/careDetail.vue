@@ -1,8 +1,14 @@
 <script setup lang="ts">
 import '@/pages/family/i18n/pack';
+import { useI18n } from '@/i18n';
+import { useAppearancePage } from '@/appearance/useAppearance';
+import V13Header from '@/appearance/V13Header.vue';
+const { t } = useI18n();
+const { isV13 } = useAppearancePage();
+import {useDisplayPreferences} from '@/appearance/displayPreferences';
+const {displayStyle,motionClass}=useDisplayPreferences();
 import { computed, ref } from 'vue'
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app'
-import { useI18n } from '@/i18n'
 import {
   getFamilyDashboard,
   getFamilyMotionOverview,
@@ -18,11 +24,9 @@ import {
 type AnyRecord = Record<string, any>
 type ModuleKey = 'sleep' | 'heart' | 'oxygen' | 'steps'
 
-const { t } = useI18n()
-
 const memberId = ref(0)
 const relationId = ref(0)
-const routeName = ref('')
+const routeName = ref('亲友')
 const dashboard = ref<FamilyDashboard | null>(null)
 const vital = ref<AnyRecord>({})
 const sleep = ref<AnyRecord>({})
@@ -44,7 +48,7 @@ const cacheKey = computed(() => `family-care-detail:${relationId.value || `membe
 const member = computed<AnyRecord>(() => dashboard.value?.member || {})
 const device = computed<AnyRecord>(() => dashboard.value?.device || {})
 const summary = computed<AnyRecord>(() => dashboard.value?.summary || {})
-const displayName = computed(() => member.value.name || routeName.value || t('亲友'))
+const displayName = computed(() => member.value.name || routeName.value || '亲友')
 const permissions = computed<Record<string, boolean> | null>(() => {
   const value = member.value.permissions
   return value && typeof value === 'object' ? value : null
@@ -53,7 +57,7 @@ const canRead = (key: string) => permissions.value ? permissions.value[key] !== 
 
 const modules = computed<Array<{ key: ModuleKey; label: string }>>(() => [
   canRead('sleep') ? { key: 'sleep', label: '睡眠' } : null,
-  canRead('vitalSigns') ? { key: 'heart', label: '心率' } : null,
+  canRead('vitalSigns') ? { key: 'heart', label: t('心率') } : null,
   canRead('vitalSigns') ? { key: 'oxygen', label: '血氧' } : null,
   canRead('motion') ? { key: 'steps', label: '步数' } : null,
 ].filter(Boolean) as Array<{ key: ModuleKey; label: string }>)
@@ -70,9 +74,9 @@ const sharedLabels = computed(() => {
 const lastSync = computed(() => device.value.lastSyncTime || member.value.lastSyncTime || '')
 const isFresh = computed(() => String(lastSync.value).slice(0, 10) === today())
 const lastSyncText = computed(() => {
-  if (!lastSync.value) return t('暂无同步记录')
+  if (!lastSync.value) return '暂无同步记录'
   const text = String(lastSync.value).replace('T', ' ')
-  return isFresh.value ? t('今天 {time}', { time: text.slice(11, 16) }) : text.slice(0, 16)
+  return isFresh.value ? `今天 ${text.slice(11, 16)}` : text.slice(0, 16)
 })
 
 function numberOf(...values: any[]) {
@@ -90,7 +94,7 @@ function minutesLabel(value: any) {
   if (!minutes) return '--'
   const hours = Math.floor(minutes / 60)
   const rest = minutes % 60
-  return hours ? t('{hours}小时{rest}分', { hours, rest }) : t('{minutes}分钟', { minutes: rest })
+  return hours ? `${hours}小时${rest}分` : `${rest}分钟`
 }
 
 function timeLabel(value: any) {
@@ -123,14 +127,14 @@ const sleepSegments = computed(() => {
 const sleepTrend = computed(() => {
   const rows = Array.isArray(sleep.value.trend7d) ? sleep.value.trend7d : []
   const maximum = Math.max(...rows.map((item: AnyRecord) => Number(item.sleepDuration || 0)), 1)
-  const weekdayKeys = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+  const labels = ['日', '一', '二', '三', '四', '五', '六']
   return rows.map((item: AnyRecord) => {
     const dateValue = String(item.date || '')
     const dateObject = new Date(`${dateValue}T00:00:00`)
     const duration = Number(item.sleepDuration || 0)
     return {
       date: dateValue,
-      day: dateValue === today() ? t('今天') : t(weekdayKeys[dateObject.getDay()] || ''),
+      day: dateValue === today() ? '今天' : `周${labels[dateObject.getDay()] || ''}`,
       label: duration ? `${(duration / 60).toFixed(1)}h` : '--',
       height: `${Math.max(duration ? 12 : 3, duration / maximum * 100)}%`,
       today: dateValue === today(),
@@ -235,20 +239,18 @@ async function loadDetail(showLoading = true) {
     saveCache()
   } catch {
     loadFailed.value = !dashboard.value
-    if (showLoading) uni.showToast({ title: dashboard.value ? t('网络异常，已显示上次数据') : t('健康明细加载失败'), icon: 'none' })
+    if (showLoading) uni.showToast({ title: dashboard.value ? '网络异常，已显示上次数据' : '健康明细加载失败', icon: 'none' })
   } finally {
     loading.value = false
   }
 }
 
-function goBack() {
-  uni.navigateBack()
-}
+function goBack(){const fallback=()=>uni.redirectTo({url:'/pages/family/family',fail:()=>uni.switchTab({url:'/pages/mine/mine'})});try{if(getCurrentPages().length<=1){fallback();return;}uni.navigateBack({fail:fallback});}catch{fallback();}}
 
 onLoad((query?: AnyRecord) => {
   memberId.value = Number(query?.memberId || 0)
   relationId.value = Number(query?.relationId || 0)
-  routeName.value = decodeURIComponent(String(query?.name || ''))
+  routeName.value = decodeURIComponent(String(query?.name || '亲友'))
   restoreCache()
   loadDetail()
 })
@@ -260,8 +262,9 @@ onPullDownRefresh(async () => {
 </script>
 
 <template>
-  <view class="page">
-    <view class="nav">
+  <view class="page" :class="[{ 'v13-page v13-subpage v13-family': isV13 },isV13?motionClass:'']" :style="isV13?displayStyle:undefined">
+    <V13Header v-if="isV13" :title="t('亲友健康明细')" back :back-action="goBack" />
+    <view v-else class="nav">
       <view class="back" @tap="goBack">‹</view>
       <text class="nav-title">{{ t('亲友健康明细') }}</text>
       <view class="nav-space" />
@@ -278,17 +281,17 @@ onPullDownRefresh(async () => {
         <view class="person">
           <view class="avatar">{{ displayName.slice(0, 1) }}</view>
           <view class="person-main">
-            <text class="person-name">{{ t('{name}的健康数据', { name: displayName }) }}</text>
-            <text class="sync-text">{{ t('最近同步：{time}', { time: lastSyncText }) }}</text>
+            <text class="person-name">{{ displayName }}的健康数据</text>
+            <text class="sync-text">最近同步：{{ lastSyncText }}</text>
           </view>
-          <text class="sync-tag" :class="{ stale: !isFresh }">{{ isFresh ? t('已同步') : t('最近数据') }}</text>
+          <text class="sync-tag" :class="{ stale: !isFresh }">{{ isFresh ? '已同步' : '最近数据' }}</text>
         </view>
         <view v-if="sharedLabels.length" class="share-list">
-          <text v-for="(label, index) in sharedLabels" :key="label" class="share-dot">{{ index === 0 ? t('已共享：{label}', { label: t(label) }) : t(label) }}</text>
+          <text v-for="(label, index) in sharedLabels" :key="label" class="share-dot">{{ index === 0 ? `已共享：${label}` : label }}</text>
         </view>
         <view class="freshness" :class="{ stale: !isFresh }">
           <view>
-            <text class="fresh-title">{{ fromCache ? t('当前展示上次同步数据') : (isFresh ? t('今日数据已更新') : t('今日暂未同步新数据')) }}</text>
+            <text class="fresh-title">{{ fromCache ? '当前展示上次同步数据' : (isFresh ? '今日数据已更新' : '今日暂未同步新数据') }}</text>
             <text class="fresh-desc">{{ t('亲情关怀数据和提醒仅用于日常健康关注，不属于医疗监护服务。') }}</text>
           </view>
         </view>
@@ -296,7 +299,7 @@ onPullDownRefresh(async () => {
 
       <view v-if="modules.length" class="module-tabs" :style="{ gridTemplateColumns: `repeat(${modules.length}, 1fr)` }">
         <view v-for="item in modules" :key="item.key" class="module-tab" :class="{ active: activeModule === item.key }" @tap="activeModule = item.key">
-          {{ t(item.label) }}
+          {{ item.label }}
         </view>
       </view>
 
@@ -308,17 +311,17 @@ onPullDownRefresh(async () => {
       <view v-else-if="activeModule === 'sleep'" class="card panel">
         <view class="section-head">
           <view><text class="section-title">{{ t('昨夜睡眠') }}</text><text class="section-subtitle">{{ t('阶段分布与近 7 天睡眠时长') }}</text></view>
-          <text v-if="sleepData.score !== null" class="tag">{{ t('评分 {score}', { score: rounded(sleepData.score) }) }}</text>
+          <text v-if="sleepData.score !== null" class="tag">评分 {{ rounded(sleepData.score) }}</text>
         </view>
         <template v-if="sleepHasData">
           <view class="sleep-total"><text class="big-number">{{ minutesLabel(sleepData.total) }}</text><text class="big-label">{{ t('总睡眠') }}</text></view>
           <view class="kpi-grid">
-            <view v-for="item in sleepSegments.slice(0, 3)" :key="item.key" class="kpi"><text class="kpi-num">{{ minutesLabel(item.value) }}</text><text class="kpi-label">{{ t(item.label) }}</text></view>
+            <view v-for="item in sleepSegments.slice(0, 3)" :key="item.key" class="kpi"><text class="kpi-num">{{ minutesLabel(item.value) }}</text><text class="kpi-label">{{ item.label }}</text></view>
           </view>
           <view class="timeline">
             <view class="time-row"><text>{{ timeLabel(sleepData.start) }}</text><text>{{ timeLabel(sleepData.end) }}</text></view>
             <view class="sleep-bar"><view v-for="item in sleepSegments" :key="item.key" class="segment" :class="item.key" :style="{ width: item.width }" /></view>
-            <view class="legend"><view v-for="item in sleepSegments" :key="item.key" class="legend-item"><text class="legend-dot" :class="item.key" />{{ t(item.label) }}</view></view>
+            <view class="legend"><view v-for="item in sleepSegments" :key="item.key" class="legend-item"><text class="legend-dot" :class="item.key" />{{ item.label }}</view></view>
           </view>
           <view v-if="sleepTrend.length" class="trend-head"><view><text class="trend-title">{{ t('近 7 天睡眠') }}</text><text class="trend-subtitle">{{ t('单位：小时') }}</text></view></view>
           <view v-if="sleepTrend.length" class="bars">
@@ -327,16 +330,16 @@ onPullDownRefresh(async () => {
             </view>
           </view>
         </template>
-        <view v-else class="empty"><text class="empty-title">{{ t('暂无睡眠数据') }}</text><text class="empty-desc">{{ t('待对方佩戴设备并完成同步后显示') }}</text></view>
+        <view v-else class="empty"><text class="empty-title">暂无睡眠数据</text><text class="empty-desc">待对方佩戴设备并完成同步后显示</text></view>
       </view>
 
       <view v-else-if="activeModule === 'heart'" class="card panel">
-        <view class="section-head"><view><text class="section-title">{{ t('心率') }}</text><text class="section-subtitle">{{ t('今日心率趋势') }}</text></view><text class="tag">{{ t('次/分') }}</text></view>
+        <view class="section-head"><view><text class="section-title">心率</text><text class="section-subtitle">今日心率趋势</text></view><text class="tag">次/分</text></view>
         <template v-if="heartAvg !== null || heartBars.length">
           <view class="kpi-grid">
-            <view class="kpi"><text class="kpi-num">{{ rounded(heartAvg) }}</text><text class="kpi-label">{{ t('平均心率') }}</text></view>
-            <view class="kpi"><text class="kpi-num">{{ rounded(heartMin) }}</text><text class="kpi-label">{{ t('最低心率') }}</text></view>
-            <view class="kpi"><text class="kpi-num">{{ rounded(heartMax) }}</text><text class="kpi-label">{{ t('最高心率') }}</text></view>
+            <view class="kpi"><text class="kpi-num">{{ rounded(heartAvg) }}</text><text class="kpi-label">平均心率</text></view>
+            <view class="kpi"><text class="kpi-num">{{ rounded(heartMin) }}</text><text class="kpi-label">最低心率</text></view>
+            <view class="kpi"><text class="kpi-num">{{ rounded(heartMax) }}</text><text class="kpi-label">最高心率</text></view>
           </view>
           <view class="vital-chart-wrap">
             <view class="vital-y-axis"><text>180</text><text>140</text><text>100</text><text>60</text><text>20</text></view>
@@ -346,16 +349,16 @@ onPullDownRefresh(async () => {
             </view>
           </view>
         </template>
-        <view v-else class="empty"><text class="empty-title">{{ t('暂无心率数据') }}</text><text class="empty-desc">{{ t('待对方完成设备同步后显示') }}</text></view>
+        <view v-else class="empty"><text class="empty-title">暂无心率数据</text><text class="empty-desc">待对方完成设备同步后显示</text></view>
       </view>
 
       <view v-else-if="activeModule === 'oxygen'" class="card panel">
-        <view class="section-head"><view><text class="section-title">{{ t('血氧饱和度') }}</text><text class="section-subtitle">{{ t('今日血氧趋势') }}</text></view></view>
+        <view class="section-head"><view><text class="section-title">血氧饱和度</text><text class="section-subtitle">今日血氧趋势</text></view></view>
         <template v-if="oxygenAvg !== null || oxygenBars.length">
           <view class="kpi-grid">
-            <view class="kpi"><text class="kpi-num">{{ rounded(oxygenAvg) }}<text class="kpi-unit">%</text></text><text class="kpi-label">{{ t('平均血氧') }}</text></view>
-            <view class="kpi"><text class="kpi-num">{{ rounded(oxygenMin) }}<text class="kpi-unit">%</text></text><text class="kpi-label">{{ t('最低血氧') }}</text></view>
-            <view class="kpi"><text class="kpi-num">{{ rounded(oxygenMax) }}<text class="kpi-unit">%</text></text><text class="kpi-label">{{ t('最高血氧') }}</text></view>
+            <view class="kpi"><text class="kpi-num">{{ rounded(oxygenAvg) }}<text class="kpi-unit">%</text></text><text class="kpi-label">平均血氧</text></view>
+            <view class="kpi"><text class="kpi-num">{{ rounded(oxygenMin) }}<text class="kpi-unit">%</text></text><text class="kpi-label">最低血氧</text></view>
+            <view class="kpi"><text class="kpi-num">{{ rounded(oxygenMax) }}<text class="kpi-unit">%</text></text><text class="kpi-label">最高血氧</text></view>
           </view>
           <view class="vital-chart-wrap">
             <view class="vital-y-axis"><text>100</text><text>95</text><text>90</text><text>85</text><text>80</text></view>
@@ -365,21 +368,21 @@ onPullDownRefresh(async () => {
             </view>
           </view>
         </template>
-        <view v-else class="empty"><text class="empty-title">{{ t('暂无血氧数据') }}</text><text class="empty-desc">{{ t('待对方完成设备同步后显示') }}</text></view>
+        <view v-else class="empty"><text class="empty-title">暂无血氧数据</text><text class="empty-desc">待对方完成设备同步后显示</text></view>
       </view>
 
       <view v-else class="card panel">
-        <view class="section-head"><view><text class="section-title">{{ t('今日步数') }}</text><text class="section-subtitle">{{ t('活动完成情况') }}</text></view><text class="tag green">{{ stepPercent }}%</text></view>
+        <view class="section-head"><view><text class="section-title">今日步数</text><text class="section-subtitle">活动完成情况</text></view><text class="tag green">{{ stepPercent }}%</text></view>
         <template v-if="stepValue > 0">
-          <view class="step-total"><text class="step-number">{{ stepValue }}</text><text class="step-unit">{{ t('步') }}</text></view>
-          <view class="progress-head"><text>{{ t('目标 {target} 步', { target: stepTarget }) }}</text><text>{{ stepValue }} / {{ stepTarget }}</text></view>
+          <view class="step-total"><text class="step-number">{{ stepValue }}</text><text class="step-unit">步</text></view>
+          <view class="progress-head"><text>目标 {{ stepTarget }} 步</text><text>{{ stepValue }} / {{ stepTarget }}</text></view>
           <view class="progress"><view class="progress-value" :style="{ width: `${stepPercent}%` }" /></view>
           <view class="kpi-grid two">
-            <view class="kpi"><text class="kpi-num">{{ rounded(calorie) }}</text><text class="kpi-label">{{ t('消耗（千卡）') }}</text></view>
-            <view class="kpi"><text class="kpi-num">{{ rounded(motionTime) }}</text><text class="kpi-label">{{ t('活动（分钟）') }}</text></view>
+            <view class="kpi"><text class="kpi-num">{{ rounded(calorie) }}</text><text class="kpi-label">消耗（千卡）</text></view>
+            <view class="kpi"><text class="kpi-num">{{ rounded(motionTime) }}</text><text class="kpi-label">活动（分钟）</text></view>
           </view>
         </template>
-        <view v-else class="empty"><text class="empty-title">{{ t('暂无步数数据') }}</text><text class="empty-desc">{{ t('待对方完成设备同步后显示') }}</text></view>
+        <view v-else class="empty"><text class="empty-title">暂无步数数据</text><text class="empty-desc">待对方完成设备同步后显示</text></view>
       </view>
     </template>
   </view>
@@ -387,7 +390,7 @@ onPullDownRefresh(async () => {
 
 <style lang="scss" scoped>
 .page{min-height:100vh;box-sizing:border-box;padding:0 28rpx 72rpx;background:radial-gradient(circle at 10% 3%,rgba(109,153,255,.25),transparent 31%),radial-gradient(circle at 94% 0,rgba(213,246,222,.82),transparent 32%),linear-gradient(180deg,#eef5ff 0,#f4f6fa 42%,#f2f4f8 100%)}
-.nav{min-height:176rpx;padding-top:calc(70rpx + var(--status-bar-height, 0px));box-sizing:border-box;display:flex;align-items:center;justify-content:space-between}.back,.nav-space{width:72rpx}.back{font-size:66rpx;line-height:1;color:#202938}.nav-title{font-size:36rpx;font-weight:900;color:#111827}
+.nav{height:176rpx;padding-top:70rpx;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between}.back,.nav-space{width:72rpx}.back{font-size:66rpx;line-height:1;color:#202938}.nav-title{font-size:36rpx;font-weight:900;color:#111827}
 .card,.state-card{margin-top:26rpx;border:2rpx solid rgba(255,255,255,.74);border-radius:52rpx;background:rgba(255,255,255,.94);box-shadow:0 26rpx 52rpx rgba(70,82,104,.08)}.hero,.panel,.state-card{padding:30rpx}.person{display:grid;grid-template-columns:96rpx 1fr auto;gap:22rpx;align-items:center}.avatar{display:flex;align-items:center;justify-content:center;width:96rpx;height:96rpx;border-radius:34rpx;color:#fff;font-size:38rpx;font-weight:900;background:linear-gradient(145deg,#6f8fff,#5ed1b8);box-shadow:0 20rpx 38rpx rgba(69,115,223,.2)}.person-main{min-width:0}.person-name,.sync-text{display:block}.person-name{font-size:33rpx;font-weight:900;color:#111827}.sync-text{margin-top:8rpx;font-size:23rpx;color:#738096}.sync-tag,.tag{flex:none;padding:12rpx 18rpx;border-radius:999rpx;color:#11845b;background:#e6f8ef;font-size:22rpx;font-weight:800}.sync-tag.stale{color:#667085;background:#eef2f7}.share-list{display:flex;flex-wrap:wrap;gap:12rpx;margin-top:24rpx}.share-dot{padding:11rpx 16rpx;border-radius:999rpx;color:#516079;background:rgba(244,247,252,.9);font-size:21rpx;font-weight:800}.freshness{margin-top:26rpx;padding:22rpx;border-radius:36rpx;background:rgba(237,244,255,.86)}.freshness.stale{background:#f3f5f9}.fresh-title,.fresh-desc{display:block}.fresh-title{font-size:25rpx;font-weight:850;color:#263244}.fresh-desc{margin-top:6rpx;font-size:21rpx;line-height:1.5;color:#718096}
 .module-tabs{position:sticky;top:0;z-index:3;display:grid;gap:12rpx;margin-top:26rpx;padding:14rpx;border-radius:40rpx;background:rgba(255,255,255,.88);box-shadow:0 18rpx 40rpx rgba(70,82,104,.08)}.module-tab{padding:18rpx 0;text-align:center;border-radius:28rpx;color:#64748b;font-size:25rpx;font-weight:900}.module-tab.active{color:#fff;background:linear-gradient(135deg,#3474ff,#5a8dff);box-shadow:0 16rpx 30rpx rgba(52,116,255,.22)}
 .section-head{display:flex;align-items:flex-start;justify-content:space-between;gap:20rpx}.section-title,.section-subtitle{display:block}.section-title{font-size:38rpx;font-weight:900;color:#111827}.section-subtitle{margin-top:8rpx;font-size:23rpx;line-height:1.5;color:#7b8494}.tag{color:#3474ff;background:#edf4ff}.tag.green{color:#11845b;background:#e6f8ef}.sleep-total{display:flex;align-items:flex-end;gap:12rpx;margin-top:28rpx}.big-number{font-size:50rpx;font-weight:900;color:#1f2937}.big-label{padding-bottom:7rpx;font-size:23rpx;color:#7b8494}.kpi-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16rpx;margin-top:26rpx}.kpi-grid.two{grid-template-columns:repeat(2,1fr)}.kpi{padding:22rpx 14rpx;border-radius:32rpx;background:#f7f9fc}.kpi-num,.kpi-label{display:block}.kpi-num{font-size:29rpx;font-weight:900;color:#1f2937}.kpi-unit{margin-left:3rpx;font-size:20rpx;font-weight:800;color:#667085}.kpi-label{margin-top:8rpx;font-size:21rpx;color:#8791a2}.timeline{margin-top:26rpx;padding:22rpx;border-radius:36rpx;background:#f7f9fc}.time-row,.progress-head,.axis{display:flex;align-items:center;justify-content:space-between;font-size:22rpx;font-weight:800;color:#687387}.sleep-bar{overflow:hidden;display:flex;height:24rpx;margin:20rpx 0 14rpx;border-radius:999rpx;background:#eef2f8}.segment.deep,.legend-dot.deep{background:#5b61f6}.segment.light,.legend-dot.light{background:#b8b4ff}.segment.rem,.legend-dot.rem{background:#8bead6}.segment.awake,.legend-dot.awake{background:#ffb37a}.legend{display:flex;flex-wrap:wrap;gap:16rpx;font-size:20rpx;color:#758096}.legend-item{display:flex;align-items:center}.legend-dot{width:14rpx;height:14rpx;margin-right:7rpx;border-radius:50%}.trend-head{margin-top:28rpx}.trend-title,.trend-subtitle{display:block}.trend-title{font-size:28rpx;font-weight:900;color:#1f2937}.trend-subtitle{margin-top:5rpx;font-size:20rpx;color:#8a94a6}.bars{display:flex;align-items:stretch;gap:12rpx;height:250rpx;margin-top:18rpx;padding:10rpx 10rpx 0;border-radius:36rpx;background:linear-gradient(180deg,transparent 0 30%,rgba(148,163,184,.14) 30% 31%,transparent 31% 62%,rgba(148,163,184,.14) 62% 63%,transparent 63%),#f7f9fc}.bar-column{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center}.bar-value,.bar-day{font-size:18rpx;color:#8b95a7}.bar-track{flex:1;width:24rpx;display:flex;align-items:flex-end;margin:8rpx 0}.bar-fill{width:100%;min-height:6rpx;border-radius:999rpx 999rpx 8rpx 8rpx}.sleep-fill{background:linear-gradient(180deg,#7c8cff,#b9b5ff)}.sleep-fill.today{background:linear-gradient(180deg,#5667ff,#9a95ff);box-shadow:0 12rpx 24rpx rgba(52,116,255,.16)}

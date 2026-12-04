@@ -1,0 +1,31 @@
+{
+  "at": "2026-11-06T11:25:43.274119+00:00",
+  "target": "WeChat developer tool smart-wearable-devices-next",
+  "selection": "Exactly one returned window",
+  "attempts": [
+    {
+      "capture": "screenshot only",
+      "result": "window capture timed out: timed out waiting on channel"
+    },
+    {
+      "capture": "refreshed selection, screenshot and text",
+      "result": "window capture timed out: timed out waiting on channel"
+    }
+  ],
+  "inputActions": 0,
+  "nativeAcceptance": false,
+  "fallback": {
+    "product": "XiaoQing V3",
+    "directory": "E:/qkeer/code/xiaoqing3",
+    "url": "http://127.0.0.1:5198/xiaoqing3/?v3View=display",
+    "tab": "36",
+    "observations": [
+      "Display settings visible with original elf preference",
+      "Readability preview shows 100 and 150 percent states; text wraps vertically",
+      "Standard 100 percent preview restored and returned to display settings"
+    ],
+    "savedPreferences": false,
+    "healthWrites": false,
+    "scope": "Partial local H5 visual observation only; not full page/scale/native acceptance"
+  }
+}

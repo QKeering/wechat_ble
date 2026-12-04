@@ -1,55 +1,47 @@
 <script setup lang="ts">
 import '@/pages/family/i18n/pack';
-import { computed, ref } from 'vue';
-import { onPullDownRefresh, onShow } from '@dcloudio/uni-app';
-import { acceptFamilyInvite, getFamilyInvites, rejectFamilyInvite, type FamilyInvite } from '@/common/api/family';
 import { useI18n } from '@/i18n';
-
+import { useAppearancePage } from '@/appearance/useAppearance';
+import V13Header from '@/appearance/V13Header.vue';
 const { t } = useI18n();
+const { isV13 } = useAppearancePage();
+import {useDisplayPreferences} from '@/appearance/displayPreferences';
+const {displayStyle,motionClass}=useDisplayPreferences();
+import { computed, ref, watch } from 'vue';
+import {useUserStore} from '@/stores/user';
+import {validFamilyRows} from './familyContract';
+import { onPullDownRefresh, onShow, onUnload } from '@dcloudio/uni-app';
+import { getFamilyInvites, rejectFamilyInvite, type FamilyInvite } from '@/common/api/family';
 
-const loading = ref(false);
-const processingId = ref<number | string | null>(null);
-const remark = ref('');
-const invites = ref<FamilyInvite[]>([]);
-const pendingInvites = computed(() => invites.value.filter(item => (
-  Number(item.status) === 0 && (item.isReceived === true || item.direction === 'received')
-)));
-const scopeLabels = ['睡眠', '心率', '血氧', '步数', '压力趋势'];
-
-const inviterName = (item: FamilyInvite) => item.inviterName || item.relationName || '亲友';
-
-async function loadInvites() {
-  loading.value = true;
-  try {
-    invites.value = await getFamilyInvites();
-  } catch (error) {
-    console.warn('[family-share] load invites failed', error);
-    uni.showToast({ title: t('邀请加载失败'), icon: 'none' });
-  } finally {
-    loading.value = false;
-  }
+const user=useUserStore(),owner=()=>JSON.stringify([user.userInfo?.id,user.token]);let revision=0,active=true;
+const loading=ref(false),ready=ref(false),message=ref('');
+const processingId=ref<number|string|null>(null),invites=ref<FamilyInvite[]>([]);
+const pendingInvites=computed(()=>invites.value.filter(item=>item.status===0&&(item.isReceived===true||item.direction==='received')));
+const inviterName=(item:FamilyInvite)=>item.inviterName||item.relationName||'亲友';
+const goBack=()=>{const fallback=()=>uni.redirectTo({url:'/pages/family/family'});try{if(getCurrentPages().length>1)uni.navigateBack({fail:fallback});else fallback();}catch{fallback();}};
+async function loadInvites(){
+ if(processingId.value!==null)return;
+ const id=++revision,session=owner(),current=()=>active&&id===revision&&session===owner();
+ loading.value=true;ready.value=false;invites.value=[];message.value='';
+ try{
+  if(!user.token)throw Error('请先登录，再查看当前账号的邀请');
+  const result=await getFamilyInvites();if(!current())return;
+  if(!validFamilyRows(result,'invites')||result.some(item=>typeof item.inviteCode!=='string'||!item.inviteCode.trim()))throw Error('邀请资料尚未完整返回，请重新读取');
+  invites.value=result;ready.value=true;
+ }catch(error){if(current())message.value=error instanceof Error?error.message:'邀请暂未读取，请重试';}
+ finally{if(current())loading.value=false;}
 }
-
-async function handleInvite(item: FamilyInvite, accept: boolean) {
-  if (processingId.value !== null) return;
-  processingId.value = item.id;
-  try {
-    if (accept) {
-      await acceptFamilyInvite(item.inviteCode);
-      uni.showToast({ title: t('已接受邀请'), icon: 'success' });
-      setTimeout(() => uni.redirectTo({ url: '/pages/family/family' }), 350);
-    } else {
-      await rejectFamilyInvite(item.inviteCode);
-      uni.showToast({ title: t('已拒绝邀请'), icon: 'success' });
-      await loadInvites();
-    }
-  } catch (error) {
-    console.warn('[family-share] handle invite failed', error);
-    uni.showToast({ title: t('处理失败，请稍后重试'), icon: 'none' });
-  } finally {
-    processingId.value = null;
-  }
+async function handleInvite(item:FamilyInvite,accept:boolean){
+ if(!ready.value||!user.token||processingId.value!==null||!pendingInvites.value.includes(item)||item.canHandle!==true)return;
+ const code=item.inviteCode,id=revision,session=owner(),current=()=>active&&id===revision&&session===owner();
+ if(accept){uni.navigateTo({url:`/pages/family/acceptInvite?code=${encodeURIComponent(code)}`});return;}
+ processingId.value=item.id;
+ try{await rejectFamilyInvite(code);if(!current())return;uni.showToast({title:t('已拒绝邀请'),icon:'success'});processingId.value=null;await loadInvites();}
+ catch(error){if(current())uni.showToast({title:'处理结果尚未确认，请重新读取邀请',icon:'none'});}
+ finally{if(active&&session===owner())processingId.value=null;}
 }
+watch(owner,()=>{revision++;invites.value=[];ready.value=false;loading.value=false;processingId.value=null;message.value='账号已切换，请重新读取邀请';},{flush:'sync'});
+onUnload(()=>{active=false;revision++;});
 
 onShow(loadInvites);
 onPullDownRefresh(async () => {
@@ -59,9 +51,11 @@ onPullDownRefresh(async () => {
 </script>
 
 <template>
-  <view class="page">
-    <uv-navbar placeholder :title="t('亲友邀请')" bgColor="transparent" />
+  <view class="page" :class="[{ 'v13-page v13-subpage v13-family': isV13 },isV13?motionClass:'']" :style="isV13?displayStyle:undefined">
+    <V13Header v-if="isV13" :title="t('亲友邀请')" back :backAction="goBack" />
+    <uv-navbar v-else placeholder :title="t('亲友邀请')" bgColor="transparent" :autoBack="false" @leftClick="goBack" />
     <view v-if="loading" class="state-card">{{ t('正在加载邀请...') }}</view>
+    <view v-else-if="!ready" class="state-card"><text>{{message}}</text><button @tap="loadInvites">重新读取</button></view>
     <view v-else-if="pendingInvites.length === 0" class="state-card">
       <view class="empty-icon">✓</view>
       <view class="empty-title">{{ t('暂无待处理邀请') }}</view>
@@ -78,12 +72,12 @@ onPullDownRefresh(async () => {
         </view>
         <view class="scope-title">{{ t('共享内容') }}</view>
         <view class="scope-list">
-          <view v-for="label in scopeLabels" :key="label" class="scope-chip">{{ t(label) }}</view>
+          <text>请进入邀请详情，核对本次实际共享范围后再决定。</text>
         </view>
-        <textarea v-model="remark" class="remark" maxlength="20" :placeholder="t('备注名称（选填）')" />
-        <view class="expire">{{ t('邀请有效期至 {time}', { time: item.expireTime || t('7 天后') }) }}</view>
-        <button class="accept-button" :loading="processingId === item.id" @click="handleInvite(item, true)">{{ t('接受邀请') }}</button>
-        <button class="reject-button" :disabled="processingId !== null" @click="handleInvite(item, false)">{{ t('暂不接受') }}</button>
+        
+        <view class="expire">邀请有效期至 {{ item.expireTime || '尚未提供有效期' }}</view>
+        <button class="accept-button" :loading="processingId === item.id" :disabled="processingId !== null || item.canHandle !== true" @click="handleInvite(item, true)">查看邀请并确认</button>
+        <button class="reject-button" :disabled="processingId !== null || item.canHandle !== true" @click="handleInvite(item, false)">{{ t('暂不接受') }}</button>
       </view>
     </view>
   </view>

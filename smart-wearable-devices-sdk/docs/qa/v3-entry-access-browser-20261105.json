@@ -1,0 +1,23 @@
+{
+  "complete": false,
+  "date": "2026-11-05",
+  "product": "XiaoQing V3",
+  "change": "Restore original destination/report navigation after first successful approved access; respect manual departure and never replay initial navigation on later identity rechecks. Malformed access fields cannot set ready.",
+  "tests": [
+    "Actual checkAccess 24 destination/access cases passed.",
+    "All 40 V3 verify scripts passed.",
+    "Production build passed; 28 protected runtime files intact."
+  ],
+  "browserEvidence": [
+    "New local synthetic ticket with memory destination reached memory page directly; account checkbox not selected.",
+    "Local scope/report entry retained its report-navigation intent and showed topic choice plus not-yet-authorized notice. No topic/scope submission.",
+    "Local display destination reached appearance page directly; no preference save.",
+    "Ticket absent from displayed URLs after exchange."
+  ],
+  "limits": [
+    "No real Mini-to-production-H5 login acceptance.",
+    "Saved 150% scale/modern avatar differs from 100% source screenshot; no complete visual fidelity claim.",
+    "Screenshot inspected inline only, no durable image artifact."
+  ],
+  "deployed": false
+}

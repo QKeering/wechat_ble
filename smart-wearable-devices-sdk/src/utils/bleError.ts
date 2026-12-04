@@ -1,3 +1,4 @@
+declare const wx: any;
 const EMPTY_MESSAGES = new Set(['', 'undefined', 'null', '[object Object]']);
 
 const DEVICE_STATE_CHANGED_RE = /Cannot read properties of (null|undefined)|reading ['"]?[^'"]+['"]?/i;
@@ -7,6 +8,8 @@ const EXPECTED_BLE_RUNTIME_RE =
   /timeout|timed out|wait .*timeout|parsed data wait|not ready|not available|unavailable|already connect|internal error|setBLEMTU.*internal|fail:internal|property not support|fail to write descriptor|Cannot read properties of (null|undefined)|reading ['"]?[^'"]+['"]?|超时/i;
 const BLE_ALREADY_CONNECTED_RE = /already connect|already connected/i;
 const BLE_CREATE_CONNECTION_RE = /create\s*ble\s*connection|createbleconnection/i;
+const BLUETOOTH_ADAPTER_ALREADY_OPEN_RE =
+  /(?:openBluetoothAdapter|bluetooth\s+adapter).*\balready\s+open(?:ed)?\b/i;
 const BLE_TIMEOUT_RE = /timeout|timed out|wait .*timeout|超时/i;
 const BLE_INTERNAL_RE = /internal error|setBLEMTU.*internal|fail:internal/i;
 const NETWORK_ERROR_RE = /request:fail|net::|err_connection|network|网络请求|网络连接/i;
@@ -40,10 +43,70 @@ const getBleReasonCode = (error: unknown) => {
     .toUpperCase();
 };
 
+export const isBluetoothSystemPermissionError = (error: unknown) =>
+  /(?:openBluetoothAdapter|Bluetooth|蓝牙).*(?:system\s*permission|permission\s*denied)|system\s*permission/i.test(pickErrorMessage(error));
+
+/**
+ * WeChat may report a second openBluetoothAdapter call as a failure even
+ * though the adapter is already usable. Callers must continue instead of
+ * surfacing the raw platform message to the user.
+ */
+export const isBluetoothAdapterAlreadyOpenError = (error: unknown) =>
+  BLUETOOTH_ADAPTER_ALREADY_OPEN_RE.test(pickErrorMessage(error));
+
+export const bluetoothPermissionGuide = (platform: string) => {
+  const system = platform.toLowerCase();
+  if (system.includes('ios')) return '请打开手机「设置 → 隐私与安全 → 蓝牙 → 微信」，允许微信使用蓝牙。部分版本也可在「设置 → 应用 → 微信」中开启蓝牙。';
+  if (/ohos|harmony/.test(system)) return '请打开手机「设置 → 应用和服务 → 应用管理 → 微信 → 权限」，允许蓝牙或附近设备权限。';
+  return '请打开手机「设置 → 应用 → 应用管理 → 微信 → 权限」，允许附近设备或蓝牙权限；若系统另有定位权限提示，请按提示允许。';
+};
+
+let bluetoothPermissionPromptVisible = false;
+export const showBluetoothSystemPermissionGuide = (error: unknown) => {
+  if (!isBluetoothSystemPermissionError(error)) return false;
+  if (bluetoothPermissionPromptVisible) return true;
+  let platform = '';
+  try { platform = String(uni.getSystemInfoSync().platform || ''); } catch {}
+  bluetoothPermissionPromptVisible = true;
+  uni.hideLoading();
+  uni.showModal({
+    title: '微信蓝牙权限未开启',
+    content: `${bluetoothPermissionGuide(platform)}\n\n不同手机菜单名称可能略有不同。确认手机蓝牙已打开，设置后返回本页，点击“重新查找”。`,
+    showCancel: true,
+    cancelText: '暂不开启',
+    confirmText: '去设置',
+    success: (result) => {
+      if (!result.confirm) return;
+      const fallback = () => {
+        setTimeout(() => uni.showModal({
+          title: '请手动打开设置',
+          content: `${bluetoothPermissionGuide(platform)}\n\n设置完成后返回本页，点击“重新查找”。`,
+          showCancel: false,
+          confirmText: '我知道了'
+        }), 80);
+      };
+      // System permissions belong to WeChat, not the mini-program scope settings.
+      const api = typeof wx !== 'undefined' ? (wx as any) : (uni as any);
+      if (typeof api.openAppAuthorizeSetting !== 'function') {
+        fallback();
+        return;
+      }
+      try {
+        api.openAppAuthorizeSetting({ fail: fallback });
+      } catch {
+        fallback();
+      }
+    },
+    complete: () => { bluetoothPermissionPromptVisible = false; }
+  });
+  return true;
+};
+
 export const formatBleErrorMessage = (error: unknown, fallback = '设备暂时无响应，请重试') => {
   const message = pickErrorMessage(error);
   const localizedFallback = localizeFallback(fallback);
   if (!message) return localizedFallback;
+  if (isBluetoothSystemPermissionError(error)) return '微信蓝牙权限未开启，请在手机设置中允许微信使用蓝牙';
 
   const reasonCode = getBleReasonCode(error) || message.toUpperCase();
   const reasonMessage = BIND_REASON_CODE_MESSAGES[reasonCode];
@@ -66,6 +129,10 @@ export const formatBleErrorMessage = (error: unknown, fallback = '设备暂时�
 
   if (BLE_ALREADY_CONNECTED_RE.test(message)) {
     return '设备已连接，请勿重复连接';
+  }
+
+  if (isBluetoothAdapterAlreadyOpenError(error)) {
+    return '蓝牙已开启';
   }
 
   if (BLE_UNAVAILABLE_RE.test(message)) {
@@ -113,7 +180,7 @@ export const formatBleErrorMessage = (error: unknown, fallback = '设备暂时�
 
 export const isExpectedBleRuntimeError = (error: unknown) => {
   const message = pickErrorMessage(error);
-  return Boolean(message && EXPECTED_BLE_RUNTIME_RE.test(message));
+  return Boolean(message && (EXPECTED_BLE_RUNTIME_RE.test(message) || isBluetoothAdapterAlreadyOpenError(error)));
 };
 
 export const getBleRuntimeLogMessage = (error: unknown, fallback?: string) => {

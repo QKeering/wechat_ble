@@ -1,3 +1,5 @@
+import { bleConnectionTraceContext } from '@/utils/bleConnectionTrace';
+import { matchesScanIdentityPair } from '@/utils/scanIdentityCompatibility';
 import { computed, getCurrentScope, onScopeDispose, ref, watch } from 'vue';
 import {
   getLegacyBleHistoryExclusiveSnapshot,
@@ -36,6 +38,7 @@ export interface UseRingBusinessControllerOptions extends UseRingBleSdkOptions {
 }
 
 export interface ConnectBusinessRingOptions {
+  allowScanIdentityFallback?: boolean;
   forceProtocol?: RingProtocolKind;
   refreshAfterConnect?: boolean;
   replaceBinding?: boolean;
@@ -85,9 +88,25 @@ const RING_DIAGNOSTIC_LOG_MAX_DETAILS_LENGTH = 4000;
 
 type RwRealtimeMetricStep = 'heart_rate' | 'blood_oxygen' | 'temperature' | 'hrv' | 'stress' | 'blood_sugar' | 'blood_pressure';
 
-const RW_REALTIME_METRIC_STEPS: RwRealtimeMetricStep[] = ['heart_rate', 'blood_oxygen', 'temperature', 'hrv', 'stress', 'blood_sugar', 'blood_pressure'];
+const RW_REALTIME_METRIC_STEPS: RwRealtimeMetricStep[] = [
+  'heart_rate',
+  'blood_oxygen',
+  'hrv',
+  'stress',
+  'blood_sugar',
+  'blood_pressure'
+];
 
+import { registerAccountRingDisconnect } from '@/utils/accountRingDisconnect';
 let defaultBusinessController: ReturnType<typeof createRingBusinessController> | null = null;
+
+// Account switches reuse the active controller; never initialize BLE just to log in.
+export const disconnectRingForAccountSwitch = async () => {
+  if (!defaultBusinessController) return;
+  defaultBusinessController.pauseBusinessAutoRefresh();
+  await defaultBusinessController.stopScan();
+  return defaultBusinessController.disconnect();
+};
 
 const isNodeRuntime = () => Boolean((globalThis as any).process?.versions?.node);
 
@@ -135,6 +154,7 @@ export const useRingBusinessController = (options: UseRingBusinessControllerOpti
   if (Object.keys(options).length === 0) {
     if (!defaultBusinessController) {
       defaultBusinessController = createRingBusinessController(options);
+      registerAccountRingDisconnect(disconnectRingForAccountSwitch);
     }
     return defaultBusinessController;
   }
@@ -912,6 +932,11 @@ const createRingBusinessController = (options: UseRingBusinessControllerOptions 
         () => ({ success: false, timedOut: true })
       );
       if (result.timedOut) {
+        appendRingDiagnosticLog('RW FLOW', 'restore-timeout-before-cancel', {
+          ...bleConnectionTraceContext('business.restore-timeout'), timeoutMs,
+          deviceId: ble.deviceInfo.value.deviceId || boundDevice?.deviceId || '',
+          boundDeviceId: boundDevice?.deviceId, protocol: getCurrentOrBoundProtocol()
+        });
         await ble.cancelPendingConnection();
         lastRefreshResult.value = createRestoreTimeoutResult();
         appendRingDiagnosticLog('RW FLOW', 'restore-timeout', {
@@ -1018,7 +1043,14 @@ const createRingBusinessController = (options: UseRingBusinessControllerOptions 
 
   const refreshBusinessData = async (refreshOptions: RefreshBusinessDataOptions = {}) => {
     const silent = refreshOptions.silent ?? false;
-    rwPendingRetryMetricNames = refreshOptions.realtimeMetricNames?.length ? [...refreshOptions.realtimeMetricNames] : undefined;
+    // RW devices do not contain a temperature sensor. Never issue a RW
+    // temperature command even when a stale caller still includes it.
+    const realtimeMetricNames = isCurrentOrBoundRw()
+      ? refreshOptions.realtimeMetricNames?.filter((name) => name !== 'temperature')
+      : refreshOptions.realtimeMetricNames;
+    rwPendingRetryMetricNames = realtimeMetricNames?.length
+      ? [...realtimeMetricNames]
+      : undefined;
     if (refreshPromise) {
       if (!silent && !isRefreshingBusinessData.value) {
         const joinedRequestId = refreshRequestId;
@@ -1067,8 +1099,12 @@ const createRingBusinessController = (options: UseRingBusinessControllerOptions 
     const releaseBackgroundTask = beginRingBackgroundCriticalTask('business-refresh');
     const timeoutMs = getRefreshTimeoutMs();
     const normalizedDataLengthAtStart = getNormalizedDataLength();
-    const includeDeviceInfo = refreshOptions.includeDeviceInfo ?? (refreshOptions.forceDeviceInfo || !silent || !lastRefreshResult.value || !hasRwDeviceInfoCoreSnapshot());
-    const includeRealtimeMetrics = refreshOptions.includeRealtimeMetrics ?? (isCurrentOrBoundRw() ? Boolean(refreshOptions.realtimeMetricNames?.length) : true);
+    const includeDeviceInfo =
+      refreshOptions.includeDeviceInfo ??
+      (refreshOptions.forceDeviceInfo || !silent || !lastRefreshResult.value || !hasRwDeviceInfoCoreSnapshot());
+    const includeRealtimeMetrics =
+      refreshOptions.includeRealtimeMetrics ??
+      (isCurrentOrBoundRw() ? Boolean(realtimeMetricNames?.length) : true);
     // 历史数据读取/上传只能由首页全局同步 session 负责。
     // 业务页调用 refreshHealthData 时默认只刷新设备信息/实时指标，避免 page-show、详情页、我的页重复抢 BLE 通道。
     const includeHistorySnapshot = refreshOptions.includeHistorySnapshot ?? false;
@@ -1081,7 +1117,7 @@ const createRingBusinessController = (options: UseRingBusinessControllerOptions 
         effectiveProtocol: getCurrentOrBoundProtocol(),
         includeDeviceInfo,
         includeRealtimeMetrics,
-        realtimeMetricNames: refreshOptions.realtimeMetricNames,
+        realtimeMetricNames,
         includeHistorySnapshot,
         forceDeviceInfo: refreshOptions.forceDeviceInfo
       });
@@ -1091,7 +1127,7 @@ const createRingBusinessController = (options: UseRingBusinessControllerOptions 
         includeDeviceTime: false,
         ...deviceInfoCommandOptions,
         includeRealtimeMetrics,
-        realtimeMetricNames: refreshOptions.realtimeMetricNames,
+        realtimeMetricNames,
         includeHistorySnapshot
       });
     };
@@ -1553,18 +1589,17 @@ const createRingBusinessController = (options: UseRingBusinessControllerOptions 
     await ble.stopScan();
 
     const connectResult = await withTimeout(
-      ble
-        .connectDevice({
-          deviceId: platformDeviceId,
-          deviceName,
-          uniMacId: device.mac || device.advertis?.macInfo || device.uniMacId || stableIdentity,
-          fromScan: true,
-          bindAfterConnected: true,
-          replaceBinding: connectOptions.replaceBinding === true,
-          protocol,
-          sourceDevice: device
-        })
-        .then(() => ({ success: true })),
+      ble.connectDevice({
+        deviceId: platformDeviceId,
+        deviceName,
+        uniMacId: device.mac || device.advertis?.macInfo || device.uniMacId || stableIdentity,
+        fromScan: true,
+        allowScanIdentityFallback: connectOptions.allowScanIdentityFallback === true,
+        bindAfterConnected: true,
+        replaceBinding: connectOptions.replaceBinding === true,
+        protocol,
+        sourceDevice: device
+      }).then(() => ({ success: true })),
       connectTimeoutMs,
       () => ({ success: false })
     );
@@ -1580,10 +1615,12 @@ const createRingBusinessController = (options: UseRingBusinessControllerOptions 
     }
 
     if (!isReady.value) {
-      await ble.cancelPendingConnection(platformDeviceId);
       appendRingDiagnosticLog('RW FLOW', 'connect-not-ready', {
-        deviceInfo: ble.deviceInfo.value
+        deviceInfo: { ...ble.deviceInfo.value },
+        communicationFieldsReady: hasBusinessCommunicationFields(ble.deviceInfo.value),
+        cachedReady: isReady.value
       });
+      await ble.cancelPendingConnection(platformDeviceId);
       throw new Error('\u8bbe\u5907\u901a\u4fe1\u672a\u5c31\u7eea\uff0c\u8bf7\u91cd\u65b0\u8fde\u63a5');
     }
 
@@ -2060,6 +2097,10 @@ function isReadyBusinessDeviceMatchedBoundMac(currentDevice: RingDeviceInfo, exp
   if (!expectedMacKey) return true;
 
   const rawScanMacKey = normalizeBusinessFullBleMacKey(getBusinessRawScannedAdvertisedMac(currentDevice));
+  const compatibleScanPair = resolveRingProtocol(currentDevice) === 'legacy' &&
+    normalizeBusinessFullBleMacKey(getExplicitBusinessMac(currentDevice)) === expectedMacKey &&
+    matchesScanIdentityPair(currentDevice.deviceId, expectedMacKey, rawScanMacKey);
+  if (compatibleScanPair) return true;
   if (rawScanMacKey && rawScanMacKey !== expectedMacKey) return false;
 
   const runtimeScanMacKey = normalizeBusinessFullBleMacKey((currentDevice as Record<string, any>).__scanMatchedMac);

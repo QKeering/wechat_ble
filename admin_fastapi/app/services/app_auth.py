@@ -30,6 +30,40 @@ class AppAuthError(Exception):
     pass
 
 
+ACCOUNT_CANCELLED_STATUS = 2
+
+
+class AccountCancelledError(AppAuthError):
+    def __init__(self):
+        super().__init__('账号已注销')
+
+
+def ensure_account_active(user):
+    if user and str(user.get('status')) == str(ACCOUNT_CANCELLED_STATUS):
+        raise AccountCancelledError()
+
+
+def auth_error_response(exc, default_code=500):
+    from app.core.responses import error
+    if isinstance(exc, AccountCancelledError):
+        response=error(str(exc),code=410,data={'accountStatus':'cancelled'})
+        response['errorCode']='ACCOUNT_CANCELLED'
+        return response
+    return error(str(exc),code=default_code)
+
+
+def cancel_account(db, user_id):
+    # Retain identity links so future sign-in cannot silently create a new user.
+    user=user_by_id(db,int(user_id))
+    if not user:raise AppAuthError('用户不存在')
+    if str(user.get('status')) != str(ACCOUNT_CANCELLED_STATUS):
+        result=db.execute(text('''UPDATE app_user SET status=:status,update_time=CURRENT_TIMESTAMP
+            WHERE id=:owner AND del_flag=0'''),{'status':ACCOUNT_CANCELLED_STATUS,'owner':int(user_id)})
+        if result.rowcount!=1:db.rollback();raise AppAuthError('账号状态已变化，请重试')
+        db.commit()
+    return {'accountStatus':'cancelled','dataRetained':True}
+
+
 def row_to_user(row: Any) -> dict[str, Any] | None:
     return camelize_dict(dict(row._mapping)) if row else None
 
@@ -111,6 +145,8 @@ def bind_open_id(db: Session, user_id: int, open_id: str) -> None:
 
     The cleanup and target update intentionally share the caller's transaction,
     so an existing account cannot keep the same OpenID after a phone rebind.
+    Detached accounts use qkeer_<id> because production open_id is NOT NULL.
+    These placeholders are not WeChat identities; account data stays in place.
     """
     normalized_open_id = str(open_id or "").strip()
     if not normalized_open_id:
@@ -119,7 +155,7 @@ def bind_open_id(db: Session, user_id: int, open_id: str) -> None:
         text(
             """
             update app_user
-            set open_id=null, update_time=now()
+            set open_id=concat('qkeer_', id), update_time=now()
             where open_id=:open_id and id<>:user_id
             """
         ),
@@ -157,6 +193,7 @@ def init_user_defaults(db: Session, user_id: int) -> None:
 
 
 def create_token(redis: Redis | None, user: dict[str, Any]) -> str:
+    ensure_account_active(user)
     token_uuid = str(uuid4())
     login_time = int(time.time() * 1000)
     expire_time = login_time + settings.app_token_expire_minutes * 60 * 1000
@@ -223,6 +260,7 @@ def exchange_h5_ticket(db: Session, redis: Redis | None, ticket: str) -> dict[st
     user = user_by_id(db, user_id)
     if not user:
         raise AppAuthError("H5 用户不存在")
+    ensure_account_active(user)
     token_uuid = str(uuid4())
     now_ms = int(time.time() * 1000)
     expire_ms = now_ms + H5_SESSION_TTL_SECONDS * 1000
@@ -301,6 +339,8 @@ def login_by_phone(db: Session, redis: Redis | None, phone: str, code: str | Non
             redis.delete(f"{PHONE_CODE_KEY}{phone}")
     user = user_by_phone(db, phone)
     open_id = str(open_id or "").strip()
+    ensure_account_active(user)
+    ensure_account_active(user_by_open_id(db,open_id) if open_id else None)
     if not user:
         open_id_user = user_by_open_id(db, open_id) if open_id else None
         if open_id_user and is_shadow_phone(open_id_user.get("phone")):
@@ -315,7 +355,7 @@ def login_by_phone(db: Session, redis: Redis | None, phone: str, code: str | Non
         else:
             if open_id:
                 db.execute(
-                    text("update app_user set open_id=null, update_time=now() where open_id=:open_id"),
+                    text("update app_user set open_id=concat('qkeer_', id), update_time=now() where open_id=:open_id"),
                     {"open_id": open_id},
                 )
             user = create_user(db, open_id=open_id or None, phone=phone, commit=False)
@@ -333,6 +373,7 @@ def login_by_open_id(db: Session, redis: Redis | None, open_id: str, ip: str | N
     if not open_id:
         raise AppAuthError("openid不能为空")
     user = user_by_open_id(db, open_id)
+    ensure_account_active(user)
     if not user:
         user = create_user(db, open_id=open_id)
     record_login(db, int(user["id"]), ip)
@@ -345,6 +386,8 @@ def login_by_wechat_identity(db: Session, redis: Redis | None, open_id: str, pho
     if not phone:
         raise AppAuthError("手机号不能为空")
     user = user_by_phone(db, phone)
+    ensure_account_active(user)
+    ensure_account_active(user_by_open_id(db,open_id))
     if not user:
         open_id_user = user_by_open_id(db, open_id)
         if open_id_user and is_shadow_phone(open_id_user.get("phone")):
@@ -358,7 +401,7 @@ def login_by_wechat_identity(db: Session, redis: Redis | None, open_id: str, pho
             user = user_by_id(db, int(user["id"])) or user
         else:
             db.execute(
-                text("update app_user set open_id=null, update_time=now() where open_id=:open_id"),
+                text("update app_user set open_id=concat('qkeer_', id), update_time=now() where open_id=:open_id"),
                 {"open_id": open_id},
             )
             user = create_user(db, open_id=open_id, phone=phone, commit=False)
@@ -393,12 +436,30 @@ def current_user(db: Session, redis: Redis | None, token: str | None) -> dict[st
         user = None
     if not user:
         raise AppAuthError("登录用户不存在")
+    ensure_account_active(user)
     return user
 
 
 def update_current_user(db: Session, user_id: int, payload: dict[str, Any]) -> int:
     table = get_table("app_user")
-    allowed = {key: value for key, value in payload.items() if key in {"avatar", "nickName", "birthday", "sex", "height", "weight"}}
+    allowed = {key: value for key, value in payload.items() if key in {"avatar", "nickName", "birthday", "sex", "height", "weight", "waist", "profileMeasuredAt"}}
+    if "waist" in allowed:
+        from decimal import Decimal, InvalidOperation
+        try:
+            waist = Decimal(str(allowed["waist"]))
+            if isinstance(allowed["waist"], bool) or not waist.is_finite() or not 40 <= waist <= 200 or waist != waist.quantize(Decimal("0.1")):
+                raise ValueError()
+        except (InvalidOperation, ValueError, TypeError):
+            raise AppAuthError("腰围请输入40—200厘米，最多一位小数")
+        allowed["waist"] = waist
+    if "profileMeasuredAt" in allowed:
+        try:
+            measured = datetime.fromisoformat(str(allowed["profileMeasuredAt"]).replace("Z", "+00:00"))
+            from datetime import timezone
+            if measured.tzinfo is None or measured > datetime.now(timezone.utc):
+                raise ValueError()
+        except (ValueError, TypeError):
+            raise AppAuthError("请填写真实的身体资料测量时间，不能晚于当前时间")
     values = clean_payload(table, allowed)
     db.execute(table.update().where(table.c.id == user_id).values(**values))
     db.commit()

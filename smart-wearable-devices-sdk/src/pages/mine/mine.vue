@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import { useI18n } from '@/i18n';
+import TiansuiActivityEntry from '@/components/TiansuiActivityEntry.vue';
+import V13Mine from '@/appearance/V13Mine.vue';
+import { useAppearancePage } from '@/appearance/useAppearance';
+const { t } = useI18n();
+const { isV13 } = useAppearancePage();
 import { ref, computed, watch } from 'vue';
 import { onShow, onHide, onLoad, onPageScroll, onPullDownRefresh } from '@dcloudio/uni-app';
 import { useRingBLE } from '@/composables/useRingBLE';
@@ -14,7 +20,6 @@ import {
 } from '@/composables/useRwForegroundMeasurement';
 import { useUserStore } from '@/stores/user';
 import { useRingStore } from '@/stores';
-import { useI18n } from '@/i18n';
 import { getLegacyBleHistoryExclusiveSnapshot, resolveRingProtocol, type RingParsedData } from '@/sdk/ring-ble';
 import {
   RwHealthDataControlKey,
@@ -46,6 +51,7 @@ import {
 } from '@/sdk/ring-ble/rw/protocol';
 import { getFullUrl } from '@/utils/utils.js';
 import { formatBleErrorMessage, isExpectedBleRuntimeError } from '@/utils/bleError';
+import { openPermissionSettings } from '@/utils/permissionSettings';
 import {
   clearRwDiagnosticRemoteLogs,
   clearRwDiagnosticUploadQueue,
@@ -56,14 +62,12 @@ import { submitData } from '@/common/api/homeDetail';
 import { scan, getBindInfo } from '@/common/api/device';
 import CustomSteps from '@/components/customSteps.vue';
 import { clearFrontendRingBindingState, getBoundRingIdentity, hasBoundRingIdentity } from '@/utils/ringBinding';
-import { isForegroundLinkVerificationPending } from '@/utils/foregroundLinkGate';
 import { hasAnyRingCommunicationReady, isRingConnectionActive, isRingConnectionConnecting } from '@/utils/ringConnectionStatus';
 import { clearRwDiagnosticCommandLock, setRwDiagnosticCommandLock } from '@/utils/rwDiagnosticCommandLock';
 import { useUnifiedBatteryDisplay } from '@/composables/useUnifiedBatteryDisplay';
 import { writeBatteryDisplayCache } from '@/utils/batteryCache';
 import { isAnyDeviceSyncSessionRunning } from '@/utils/deviceSyncSession';
 import { getMiniProgramVersionText } from '@/utils/miniProgramVersion';
-import { openPermissionSettings } from '@/utils/permissionSettings';
 import { showRingConnectionTroubleshootingPrompt } from '@/utils/ringConnectionTroubleshooting';
 const {
   deviceInfo: ringDeviceInfo,
@@ -99,7 +103,6 @@ watch(
     mineAvatarLoadFailed.value = false;
   }
 );
-const { t } = useI18n();
 const ringStore = useRingStore();
 const unifiedBattery = useUnifiedBatteryDisplay(userStore, ringStore);
 const controller = useRingBusinessController();
@@ -226,10 +229,14 @@ type MineMenuItem = {
   path: string;
 };
 
-// title 存简体原文，展示时再翻译，切换语言才能实时刷新。
-const menuList = computed<MineMenuItem[]>(() => [
+const menuList: MineMenuItem[] = [
   {
-    iconText: t('友'),
+    icon: '/static/images/mine/menu02.png',
+    title: '外观设置',
+    path: '/pagesA/mines/appearance'
+  },
+  {
+    iconText: '友',
     iconClass: 'menu-icon-family',
     title: '\u4eb2\u53cb\u5173\u6000',
     path: '/pages/family/family'
@@ -250,11 +257,17 @@ const menuList = computed<MineMenuItem[]>(() => [
     path: '/pagesA/mines/guide'
   },
   {
+    iconText: '\u5c3a',
+    iconClass: 'menu-icon-ring-size',
+    title: '\u6212\u53f7\u8bc6\u522b',
+    path: '/pagesA/mines/ringSizeRecognition'
+  },
+  {
     icon: '/static/images/mine/menu04.png',
     title: '\u5728\u7ebf\u53cd\u9988',
     path: '/pagesA/mines/onlineFeedback?source=mine_menu'
   }
-]);// const pullDownProgress// const pullDownProgress = ref(0);
+];// const pullDownProgress// const pullDownProgress = ref(0);
 const minePageNavigating = ref(false);
 const releaseMinePageNavigationLock = () => {
   minePageNavigating.value = false;
@@ -2899,7 +2912,7 @@ const refreshMineBatteryOnPageShow = (reason: string) => {
     .catch((error) => {
       appendMineDiagnosticLog('battery-page-show-refresh-failed', {
         reason,
-        message: t(formatBleErrorMessage(error, '电量暂未返回'))
+        message: formatBleErrorMessage(error, '电量暂未返回')
       });
     })
     .finally(() => {
@@ -2911,7 +2924,6 @@ const isMineBatteryCharging = computed(() => {
   return unifiedBattery.isCharging.value;
 });
 const batteryPercent = computed(() => {
-  if (isMineBatteryCharging.value) return 100;
   const value = unifiedBattery.rawPercent.value;
   if (value == null) return 0;
   const num = Number(value);
@@ -2920,17 +2932,10 @@ const batteryPercent = computed(() => {
 });
 // Whether cached battery info can be shown.
 const shouldShowBatteryInfo = computed(() => {
-  // A legacy L19 may emit the charging notification immediately before some
-  // phone stacks report a transient GATT disconnect. Charging is a real device
-  // state and must remain visible while background recovery runs; otherwise
-  // the UI incorrectly replaces "充电中" with a reconnect button.
-  if (isMineBatteryCharging.value) {
-    return true;
-  }
-  if (isConnectedStatus.value) {
-    return true;
-  }
-  return false;
+  // Match home: while transport is reconnecting, the previous battery packet
+  // cannot confirm the current charger state. Keep the shared observation,
+  // but do not present its cached "charging" label as a live device status.
+  return isConnectedStatus.value;
 });
 const shouldShowLowBatteryHint = computed(() =>
   shouldShowBatteryInfo.value &&
@@ -3026,9 +3031,6 @@ const scanDevice = async () => {
       return;
     }
 
-    // 小程序要先申请 scope.camera；App 端没有这套授权模型，
-    // 直接交给原生扫码，由系统相机权限弹窗处理（iOS/Android 一致）。
-    // #ifndef APP-PLUS
     const setting = await uni.getSetting();
 
     if (!setting.authSetting['scope.camera']) {
@@ -3036,7 +3038,6 @@ const scanDevice = async () => {
         scope: 'scope.camera'
       });
     }
-    // #endif
 
     uni.scanCode({
       onlyFromCamera: true,
@@ -3113,7 +3114,7 @@ const handleScanSuccess = async (res: any) => {
   } catch (error) {
     uni.hideLoading();
     uni.showToast({
-      title: t(formatBleErrorMessage(error, '连接设备失败，请重试')),
+      title: formatBleErrorMessage(error, '连接设备失败，请重试'),
       icon: 'none',
       duration: 2000
     });
@@ -3428,16 +3429,8 @@ onShow(async () => {
       logMineBleIssue(error, '\u7ed1\u5b9a\u4fe1\u606f\u6682\u65f6\u65e0\u6cd5\u83b7\u53d6');
       return null;
     });
-    const { deviceId: prevDeviceId, serviceId: prevServiceId } = userStore.deviceInfo;
-    const connectedCheckPromise =
-      !deviceSyncActive && prevDeviceId && prevServiceId
-        ? isDeviceConnected(prevDeviceId, prevServiceId || '').catch(() => false)
-        : Promise.resolve(deviceSyncActive && isConnectedStatus.value);
-
     boundInfo = await boundInfoPromise;
     if (boundInfo) bindInfo.value = boundInfo;
-
-    const alreadyConnected = await connectedCheckPromise;
     appendMineDiagnosticLog('page-show', {
       hasBoundIdentity: hasBoundRingIdentity(boundInfo),
       isLoading: isLoading.value,
@@ -3454,65 +3447,16 @@ onShow(async () => {
       return;
     }
 
-    // The active home session owns BLE. Mine still finishes its normal HTTP
-    // initialization, but must not start another connection/command sequence.
-    if (deviceSyncActive) {
-      appendMineDiagnosticLog('page-show-device-sync-active-ready', {
-        reason: 'backend-page-initialized-ble-reused',
-        snapshot: getMineConnectionSnapshot()
-      });
-      return;
-    }
-
-    // App 回前台会先做链路体检；页面侧不要并发重连/命令，否则会抢链路。
-    if (isForegroundLinkVerificationPending()) {
-      appendMineDiagnosticLog('page-show-link-verification-pending', {
-        snapshot: getMineConnectionSnapshot()
-      });
-      return;
-    }
-
-    if (isLoading.value) {
-      appendMineDiagnosticLog('page-show-skip-loading', {
-        snapshot: getMineConnectionSnapshot()
-      });
-      return;
-    }
-    const { deviceId, serviceId } = userStore.deviceInfo;
-    if (deviceId && serviceId) {
-      if (alreadyConnected) {
-        // Only run commands after the communication fields are ready.
-        if (hasMineCommunicationReady()) {
-          userStore.updateIsConnected(true);
-          userStore.updateReconnectingStatus('2');
-          appendMineDiagnosticLog('page-show-already-connected', {
-            snapshot: getMineConnectionSnapshot()
-          });
-          appendMineDiagnosticLog('page-show-skip-auto-refresh', {
-            reason: 'page-show-only-read-backend',
-            snapshot: getMineConnectionSnapshot()
-          });
-          // Passive battery Notify is authoritative. This call only performs a
-          // low-frequency fallback read after five minutes without a fresh
-          // battery observation and never restarts history synchronization.
-          void refreshMineBatteryOnPageShow('already-connected');
-        } else {
-          await restoreMineDeviceSnapshot();
-        }
-        return;
-      }
-      await restoreMineDeviceSnapshot();
-    } else {
-      if (hasBoundRingIdentity(boundInfo)) {
-        await restoreMineDeviceSnapshot();
-      } else {
-        const restored = await restoreMineDeviceSnapshot();
-        if (!restored) {
-          userStore.updateDeviceInfo({});
-          userStore.updateReceivedData([]);
-        }
-      }
-    }
+    // Opening the Mine page must never initialize, query, or reconnect the
+    // Bluetooth adapter. WeChat shows a system-level permission prompt for
+    // those calls, and page-show retries can make it appear in a loop. BLE is
+    // started only from an explicit user action such as device connection,
+    // manual reconnection, or a pull-to-refresh request.
+    appendMineDiagnosticLog('page-show-skip-ble', {
+      reason: deviceSyncActive ? 'device-sync-active' : 'passive-page-entry',
+      snapshot: getMineConnectionSnapshot()
+    });
+    return;
   } catch (error) {
     logMineBleIssue(error, '\u8bbe\u5907\u6682\u672a\u6062\u590d');
   }
@@ -4387,8 +4331,9 @@ const handleMineRwL19Acceptance = async () => {
 };</script>
 
 <template>
-  <view style="position: relative">
-    <uv-navbar placeholder leftIcon="" :title="t('\u6211\u7684')" :bgColor="scrollTop > 0 ? '#f1f3f6' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
+  <V13Mine id="v13-mine" v-if="isV13" :nickname="userStore.userInfo.nickName" :connected-text="mineBluetoothStatus.text" :battery="String(displayBatteryValue || '')" :logged-in="Boolean(userStore.token)" :version="miniProgramVersionText" @navigate="navigateMinePage" @reconnect="connectAgain" />
+  <view v-else style="position: relative">
+    <uv-navbar placeholder leftIcon="" :title="'\u6211\u7684'" :bgColor="scrollTop > 0 ? '#f1f3f6' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
     <view style="position: absolute; top: 0; left: 0; width: 100%">
       <image class="mine-bg-image" src="/static/images/bg05.png" mode="widthFix" lazy-load></image>
     </view>
@@ -4433,18 +4378,18 @@ const handleMineRwL19Acceptance = async () => {
                   </view>
                   <view class="battery-cap"></view>
                 </view>
-                <view class="battery-level fs-40">{{ t(displayBatteryValue) }}</view>
+                <view class="battery-level fs-40">{{ displayBatteryValue }}</view>
                 <view v-if="shouldShowLowBatteryHint" class="low-battery-hint">{{ t('请及时充电') }}</view>
               </view>
               <view v-else class="action-buttons">
                 <template v-if="shouldShowReconnectButton">
                   <uv-button
-                    :text="isReconnectDisplayLoading ? t('\u91cd\u8fde\u4e2d...') : t('\u70b9\u51fb\u91cd\u8fde')"
+                    :text="isReconnectDisplayLoading ? '\u91cd\u8fde\u4e2d...' : '\u70b9\u51fb\u91cd\u8fde'"
                     shape="circle"
                     color="#2E70FC"
                     loadingMode="circle"
                     :loading="manualReconnectBusy"
-                    :loadingText="t('\u91cd\u8fde\u4e2d...')"
+                    :loadingText="'\u91cd\u8fde\u4e2d...'"
                     :customTextStyle="{ 'font-size': '28rpx' }"
                     :customStyle="{
                       padding: '38rpx 0',
@@ -4456,7 +4401,7 @@ const handleMineRwL19Acceptance = async () => {
                 </template>
                 <template v-else>
                   <uv-button
-                    :text="t('\u626b\u4e00\u626b')"
+                    :text="'\u626b\u4e00\u626b'"
                     shape="circle"
                     color="#FFFFFF"
                     :customTextStyle="{ color: '#010101', 'font-size': '28rpx' }"
@@ -4464,7 +4409,7 @@ const handleMineRwL19Acceptance = async () => {
                     @click="scanDevice"
                   ></uv-button>
                   <uv-button
-                    :text="t('\u53bb\u914d\u5bf9')"
+                    :text="'\u53bb\u914d\u5bf9'"
                     shape="circle"
                     color="#2E70FC"
                     :customTextStyle="{ 'font-size': '28rpx' }"
@@ -4560,13 +4505,14 @@ const handleMineRwL19Acceptance = async () => {
       </view>
 
       <view class="menu-section">
+        <TiansuiActivityEntry classic />
         <view class="menu-item flex jc-between ai-center bg-white r-50 mb-30 pt-30 pr-40 pb-30 pl-40" v-for="(item, index) in menuList" :key="index" @tap.stop="handleMineMenuTap(item)">
           <view class="menu-item__content flex ai-center">
             <view v-if="item.iconText" class="menu-icon menu-icon-badge" :class="item.iconClass">
               <text>{{ item.iconText }}</text>
             </view>
             <image v-else class="menu-icon menu-icon-image" :src="item.icon" mode="aspectFit" lazy-load></image>
-            <view class="menu-title fs-36 ml-30">{{ t(item.title) }}</view>
+            <view class="menu-title fs-36 ml-30">{{ item.title }}</view>
           </view>
           <view class="mine-arrow"></view>
         </view>
@@ -4639,6 +4585,9 @@ const handleMineRwL19Acceptance = async () => {
 }
 .menu-icon-family {
   background: linear-gradient(135deg, #ff8da1 0%, #7c6cff 100%);
+}
+.menu-icon-ring-size {
+  background: linear-gradient(135deg, #4d8cff 0%, #55c6ec 100%);
 }
 .menu-icon-elder {
   background: linear-gradient(135deg, #8b5cf6 0%, #4c76f1 100%);

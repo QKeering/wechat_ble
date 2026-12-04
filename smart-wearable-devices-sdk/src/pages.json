@@ -175,6 +175,24 @@
     {
       "root": "pagesA/mines",
       "pages": [
+        {"path":"activity-lottery","style":{"navigationBarTitleText":"轻客幸运转盘"}},
+        {"path":"tiansui-activities","style":{"navigationBarTitleText":"轻刻活动"}},
+        {"path":"tiansui-activity-detail","style":{"navigationBarTitleText":"活动详情"}},
+        {"path":"v2Center","style":{"navigationBarTitleText":"我的","navigationStyle":"custom"}},
+        {"path":"display","style":{"navigationBarTitleText":"显示设置","navigationStyle":"custom"}},
+        {"path":"metricDefinitions","style":{"navigationBarTitleText":"指标怎么理解","navigationStyle":"custom"}},
+        {"path":"planReminder","style":{"navigationBarTitleText":"本次提醒","navigationStyle":"custom"}},
+        {"path":"planBodyRecords","style":{"navigationBarTitleText":"身体记录","navigationStyle":"custom"}},
+        {"path":"weekReview","style":{"navigationBarTitleText":"周回顾","navigationStyle":"custom"}},
+        {"path":"historyDate","style":{"navigationBarTitleText":"选择日期","navigationStyle":"custom"}},
+        {"path":"aiService","style":{"navigationBarTitleText":"小轻服务","navigationStyle":"custom"}},
+        {
+          "path": "appearance",
+          "style": {
+            "navigationBarTitleText": "外观设置",
+            "navigationStyle": "custom"
+          }
+        },
         {
           "path": "connectDevice",
           "style": {
@@ -230,6 +248,21 @@
           }
         },
         {
+          "path": "bleCommandDebug",
+          "style": {
+            "navigationBarTitleText": "BLE命令测试",
+            "navigationBarBackgroundColor": "#f1f3f6"
+          }
+        },
+        {
+          "path": "ppgCollection",
+          "style": {
+            "navigationBarTitleText": "生物年龄检测",
+            "navigationBarBackgroundColor": "#eef6ff",
+            "navigationBarTextStyle": "black"
+          }
+        },
+        {
           "path": "detail",
           "style": {
             "navigationBarTitleText": "详情"
@@ -243,12 +276,33 @@
             "navigationBarTextStyle": "black",
             "backgroundColor": "#f1f3f6"
           }
+        },
+        {
+          "path": "ringSizeRecognition",
+          "style": {
+            "navigationBarTitleText": "戒号识别",
+            "navigationBarBackgroundColor": "#f1f3f6",
+            "navigationBarTextStyle": "black",
+            "backgroundColor": "#f1f3f6"
+          }
         }
       ]
     },
     {
       "root": "pagesA/healths",
       "pages": [
+        {
+          "path": "metabolic/index",
+          "style": {
+            "navigationBarTitleText": "代谢观察",
+            "navigationBarBackgroundColor": "#faf8f4",
+            "navigationBarTextStyle": "black",
+            "enablePullDownRefresh": true
+          }
+        },
+        { "path": "metabolic/consent", "style": { "navigationBarTitleText": "代谢资料与授权", "navigationBarBackgroundColor": "#faf8f4" } },
+        { "path": "metabolic/history", "style": { "navigationBarTitleText": "代谢评估历史", "navigationBarBackgroundColor": "#faf8f4" } },
+        { "path": "metabolic/report", "style": { "navigationBarTitleText": "指定代谢报告", "navigationBarBackgroundColor": "#faf8f4" } },
         {
           "path": "deviceData",
           "style": {

@@ -11,7 +11,7 @@ interface Props {
 }
 
 withDefaults(defineProps<Props>(), {
-  robotSrc: '/static/images/ai-health-agent-robot.png',
+  robotSrc: '/static/images/ai-health-agent-blue.png',
   sleepIconSrc: '/static/images/icon01.png',
   heartIconSrc: '/static/images/icon06.png',
   trendIconSrc: '/static/images/icon02.png'

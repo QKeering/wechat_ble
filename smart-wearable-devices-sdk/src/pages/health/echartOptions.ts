@@ -34,7 +34,7 @@ export const createHabitOption = () => ({
         fontSize: 24,
         color: '#010101'
       },
-      data: [{ value: 67, name: t('睡眠评分'), title: { offsetCenter: ['0%', '0%'] }, detail: { offsetCenter: ['0%', '-30%'] } }],
+      data: [{ value: 67, name: t('生活习惯'), title: { offsetCenter: ['0%', '0%'] }, detail: { offsetCenter: ['0%', '-30%'] } }],
       radius: '100%',
       center: ['50%', '50%']
     }

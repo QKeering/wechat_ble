@@ -2,6 +2,10 @@
 // @ts-nocheck
 import '@/homeDetail/i18n/pack';
 import { useI18n } from '@/i18n';
+import RecordDateCalendar from '@/components/RecordDateCalendar.vue';
+import { useAppearance } from '@/appearance/useAppearance';
+const { t } = useI18n();
+const { isV13 } = useAppearance();
 import { ref } from 'vue';
 import { onLoad, onPageScroll, onPullDownRefresh } from '@dcloudio/uni-app';
 import { getDateInfo, getYesterday, getBeforeYesterday, formatLocalDate } from '@/utils/utils.js';
@@ -13,8 +17,6 @@ import { getStressData, getStressProportion, getStressSummary } from '@/common/a
 import DetailInfo from '@/components/DetailInfo.vue';
 import { usePopupFixer } from '@/hooks/usePopupFixer';
 import { useRingBusinessHistoryPageSync } from '@/composables/useRingBusinessHistoryPageSync';
-
-const { t } = useI18n();
 
 const { isPopupActive, fixedPageStyle } = usePopupFixer();
 const ringBleBridge = useRingBusinessHistoryPageSync();
@@ -197,7 +199,7 @@ defineExpose({
 <template>
   <page-meta :page-style="fixedPageStyle"></page-meta>
 
-  <view class="relative p-30" style="box-sizing: border-box">
+  <view :class="{ 'v13-detail': isV13 }" class="relative p-30" style="box-sizing: border-box">
     <uv-navbar @leftClick="leftClick" placeholder leftIcon="arrow-left" :title="t('放松状态')" :bgColor="scrollTop > 0 ? '#ffffff' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
     <view class="bgcWrapper"></view>
     <view class="pt-30 pr-30 pl-30 relative mb-30" style="z-index: 1; box-sizing: border-box">
@@ -215,8 +217,8 @@ defineExpose({
               <view class="ta-c">{{ selectedDateInfo.monthDay }}</view>
             </template>
             <template v-else>
-              <view class="ta-c">{{ t('选择') }}</view>
-              <view class="ta-c">{{ t('日期') }}</view>
+              <view class="ta-c">选择</view>
+              <view class="ta-c">日期</view>
             </template>
           </view>
         </view>
@@ -230,7 +232,7 @@ defineExpose({
           @tap="handleDateClick(index)"
         >
           <view class="calendar-day__label" :class="index === selectedDayIndex ? 't-white' : 't-979797'">
-            {{ t(dateItem.info.week) }}
+            {{ dateItem.info.week }}
           </view>
           <view class="calendar-day__date" :class="index === selectedDayIndex ? 't-white' : ''">
             <template v-if="index === 2">
@@ -244,7 +246,7 @@ defineExpose({
         </view>
       </view>
     </view>
-    <uni-calendar
+    <RecordDateCalendar
       ref="calendar"
       :insert="false"
       :end-date="calendarEndDate"
@@ -261,7 +263,7 @@ defineExpose({
     <view @tap="jumpEdit" class="bg-white r-50 flex ai-center jc-center p-30">
       <view class="flex ai-center jc-center">
         <uv-image src="/static/images/homeDetail/editCardIcon.png" width="40rpx" height="40rpx"></uv-image>
-        <text class="ml-10 fs-36">{{ t('编辑卡片') }}</text>
+        <text class="ml-10 fs-36">编辑卡片</text>
       </view>
     </view>
     <uv-safe-bottom></uv-safe-bottom>

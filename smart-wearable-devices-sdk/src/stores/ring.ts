@@ -1,4 +1,6 @@
 import { defineStore } from 'pinia';
+import { reportReceivedBatteryLog } from '@/utils/deviceBatteryLog';
+import { writeBatteryDisplayCache } from '@/utils/batteryCache';
 import { computed, ref, shallowRef, watch } from 'vue';
 import type {
   RingBoundDevice,
@@ -12,6 +14,7 @@ import type {
 import { buildRingBusinessMetrics, mergeRingBusinessMetricSnapshot, normalizeRingData, resolveRingProtocol } from '@/sdk/ring-ble';
 import { applyDeviceIdentityCacheToDevice, getDeviceIdentityCacheMacFromDevice } from '@/utils/deviceIdentityCache';
 import { hasRingCommunicationReady } from '@/utils/ringConnectionStatus';
+import { getBoundRingIdentity } from '@/utils/ringBinding';
 
 const LAST_READ_TIMESTAMP_KEY = 'qkeer:ring-last-read-timestamp';
 const NORMAL_MAC_KEY = 'qkeer:ring-normal-mac';
@@ -55,6 +58,20 @@ const getNormalizedBatteryMetricValue = (item: any) => {
   const value = metrics.battery ?? metrics.value ?? metrics.batteryValue;
   return getBatteryMetricNumber(value);
 };
+
+const getBatteryPacketSource = (item: any) => item?.source ?? item?.raw?.source;
+const getBatteryPacketProtocol = (item: any) => item?.protocol ?? item?.raw?.protocol;
+const isRwStandardBatteryFallback = (item: any) =>
+  getBatteryPacketProtocol(item) === 'rw' && getBatteryPacketSource(item) === 'standard_ble_battery_service';
+const isRwProprietaryBatteryPacket = (item: any) =>
+  getBatteryPacketProtocol(item) === 'rw' && !isRwStandardBatteryFallback(item);
+const isRwProprietaryChargeState = (item: any) =>
+  isRwProprietaryBatteryPacket(item) &&
+  ['charging', 'charged', '\u5145\u7535\u4e2d', '\u5145\u7535\u5b8c\u6210'].some((value) =>
+    [item?.status, item?.batteryStatus, item?.chargingStatusText, item?.value].some((candidate) =>
+      String(candidate ?? '').includes(value)
+    )
+  );
 
 const getNormalizedDataKey = (item: any) => {
   const sourceType = item?.sourceType;
@@ -504,8 +521,16 @@ export const useRingStore = defineStore('ring', () => {
   const appendNormalizedData = (payload: any) => {
     const payloadKey = getNormalizedDataKey(payload);
     let nextPayload = payload;
+    const previousBattery = payloadKey === 'battery'
+      ? normalizedData.value.find((item) => getNormalizedDataKey(item) === payloadKey)
+      : null;
+    if (payloadKey === 'battery' && isRwStandardBatteryFallback(payload) && isRwProprietaryChargeState(previousBattery)) {
+      // A standard 180F/2A19 read has no charge state. Keep the most recent
+      // RW charge-state packet instead of replacing it with “normal”. Ordinary
+      // RW percentages are allowed to be superseded by a fresher standard read.
+      return;
+    }
     if (payloadKey === 'battery' && getNormalizedBatteryMetricValue(payload) == null) {
-      const previousBattery = normalizedData.value.find((item) => getNormalizedDataKey(item) === payloadKey);
       if (previousBattery && getNormalizedBatteryMetricValue(previousBattery) != null) {
         nextPayload = {
           ...payload,
@@ -522,6 +547,46 @@ export const useRingStore = defineStore('ring', () => {
       : [...normalizedData.value];
     next.push(nextPayload);
     normalizedData.value = next.length > 50 ? next.slice(next.length - 50) : next;
+  };
+
+  // Some RW notifications reach this store directly instead of the BLE
+  // composable.  They were uploaded to the battery log but did not replace the
+  // on-device display cache, leaving pages on a previous percentage.  Cache
+  // every accepted live battery packet before the page has a chance to render.
+  const cacheLiveBatteryPacket = (parsed: RingParsedData) => {
+    const source = parsed as Record<string, any>;
+    const isBatteryPacket =
+      source.type === 'battery' ||
+      source.battery != null ||
+      source.batteryLevel != null ||
+      source.battery_level != null ||
+      source.batteryPercent != null ||
+      source.battery_percent != null;
+    if (!isBatteryPacket) return;
+    if (
+      isRwStandardBatteryFallback(source) &&
+      normalizedData.value.some((item) => getNormalizedDataKey(item) === 'battery' && isRwProprietaryChargeState(item))
+    ) {
+      return;
+    }
+    const battery = source.battery ?? source.batteryLevel ?? source.battery_level ?? source.numericValue ?? source.value;
+    if (battery == null || battery === '') return;
+    const userInfo = (uni.getStorageSync('userInfo') || {}) as Record<string, any>;
+    const userId = userInfo.id || userInfo.userId || userInfo.user_id || userInfo.uid;
+    const mac =
+      getBoundRingIdentity(deviceInfo.value as Record<string, any>) ||
+      getBoundRingIdentity(source) ||
+      normalMac.value ||
+      iosMacId.value;
+    if (!userId || !mac) return;
+    writeBatteryDisplayCache({
+      userId,
+      mac,
+      battery,
+      status: source.status ?? source.batteryStatus ?? source.chargingStatusText,
+      source: `${source.protocol || resolveRingProtocol(deviceInfo.value) || 'legacy'}-battery-store-packet`,
+      nowMs: Number(source.receivedAt || source.parsedAt || source.timestamp || Date.now())
+    });
   };
 
   const appendHistoryRecords = (records: RingHistoricalRecord[]) => {
@@ -577,6 +642,8 @@ export const useRingStore = defineStore('ring', () => {
   const handleParsedData = (parsed: RingParsedData | null | undefined) => {
     if (!parsed?.type) return;
     if (!isParsedDataForCurrentDevice(deviceInfo.value, parsed)) return;
+    cacheLiveBatteryPacket(parsed);
+    reportReceivedBatteryLog(parsed, deviceInfo.value);
 
     if (parsed.type === 'local_data') {
       if (parsed.status === 'no_data' || parsed.status === 'empty' || parsed.status === 'filtered') {

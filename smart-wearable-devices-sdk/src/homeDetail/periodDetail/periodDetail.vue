@@ -1,5 +1,5 @@
 <template>
-  <view class="period-detail-page">
+  <view class="period-detail-page" :class="{'v2-cycle':isV13}">
     <!-- 编辑经期弹窗：置于根节点下，脱离 canvas 层叠上下文 -->
     <EditPeriodModal ref="editModalRef" @save="onSaveEdit" />
 
@@ -52,7 +52,7 @@
         <view class="section-content">{{ periodTipsText }}</view>
       </view>
 
-      <view class="period-temp-card">
+      <view v-if="!isCurrentTemperatureUnsupported()" class="period-temp-card">
         <view class="temp-header">
           <view class="temp-title">
             <text>{{ t('皮肤温度 (℃)') }}</text>
@@ -94,15 +94,30 @@
 <script setup lang="ts">
 import '@/homeDetail/i18n/pack';
 import { useI18n } from '@/i18n';
+import { useAppearance } from "@/appearance/useAppearance";
+const {isV13}=useAppearance();
 import { computed, ref, watch } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { getGirlHealth, getHealthTempStats, getUserGirlHealthAll } from '@/common/api/homeDetail';
 import type { HealthTempStatItem, UserGirlHealthAllResponse } from '@/types/api/homeDetail';
+import { useUserStore } from '@/stores/user';
+import { useRingStore } from '@/stores';
+import { resolveRingProtocol } from '@/sdk/ring-ble';
+import { hasQKeerL19SeDevice } from '@/utils/deviceCapabilities';
 
 import { updateGirlHealth } from '@/common/api/homeDetail';
 import { formatBleErrorMessage } from '@/utils/bleError';
 
 const { t } = useI18n();
+const userStore = useUserStore();
+const ringStore = useRingStore();
+const isCurrentRwRing = () =>
+  [userStore.deviceInfo, ringStore.deviceInfo, ringStore.boundDevice].some(
+    (device) => device && resolveRingProtocol(device as any) === 'rw'
+  );
+const isCurrentL19SeRing = () =>
+  hasQKeerL19SeDevice([userStore.deviceInfo, ringStore.deviceInfo, ringStore.boundDevice]);
+const isCurrentTemperatureUnsupported = () => isCurrentRwRing() || isCurrentL19SeRing();
 const GIRL_HEALTH_PROFILE_UPDATED_STORAGE_KEY = 'qkeer_girl_health_profile_updated_at';
 const GIRL_HEALTH_PROFILE_EXISTS_STORAGE_KEY_PREFIX = 'qkeer_girl_health_profile_exists';
 const GIRL_HEALTH_PROFILE_STORAGE_KEY_PREFIX = 'qkeer_girl_health_profile';
@@ -399,6 +414,10 @@ const girlHealthEndDate= ref('')
 const periodDates = ref<Set<string>>(new Set());
 
 onLoad(() => {
+  if (isCurrentL19SeRing()) {
+    uni.navigateBack();
+    return;
+  }
   showIntroCard.value = !uni.getStorageSync(PERIOD_INTRO_DISMISSED_KEY);
   void reloadForSelectedDate();
 });
@@ -1181,6 +1200,11 @@ async function loadGirlHealthInfo() {
 }
 
 async function loadSkinTempStats() {
+  if (isCurrentTemperatureUnsupported()) {
+    tempStatsRaw.value = [];
+    tempStatsLoaded.value = true;
+    return;
+  }
   try {
     const rows = await getHealthTempStats({ newDate: formatDateYmd(selectedDate.value) });
     tempStatsRaw.value = unwrapHealthTempRows(rows);
@@ -1656,3 +1680,5 @@ function onCloseIntro() {
   line-height: 1.5;
 }
 </style>
+
+<style scoped>.v2-cycle{background:#f5f9fb!important;color:#24485c}.v2-cycle :deep(.uv-navbar__content){background:#f5f9fb!important}.v2-cycle .period-week-card{box-shadow:none;border:0}.v2-cycle .period-intro-text{font-family:inherit}</style>

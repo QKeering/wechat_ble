@@ -1,0 +1,49 @@
+{
+  "complete": false,
+  "product": "XiaoQing V3",
+  "directory": "E:/qkeer/code/xiaoqing3",
+  "environment": "Local synthetic QA browser, iPhone preview, 150% text",
+  "pages": {
+    "P086": {
+      "observed": [
+        "source heading and selected scope/version",
+        "matching synthetic assistant response",
+        "no horizontal overflow in main descendants"
+      ],
+      "notVerified": [
+        "all expiry/error states in browser",
+        "bottom scroll and actions",
+        "other device widths"
+      ]
+    },
+    "P087": {
+      "observed": [
+        "three source choices",
+        "bottom scroll reaches completion explanation",
+        "337px row clientWidth equals scrollWidth, font24px",
+        "finish reaches review with no topic prompting selection"
+      ],
+      "notVerified": [
+        "all device widths",
+        "real service integration"
+      ]
+    },
+    "P090": {
+      "observed": [
+        "synthetic saved review read",
+        "edited draft status visible without save",
+        "no horizontal overflow",
+        "return action reaches same topic home after correction"
+      ],
+      "notVerified": [
+        "browser conflict/network failure",
+        "all device widths"
+      ]
+    }
+  },
+  "changes": [
+    "Prototype review onBack now routes topicHome when topic selected"
+  ],
+  "screenshots": "Inline CUA screenshots inspected; no screenshot file saved or claimed",
+  "deployment": false
+}

@@ -102,5 +102,7 @@
   "近期睡前平均{direction}{value}次/分钟": "Recent pre-sleep average: {direction} {value} bpm",
   "近期睡前平均{direction}{value}毫秒": "Recent pre-sleep average: {direction} {value} ms",
   "近期趋势": "Recent trend",
-  "重新测量": "Measure again"
+  "重新测量": "Measure again",
+  "本轮未返回": "No reading this round",
+  "本轮测量": "This round"
 }

@@ -1,0 +1,273 @@
+{
+  "complete": false,
+  "scope": "Focused V2 cross-page functional regression; excludes full visual/state acceptance",
+  "frontendChecks": {
+    "mini": [
+      {
+        "file": "E:\\qkeer\\code\\wechat_ble\\smart-wearable-devices-sdk\\scripts\\verify-ai-application.mjs",
+        "sha256": "5383d2bd98c38a8e0460b7afe9885f9c327fda41ff55b35c673b88056e78c80f",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\wechat_ble\\smart-wearable-devices-sdk\\scripts\\verify-family-summary.mjs",
+        "sha256": "9ecfc5d5002abfda82a3ce598b6638383528ee4f70f26f884b37511c32e8dcef",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\wechat_ble\\smart-wearable-devices-sdk\\scripts\\verify-help-feedback.mjs",
+        "sha256": "61560582c2fe35bc1339711fd85389b9ba2174fd9173b6cef0231f04d5fee7ed",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\wechat_ble\\smart-wearable-devices-sdk\\scripts\\verify-login-return.mjs",
+        "sha256": "e52fb46083dacc9f426d6f727adf00f60c6fbb6a09bc49b64c56edc93e80a1b4",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\wechat_ble\\smart-wearable-devices-sdk\\scripts\\verify-metric-definitions.mjs",
+        "sha256": "c8589fd96f251f17a86c76030e95667eafae8bb646c5b9728c480e003c6cfc11",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\wechat_ble\\smart-wearable-devices-sdk\\scripts\\verify-no-records.mjs",
+        "sha256": "e68a1353da0c5cf85efa6a868fd3062a8e3e01ff78531ca25383bc38200552fe",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\wechat_ble\\smart-wearable-devices-sdk\\scripts\\verify-plan-conflict.mjs",
+        "sha256": "8c042b266c85eb2b8556ab9abae5cd8f155a95269519754440f89de8809a5c3a",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\wechat_ble\\smart-wearable-devices-sdk\\scripts\\verify-plan-history.mjs",
+        "sha256": "feaff7b50e05ef958b66b21aaeea919a49785c729185b234179f6e0f702210ad",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\wechat_ble\\smart-wearable-devices-sdk\\scripts\\verify-reminder-choice.mjs",
+        "sha256": "5c7d389000d095b9f7a2fc1ddad0ce9e79431d83b4d1913b32185011a2a7252f",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\wechat_ble\\smart-wearable-devices-sdk\\scripts\\verify-reminder-list.mjs",
+        "sha256": "f8fab945c8570e9f330ecd3560d304d5d0e8bb821d4a2ca7c29b0a61546d514f",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\wechat_ble\\smart-wearable-devices-sdk\\scripts\\verify-report-history.mjs",
+        "sha256": "573cd4347b029227551b88929b798b1c832eee57a6633d5a19cbf64211cb9fd5",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\wechat_ble\\smart-wearable-devices-sdk\\scripts\\verify-report-source.mjs",
+        "sha256": "f6407f6f6ab86e72c4b4822417b5a2c63e190d7d5c847ecc6435cdd240b710eb",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\wechat_ble\\smart-wearable-devices-sdk\\scripts\\verify-small-plan-flow.mjs",
+        "sha256": "0e6a64d9416ebc04ea1e38da06cff0a9b49d4b1743727aeaa05f75f9e0ab962f",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\wechat_ble\\smart-wearable-devices-sdk\\scripts\\verify-sync-status.mjs",
+        "sha256": "8fed9ead89083d1f2f902839f6742bb1f228592eb67bb2ffdb7c2c223367212f",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\wechat_ble\\smart-wearable-devices-sdk\\scripts\\verify-wechat-return.mjs",
+        "sha256": "4a266f4d456c8ebc8d4de9064f87f848e4837c2341d9213d07d5d19623cbdae2",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\wechat_ble\\smart-wearable-devices-sdk\\scripts\\verify-week-format.mjs",
+        "sha256": "b1eade822380164567acdb6b0234492699732385731849031cd8d250743edb11",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\wechat_ble\\smart-wearable-devices-sdk\\scripts\\verify-week-window.mjs",
+        "sha256": "8844821ff956b3cafbd6fa06d15ffd8662dfcead780e86d0c3a5e393583bacf4",
+        "result": "passed"
+      }
+    ],
+    "v3": [
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-chat-scroll.mjs",
+        "sha256": "bfe134a2ed2f858907d7391a5053304841cc8cd76676f2133dce6a2993ed3737",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-chat-stop.mjs",
+        "sha256": "181caa85d510a33f090774a499adb8fd38895c46104ab8d32f50b7946f132d0d",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-detection-capability.mjs",
+        "sha256": "7e4ff222d436d8e0fa66a1ded55387ce50de7533269372e3e3de532174f8ccc3",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-entry-navigation.mjs",
+        "sha256": "de059e7fa6b5382b7ba7a625b73d3acc9f138b6a923ece5395d562c867221a6a",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-handoff-scope.mjs",
+        "sha256": "ec4fbd2345d7841acc1040bec221c83598e0a4cd444d58f1c2ba55d7986d9749",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-handoff-submit.mjs",
+        "sha256": "6c3d1f9db5bdb4dc7296432932527f6e9d4a88c90dd4c05072880a5d9f11d758",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-joint-explanation.mjs",
+        "sha256": "5a8df6a918efce5b67b755ae1c5b149c5a910c6d8b5d446e8ff83532df42bbdc",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-memory-save.mjs",
+        "sha256": "ec608d2cc2188eaf9c4468c72ad51e21c57e4243145070de74ac155142617b34",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-metric-definitions.mjs",
+        "sha256": "fa95a68b5bb55be9cd85a4b5e19ed48533bf28433107177abb5ef8b94e60aa0b",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-next-arrangement.mjs",
+        "sha256": "831f39d054e5ae6bfc3293683dcc1b87b0563d4b3b6a8bf18963c6117fe5de56",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-permission-return.mjs",
+        "sha256": "900e078eb3b4176bec10ecea65c92b75efa4e9064ed1d9a6961a5d7455633a1f",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-plan-history.mjs",
+        "sha256": "5b623b2872d500f69b69dc5ab9ef47a9ba67c25d419bf13df21341693158d505",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-plan-preview.mjs",
+        "sha256": "98a7ebe72ed984898e4af1c3eeedb84b5b57e14b5627e9d2a334c6749f6c76ae",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-plan-session.mjs",
+        "sha256": "52ce0c5cd255f22b3c00b7611fb988bd5d8358db83c8e68f32223dbfa2d4123d",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-plan-stop.mjs",
+        "sha256": "144fc82f4c5e7b752993b825c56fb44a06d968bfffa8496fcf5b026f8e634c19",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-readability-save.mjs",
+        "sha256": "60f71ad1e69a80041c20c21c1273a8f57495f753c2a27ea04fd0df64bf8267cb",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-reflection-draft.mjs",
+        "sha256": "2f94db2a3fb3b60c8e501269462ea15d81820f34a06b99b86ec9a1a3b476d332",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-report-history.mjs",
+        "sha256": "820969eaa2ea0494835249fb96c658f1680fcab2c6a020402ce06265d1b6c959",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-report-pagination.mjs",
+        "sha256": "febca0ab2ba184b9eb5d813772db4025e2f739939d7eec698f6be0a140d0063d",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-report-save.mjs",
+        "sha256": "89f4d79537fde5afdc47406db170b0248f0704ddf52e4f8f812da3c8a06d1952",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-report-source.mjs",
+        "sha256": "825c6a0af49097ba53c18621e995b312ddca86aba25491e7e20108f643b784fb",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-report-time.mjs",
+        "sha256": "e1e1f208aad7754869bc76087ad718204db8e6ef2ceb2cfac1a45ab6e06a5837",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-response-recovery.mjs",
+        "sha256": "0fd1b4f416db05e6ad39fba7b95ae711c9a16b8f575c2c6cac2de3f533b90a88",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-review-draft.mjs",
+        "sha256": "20a97051bb764b001d7a41b221b1271ea3b8cc9dd94f4a76e6200b8913404b52",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-scope-basis.mjs",
+        "sha256": "755e2045040548c5e5fb06c5abe38b8b6c545388568138c7f2b2124373f96e94",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-session-boundary.mjs",
+        "sha256": "91f3e9a07f92582a2cbbfe199b74cf93d5c9bd09a582ebfba4b060f3bac4647b",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-topic-create.mjs",
+        "sha256": "284120a15459b2b3a8c0e542493ee7b4fef0402b25185778e489caa4241c1773",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-topic-home.mjs",
+        "sha256": "3ef973cbd39bb37b3cbb136e9f6ea2da19750d98f4acb82f570a27c15566aeda",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-topic-navigation.mjs",
+        "sha256": "1ab03a6037084b971ce3d91dd2f49d98dfe3bf595b200a7afd5df0a7fd4f5b2c",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-voice-lifecycle.mjs",
+        "sha256": "5ed60689f113a2e8d1944f5348087ed6d3d2c014dca2cbea676919434c9992a5",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-wechat-connection.mjs",
+        "sha256": "700e55440149a8dd43ec442b20b21d45986e070dda8619fe6761bad0b8057e3c",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-week-review.mjs",
+        "sha256": "214a1ca04912074ffba175ab977e2469d98926160db044df88eea4e6c6c1f49e",
+        "result": "passed"
+      },
+      {
+        "file": "E:\\qkeer\\code\\xiaoqing3\\scripts\\verify-week-window.mjs",
+        "sha256": "cb02af5ad928aeb7afcde45fa6ca9a8d1e1e62b5379dd649fd5c019401d5a008",
+        "result": "passed"
+      }
+    ]
+  },
+  "backend": {
+    "directory": "E:\\qkeer\\code\\wechat_ble\\admin_fastapi",
+    "command": ".venv/Scripts/python.exe -m unittest discover -s tests -p 'test_xiaoqing_v3*.py'",
+    "tests": 46,
+    "result": "passed"
+  },
+  "limits": [
+    "Script/helper/handler/SSR tests do not prove native layout or all 352 source states",
+    "Real microphone, BLE, external services and native WeChat visual acceptance not covered",
+    "Actual WeChat preview-upload package size unverified",
+    "P072 production personal-reference method missing from located sleep-score contract"
+  ],
+  "deployment": false
+}

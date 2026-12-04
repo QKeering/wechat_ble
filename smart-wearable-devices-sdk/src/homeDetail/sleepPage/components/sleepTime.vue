@@ -18,25 +18,14 @@ const props = defineProps({
   }
 });
 
-// ===== 睡眠时长展示 =====
-const sleepDurationHours = computed(() => {
-  if (!props.sleepDetailObj?.sleepDuration) return 0;
-  return Math.floor(props.sleepDetailObj.sleepDuration / 60);
-});
-const sleepDurationMinutes = computed(() => {
-  if (!props.sleepDetailObj?.sleepDuration) return 0;
-  return props.sleepDetailObj.sleepDuration % 60;
-});
-const formattedMinutes = computed(() => sleepDurationMinutes.value.toString().padStart(2, '0'));
-
 // ===== 阶段配置 =====
 const STAGE_CONFIG: Record<string, { level: number; color: string }> = {
-  // 产品展示口径：深睡在高位，快速眼动在低位。
-  快速眼动: { level: 3, color: SLEEP_STAGE_COLORS['快速眼动'] },
-  清醒: { level: 1, color: SLEEP_STAGE_COLORS['清醒'] },
-  浅睡: { level: 2, color: SLEEP_STAGE_COLORS['浅睡'] },
-  深睡: { level: 0, color: SLEEP_STAGE_COLORS['深睡'] },
-  小睡: { level: 0, color: SLEEP_STAGE_COLORS['小睡'] }
+  // 自上而下：清醒、快速眼动、小睡、浅睡、深睡。
+  清醒: { level: 0, color: SLEEP_STAGE_COLORS['清醒'] },
+  快速眼动: { level: 1, color: SLEEP_STAGE_COLORS['快速眼动'] },
+  小睡: { level: 2, color: SLEEP_STAGE_COLORS['小睡'] },
+  浅睡: { level: 3, color: SLEEP_STAGE_COLORS['浅睡'] },
+  深睡: { level: 4, color: SLEEP_STAGE_COLORS['深睡'] }
 };
 
 const STAGE_ALIASES: Record<string, string> = {
@@ -310,6 +299,19 @@ const sleepTimeStats = computed(() => {
   });
 });
 
+// ===== 睡眠时长展示 =====
+// The detail API reports the authoritative total duration. Stage summaries
+// are supplementary and may contain additional fragments.
+const sleepDurationHours = computed(() => {
+  const duration = Number(props.sleepDetailObj?.sleepDuration);
+  return Number.isFinite(duration) && duration > 0 ? Math.floor(Math.round(duration) / 60) : 0;
+});
+const sleepDurationMinutes = computed(() => {
+  const duration = Number(props.sleepDetailObj?.sleepDuration);
+  return Number.isFinite(duration) && duration > 0 ? Math.round(duration) % 60 : 0;
+});
+const formattedMinutes = computed(() => sleepDurationMinutes.value.toString().padStart(2, '0'));
+
 // ===== 处理时间段：保证所有时间段首尾连续 =====
 // 1. 缺失 → 清醒填充  2. 交叉 → 对齐  3. 乱序 → 排序
 // 4. 重复时间戳 → 跳过  5. 跨午夜 → 归一化  6. 超范围 → 裁剪  7. 同类型相邻 → 合并
@@ -471,10 +473,10 @@ const timeRange = computed(() => {
 });
 
 // ===== 布局计算 =====
-// 4 行，每行 25%；色块高度 = 行高的一半（间距=色块高度）
-const ROW_COUNT = 4;
-const ROW_PCT = 100 / ROW_COUNT;          // 25%
-const BLOCK_PCT = ROW_PCT / 2;            // 12.5%
+// 每个阶段独立一行；色块高度为行高的一半。
+const ROW_COUNT = 5;
+const ROW_PCT = 100 / ROW_COUNT;
+const BLOCK_PCT = ROW_PCT / 2;
 const BLOCK_OFFSET = (ROW_PCT - BLOCK_PCT) / 2; // 6.25%
 
 const layoutList = computed(() => {

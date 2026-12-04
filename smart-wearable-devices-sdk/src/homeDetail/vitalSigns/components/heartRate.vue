@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import '@/homeDetail/i18n/pack';
 import { useI18n } from '@/i18n';
+import { onBeforeUnmount } from 'vue';
 import { ref, computed, watch, nextTick } from 'vue';
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import { applyVitalSignsLineStyle, baseOption } from '@/homeDetail/vitalSigns/echartOptions';
@@ -360,6 +361,7 @@ const completeOwnVitalMeasurement = () => {
 // 窗口结束后再读取最后一个合法值并统一释放页面与 BLE 独占锁。
 const getMeasurementMinimumDurationMs = () => MIN_VITAL_MEASUREMENT_DURATION_MS;
 const getCurrentHeartRateWearState = () => {
+  if (isRwDevice()) return wearConfirmedForRun ? 'worn' : 'unknown';
   const state = resolveRingWearState(getRingMeasurementRecords(userStore.receivedData || [], measureStartedAt));
   if (state === 'not_worn' || state === 'charging') return state;
   return state === 'worn' || wearConfirmedForRun ? 'worn' : state;
@@ -491,13 +493,14 @@ const cancelMeasurement = async () => {
   uni.showToast({ title: t('已结束测量'), icon: 'none' });
 };
 // 开始测量
+const reopenActiveMeasurement = () => {
+  if (isVitalMeasurementLocked.value && vitalMeasurementLockKind.value === 'heart_rate') { void showMeasureWaitingPopup(); }
+};
+uni.$on('qkeer:reopen-vital-measurement', reopenActiveMeasurement);
+onBeforeUnmount(() => uni.$off('qkeer:reopen-vital-measurement', reopenActiveMeasurement));
 const handleMeasure = () => {
   if (isVitalMeasurementLocked.value) {
-    if (measureStatus.value === 'measuring' && vitalMeasurementLockKind.value === 'heart_rate') {
-      void showMeasureWaitingPopup();
-    } else {
-      showVitalMeasurementBusy();
-    }
+    uni.$emit('qkeer:reopen-vital-measurement');
     return;
   }
   // 如果勾选了不再提示，直接开始测量
@@ -568,7 +571,15 @@ const startMeasure = async () => {
     uni.showToast({ title: t('设备未连接，请靠近设备后重试'), icon: 'none' });
     return;
   }
-  if (!(await ensureRingWornBeforeMeasurement(() => queryCurrentWearState('heart_rate')))) {
+  const measurementProtocol = resolveRingProtocol(userStore.deviceInfo as any);
+  if (measurementProtocol === 'rw') {
+    appendRingDiagnosticLog('VITAL HEART', 'heart-rate-wear-preflight-bypassed', {
+      ...getHeartRateMeasureSnapshot(),
+      reason: 'rw-no-readable-wear-state',
+      evidence: '0x70-timeout;0x0268-static-config'
+    });
+  }
+  if (!(await ensureRingWornBeforeMeasurement(() => queryCurrentWearState('heart_rate'), { protocol: measurementProtocol }))) {
     appendRingDiagnosticLog('VITAL HEART', 'heart-rate-wear-preflight-blocked', getHeartRateMeasureSnapshot());
     settleOwnVitalMeasurementLock('wear-preflight-blocked');
     return;

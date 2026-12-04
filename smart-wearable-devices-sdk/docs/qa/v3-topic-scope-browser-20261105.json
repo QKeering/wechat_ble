@@ -1,0 +1,25 @@
+{
+  "complete": false,
+  "date": "2026-11-05",
+  "product": "XiaoQing V3",
+  "directory": "E:/qkeer/code/xiaoqing3",
+  "pages": [
+    "P035",
+    "P081",
+    "P085"
+  ],
+  "browser": [
+    "Synthetic existing-topic navigation displays current selected sleep snapshot: 342 minutes and score 63; no unselected feeling invented.",
+    "Score explanation moved outside two-column facts into full-width sibling; inspected at existing 150% text scale with lower actions reachable.",
+    "Scope navigation shows current sleep selection, unselected diary and available report; report section expanded without automatic selection."
+  ],
+  "verification": [
+    "verify-topic-home.mjs passed including actual rendered sibling placement.",
+    "Production build passed; 28 protected runtime hashes unchanged."
+  ],
+  "limits": [
+    "Local synthetic data only; no scope confirmation, health upload or settings save.",
+    "Screenshots inspected inline; native Mini Program visual acceptance remains unverified."
+  ],
+  "deployed": false
+}

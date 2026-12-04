@@ -1,6 +1,14 @@
 <!-- 功能设置 -->
 <script setup lang="ts">
 import '@/pagesA/mines/i18n/pack';
+import { useI18n, usePageTitle } from '@/i18n';
+import type { AppLocale, LocaleMode } from '@/i18n';
+import { useAppearancePage } from '@/appearance/useAppearance';
+const { t, mode: localeMode, systemLocale, setLocaleMode } = useI18n();
+usePageTitle(() => t('功能设置'));
+const { isV13 } = useAppearancePage();
+import {useDisplayPreferences} from '@/appearance/displayPreferences';
+const {displayStyle,motionClass}=useDisplayPreferences();
 import { computed, onUnmounted, ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { getBindInfo } from '@/common/api/device';
@@ -17,13 +25,8 @@ import {
   normalizeCalorieGoalKcal
 } from '@/utils/calorieGoal';
 import { USER_GOAL_UPDATED_EVENT, type UserGoalUpdatedPayload } from '@/utils/goalSettings';
-import { useI18n, usePageTitle } from '@/i18n';
-import type { AppLocale, LocaleMode } from '@/i18n';
 
 type PickerType = 'sleep' | 'step' | 'calorie' | 'activity' | 'collect';
-
-const { t, mode: localeMode, systemLocale, setLocaleMode } = useI18n();
-usePageTitle(() => t('功能设置'));
 
 const LANGUAGE_MODES: LocaleMode[] = ['system', 'zh-Hans', 'zh-Hant', 'en'];
 // 语言名一律用各语言自身书写，不随界面语言翻译。
@@ -77,8 +80,8 @@ const collectPeriodTarget = ref(DEFAULT_GOAL_VALUES.collect);
 const collectPeriodOptions = ['20', '30'];
 
 const calorieGoalRange = computed(() => getCalorieGoalRange(userStore.userInfo?.sex));
-const calorieGoalRangeText = computed(() =>
-  t('建议范围 {min}–{max} 千卡', { min: calorieGoalRange.value.min, max: calorieGoalRange.value.max })
+const calorieGoalRangeText = computed(
+  () => t('建议范围 {min}–{max} 千卡', { min: calorieGoalRange.value.min, max: calorieGoalRange.value.max })
 );
 const pickerOptions = computed<Record<PickerType, string[]>>(() => ({
   sleep: ['5', '6', '7', '8', '9', '10', '11', '12'],
@@ -186,7 +189,7 @@ const loadGoalInfo = async () => {
       collectPeriodTarget.value = toCollectPeriodText(collectSeconds);
     }
   } catch (error) {
-    lastActionText.value = t(formatBleErrorMessage(error, '目标配置读取失败，请稍后重试'));
+    lastActionText.value = formatBleErrorMessage(error, '目标配置读取失败，请稍后重试');
   }
 };
 
@@ -267,7 +270,7 @@ const applyCollectPeriodToDevice = async () => {
 const handleOk = async () => {
   if (isSaving.value || isBusy.value) return;
   isSaving.value = true;
-  busyText.value = t('保存中');
+  busyText.value = '保存中';
   lastActionText.value = '';
   let collectWarning = '';
   try {
@@ -279,7 +282,7 @@ const handleOk = async () => {
     try {
       await applyCollectPeriodToDevice();
     } catch (error) {
-      collectWarning = t(formatBleErrorMessage(error, '设备采集周期下发失败'));
+      collectWarning = formatBleErrorMessage(error, '设备采集周期下发失败');
     }
     lastActionText.value = collectWarning ? t('目标已保存，{warning}', { warning: collectWarning }) : t('目标已保存');
     clearStatusLater(collectWarning ? 4200 : 2600);
@@ -288,7 +291,7 @@ const handleOk = async () => {
       icon: 'success'
     });
   } catch (error) {
-    lastActionText.value = t(formatBleErrorMessage(error, '保存失败，请稍后再试'));
+    lastActionText.value = formatBleErrorMessage(error, '保存失败，请稍后再试');
     clearStatusLater(4200);
     uni.showToast({ title: lastActionText.value, icon: 'none' });
   } finally {
@@ -329,7 +332,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <view class="p-30" :style="{ paddingBottom: paddingBottomVal + 'rpx' }">
+  <view class="p-30" :style="[{ paddingBottom: paddingBottomVal + 'rpx' },isV13?displayStyle:undefined]" :class="[{ 'v13-page v13-subpage v13-mine-detail': isV13 },isV13?motionClass:'']">
     <view class="mb-50">
       <view class="mb-50 fs-36 pl-40 pr-40 mb-50">{{ t('通用设置') }}</view>
       <picker mode="selector" :header-text="t('界面语言')" :range="languageOptions" :value="languageIndex" @change="onLanguageChange">
@@ -353,7 +356,7 @@ onUnmounted(() => {
               <text class="t-979797 fs-24">{{ t('（小时）') }}</text>
             </view>
             <view class="flex ai-center">
-              <text class="mr-20">{{ sleepTarget || t('请选择') }}</text>
+              <text class="mr-20">{{ sleepTarget || '请选择' }}</text>
               <uv-icon name="arrow-right" color="#010101" size="14"></uv-icon>
             </view>
           </view>
@@ -366,7 +369,7 @@ onUnmounted(() => {
               <text class="t-979797 fs-24">{{ t('（步数）') }}</text>
             </view>
             <view class="flex ai-center">
-              <text class="mr-20">{{ stepTarget || t('请选择') }}</text>
+              <text class="mr-20">{{ stepTarget || '请选择' }}</text>
               <uv-icon name="arrow-right" color="#010101" size="14"></uv-icon>
             </view>
           </view>
@@ -379,7 +382,7 @@ onUnmounted(() => {
               <text class="t-979797 fs-24">{{ t('（千卡，{range}）', { range: calorieGoalRangeText }) }}</text>
             </view>
             <view class="flex ai-center">
-              <text class="mr-20">{{ calorieTarget || t('请选择') }}</text>
+              <text class="mr-20">{{ calorieTarget || '请选择' }}</text>
               <uv-icon name="arrow-right" color="#010101" size="14"></uv-icon>
             </view>
           </view>
@@ -392,7 +395,7 @@ onUnmounted(() => {
               <text class="t-979797 fs-24">{{ t('（分钟）') }}</text>
             </view>
             <view class="flex ai-center">
-              <text class="mr-20">{{ activityDurationTarget || t('请选择') }}</text>
+              <text class="mr-20">{{ activityDurationTarget || '请选择' }}</text>
               <uv-icon name="arrow-right" color="#010101" size="14"></uv-icon>
             </view>
           </view>
@@ -405,7 +408,7 @@ onUnmounted(() => {
               <text class="t-979797 fs-24">{{ t('（分钟）') }}</text>
             </view>
             <view class="flex ai-center">
-              <text class="mr-20">{{ collectPeriodTarget || t('请选择') }}</text>
+              <text class="mr-20">{{ collectPeriodTarget || '请选择' }}</text>
               <uv-icon name="arrow-right" color="#010101" size="14"></uv-icon>
             </view>
           </view>
@@ -417,11 +420,11 @@ onUnmounted(() => {
       <view v-if="statusText" class="save-status fs-28 t-979797">{{ statusText }}</view>
       <uv-button
         @click="handleOk"
-        :text="isSaving ? t('保存中') : t('保存')"
+        :text="isSaving ? '保存中' : '保存'"
         :loading="isSaving"
         :disabled="isSaving || isBusy"
         shape="circle"
-        color="#2e70fc"
+        :color="isV13 ? '#2459B8' : '#2e70fc'"
       ></uv-button>
       <uv-safe-bottom></uv-safe-bottom>
     </view>

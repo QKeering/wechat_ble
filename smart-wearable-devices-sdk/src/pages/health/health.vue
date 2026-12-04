@@ -1,6 +1,28 @@
 <script setup lang="ts">
-import { ref, onMounted, computed, watch } from 'vue';
-import { onLoad, onPageScroll, onShow, onPullDownRefresh } from '@dcloudio/uni-app';
+import V13Body from '@/appearance/V13Body.vue';
+import MetabolicEntry from '@/components/MetabolicEntry.vue';
+import V13HabitReport from '@/appearance/V13HabitReport.vue';
+import { useAppearancePage } from '@/appearance/useAppearance';
+const { isV13 } = useAppearancePage();
+const showHabitReport = ref(false);
+let v13ReportOriginScroll = 0;
+const openV13HabitReport = () => {
+  v13ReportOriginScroll = scrollTop.value;
+  showHabitReport.value = true;
+  uni.hideTabBar({ animation: false, fail: () => {} });
+  nextTick(() => uni.pageScrollTo({ scrollTop: 0, duration: 0 }));
+};
+const closeV13HabitReport = () => {
+  showHabitReport.value = false;
+  uni.showTabBar({ animation: false, fail: () => {} });
+  nextTick(() => uni.pageScrollTo({ scrollTop: v13ReportOriginScroll, duration: 0 }));
+};
+const v13Body = ref<any>(null);
+onShow(() => { if (isV13.value && showHabitReport.value) uni.hideTabBar({ animation: false, fail: () => {} }); });
+onHide(() => { if (showHabitReport.value) uni.showTabBar({ animation: false, fail: () => {} }); });
+import { ref, onMounted, computed, nextTick, watch } from 'vue';
+import { onLoad, onPageScroll, onShow, onHide, onPullDownRefresh } from '@dcloudio/uni-app';
+import { useHealthSummarySnapshot } from '@/appearance/useHealthSummarySnapshot';
 import { getHealthSummary } from '@/common/api/heatlthSummary';
 import type { HabitAnalysisData } from '@/types/api/healthSummary';
 import { createHabitOption } from '@/pages/health/echartOptions';
@@ -28,20 +50,7 @@ const {
   autoConnectLastDevice
 } = useRingBLE();
 const scrollTop = ref(0);
-const getHealthSummaryCacheKey = () => {
-  const userInfo = userStore.userInfo || {};
-  const userId = String(userInfo.id || (userInfo as any).userId || (userInfo as any).user_id || 'anonymous');
-  return `qkeer:health-summary:${userId}`;
-};
-const readHealthSummaryCache = (): HabitAnalysisData | undefined => {
-  try {
-    const cached = uni.getStorageSync(getHealthSummaryCacheKey());
-    return cached && typeof cached === 'object' ? (cached as HabitAnalysisData) : undefined;
-  } catch {
-    return undefined;
-  }
-};
-const healthSummary = ref<HabitAnalysisData | undefined>(readHealthSummaryCache());
+const { summary: healthSummary, loading: reportLoading, error: reportError, updatedAt: reportUpdatedAt, load: loadSummary } = useHealthSummarySnapshot();
 const chartRef1 = ref<any>(null);
 type itemType = {
   name: string;
@@ -187,13 +196,15 @@ const isHealthPageDeviceSyncRunning = () => {
   return isAnyDeviceSyncSessionRunning(userId, mac) || isAnyDeviceSyncSessionRunning(userId);
 };
 const refreshBoundRingBusinessData = async () => {
+  const ownerToken=userStore.token;
   let boundDevice: any = null;
   try {
     boundDevice = await getBindInfo();
   } catch {
-    boundDevice = null;
+    return;
   }
 
+  if(userStore.token!==ownerToken)return;
   if (!hasBoundRingIdentity(boundDevice)) return;
 
   try {
@@ -208,27 +219,24 @@ const loadHealthPageSnapshot = async (options: { waitForRing?: boolean } = {}) =
   // Health data comes from the backend and must remain available while the
   // home page owns BLE. Only suppress the competing BLE restore operation.
   const ringRefresh = deviceSyncActive ? Promise.resolve() : refreshBoundRingBusinessData();
-  const summary = await getHealthSummary();
-  healthSummary.value = summary;
-  try {
-    uni.setStorage({
-      key: getHealthSummaryCacheKey(),
-      data: summary
-    });
-  } catch {
-  }
+  const loaded = await loadSummary();
   if (options.waitForRing) {
     await ringRefresh;
   }
+  if (!loaded) throw new Error(reportError.value || '报告暂未加载');
 };
 const jumpMeasureDetail = async () => {
+  const entryToken=userStore.token;
   let boundDevice: any = null;
   try {
     boundDevice = await getBindInfo();
   } catch {
-    boundDevice = null;
+    if(userStore.token!==entryToken)return;
+    uni.showToast({title:'绑定状态暂未读取成功，请稍后重试',icon:'none'});
+    return;
   }
 
+  if(userStore.token!==entryToken)return;
   if (!hasBoundRingIdentity(boundDevice)) {
     await clearFrontendRingBindingState(userStore, ringStore);
     uni.showToast({
@@ -284,6 +292,8 @@ onShow(() => {
       pullDownProgress.value = 80;
       await initHabitChart();
       pullDownProgress.value = 100;
+    } catch {
+      // Snapshot state supplies the retry message; no unhandled background rejection.
     } finally {
       pullDownRefresh.value = false;
       pullDownProgress.value = 0;
@@ -294,6 +304,11 @@ onPageScroll((e) => {
   scrollTop.value = e.scrollTop;
 });
 onPullDownRefresh(async () => {
+  if (isV13.value && !showHabitReport.value) {
+    try { await v13Body.value?.refresh(); }
+    finally { uni.stopPullDownRefresh(); }
+    return;
+  }
   try {
     pullDownRefresh.value = true;
     pullDownProgress.value = 0; // 重置进度为0
@@ -318,7 +333,11 @@ onPullDownRefresh(async () => {
 </script>
 
 <template>
-  <view style="position: relative">
+  <template v-if="isV13">
+    <V13Body v-show="!showHabitReport" id="v13-body" ref="v13Body" @report="openV13HabitReport" @measure="jumpMeasureDetail" />
+    <V13HabitReport v-if="showHabitReport" id="v13-habit-report" :summary="healthSummary" :loading="reportLoading" :error="reportError" :updated-at="reportUpdatedAt" @refresh="loadSummary" :sleep-indicators="sleepIndicators" :activity-indicators="activityIndicators" @back="closeV13HabitReport" @select="jumpDetail" />
+  </template>
+  <view v-else style="position: relative">
     <uv-navbar placeholder leftIcon="" :title="t('健康')" :bgColor="scrollTop > 0 ? '#f1f3f6' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
     <view style="position: absolute; top: 0; left: 0; width: 100%">
       <uv-image src="/static/images/bg01.png" width="100%" mode="widthFix"></uv-image>
@@ -361,6 +380,8 @@ onPullDownRefresh(async () => {
           </view>
         </view>
       </view>
+
+      <MetabolicEntry classic />
 
       <view class="module sleep-module mt-40">
         <view class="module-header flex jc-between ai-center">

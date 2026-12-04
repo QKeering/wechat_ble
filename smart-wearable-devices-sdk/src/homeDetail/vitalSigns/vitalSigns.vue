@@ -1,5 +1,10 @@
 <script setup lang="ts">
 import '@/homeDetail/i18n/pack';
+import RecordDateCalendar from '@/components/RecordDateCalendar.vue';
+import { useAppearance } from '@/appearance/useAppearance';
+const { isV13 } = useAppearance();
+import {useDisplayPreferences} from '@/appearance/displayPreferences';
+const {displayStyle,motionClass}=useDisplayPreferences();
 import { ref, computed, watch } from 'vue';
 import { onLoad, onPageScroll, onShow, onReachBottom, onPullDownRefresh, onUnload } from '@dcloudio/uni-app';
 import homeHeartChart from '@/components/homeHeartChart.vue';
@@ -24,6 +29,7 @@ import {
   readHealthMetricsRecordedAt,
   type HealthMetricsRecordedPayload
 } from '@/utils/healthMetricsRefresh';
+import { hasQKeerL19SeDevice } from '@/utils/deviceCapabilities';
 
 import DetailInfo from '@/components/DetailInfo.vue';
 import {usePopupFixer} from '@/hooks/usePopupFixer'
@@ -307,6 +313,9 @@ const localSparseHrvProxy = computed(() => {
 });
 
 const hrvDisplayObj = computed(() => {
+  // V13 keeps the requested record and its server provenance. Device cache and
+  // sparse heart-rate estimates are not substitutes for this date's HRV.
+  if(isV13.value)return withSelectedVitalAxisMeta({...hrvObj.value});
   const localProxy = localSparseHrvProxy.value;
   const shouldUseLocalSparseProxy = localProxy && (
     hrvObj.value?.displayMode === 'empty' ||
@@ -479,6 +488,9 @@ const bloodPressureDisplay = computed(() => {
 const getCurrentRingProtocol = () =>
   resolveRingProtocol((ringDeviceInfo.value || ringStore.deviceInfo || userStore.deviceInfo || {}) as any);
 const isCurrentRwRing = () => getCurrentRingProtocol() === 'rw';
+const isCurrentTemperatureUnsupported = () =>
+  isCurrentRwRing() ||
+  hasQKeerL19SeDevice([ringDeviceInfo.value, ringStore.deviceInfo, ringStore.boundDevice, userStore.deviceInfo]);
 const showRwExtendedVitals = computed(() => Boolean(isCurrentRwRing() && (bloodSugarDisplay.value || bloodPressureDisplay.value)));
 
 const refreshBleMetricsAfterRestore = async () => {
@@ -586,7 +598,7 @@ const normalizeSelectedDayIndex = (value: unknown) => {
 
 const listData = ref<string[]>(['heartRate', 'bloodOxygenSaturation', 'heartRateVariability', 'skinTemperature']);
 const visibleListData = computed(() =>
-  isCurrentRwRing() ? listData.value.filter((cardId) => cardId !== 'skinTemperature') : listData.value
+  isCurrentTemperatureUnsupported() ? listData.value.filter((cardId) => cardId !== 'skinTemperature') : listData.value
 );
 const visibleCards = ref<string[]>([]);
 const cardForm = ref();
@@ -705,7 +717,7 @@ const getOxyGenDetail = async (currentDate = new Date(), loadId?: number) => {
 
 // 获取温度详情
 const getTemperatureDetail = async (currentDate = new Date(), loadId?: number) => {
-  if (isCurrentRwRing()) {
+  if (isCurrentTemperatureUnsupported()) {
     if (isCurrentVitalSignsLoad(loadId)) {
       temperatureObj.value = {};
     }
@@ -765,7 +777,7 @@ const loadVitalSignsData = async (currentDate = new Date(), trigger = 'manual') 
     runVitalSignsEndpointTask('blood-oxygen-detail', date, loadId, () => getOxyGenDetail(currentDate, loadId)),
     runVitalSignsEndpointTask('hrv-detail', date, loadId, () => getHrvData(currentDate, loadId))
   ];
-  if (!isCurrentRwRing()) {
+  if (!isCurrentTemperatureUnsupported()) {
     tasks.push(runVitalSignsEndpointTask('temperature-detail', date, loadId, () => getTemperatureDetail(currentDate, loadId)));
   } else {
     temperatureObj.value = {};
@@ -913,7 +925,7 @@ const openTimePicker = () => {
 <template>
   <page-meta :page-style="fixedPageStyle"></page-meta>
 
-  <view class="relative p-30">
+  <view :class="[{ 'v13-detail': isV13 },isV13?motionClass:'']" :style="isV13?displayStyle:undefined" class="relative p-30">
     <uv-navbar @leftClick="leftClick" placeholder leftIcon="arrow-left" :title="t('生命体征')" :bgColor="scrollTop > 0 ? '#ffffff' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
     <view class="bgcWrapper"></view>
     <view class="pt-30 pr-30 pl-30 relative mb-30" style="z-index: 1; box-sizing: border-box">
@@ -960,7 +972,7 @@ const openTimePicker = () => {
         </view>
       </view>
     </view>
-    <uni-calendar
+    <RecordDateCalendar
       ref="calendar"
       :insert="false"
       :end-date="calendarEndDate"

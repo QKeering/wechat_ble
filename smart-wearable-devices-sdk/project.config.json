@@ -1,10 +1,10 @@
 {
   "setting": {
-    "es6": true,
+    "es6": false,
     "postcss": false,
     "minified": true,
     "uglifyFileName": false,
-    "enhance": true,
+    "enhance": false,
     "packNpmRelationList": [],
     "babelSetting": {
       "ignore": [],
@@ -13,6 +13,7 @@
     },
     "useCompilerPlugins": false,
     "minifyWXML": true,
+    "minifyWXSS": true,
     "ignoreDevUnusedFiles": true,
     "ignoreUploadUnusedFiles": true
   },

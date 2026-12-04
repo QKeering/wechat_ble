@@ -1,0 +1,28 @@
+{
+  "complete": false,
+  "product": "WeChat Mini Program source H5 supplement",
+  "date": "2026-11-05",
+  "url": "http://127.0.0.1:5195/",
+  "tab": "7",
+  "viewport": "390x844, restored after inspection",
+  "checks": [
+    "Local H5 My page opened logged out. Through actual appearance UI selected and applied V.2 only in localhost storage; no real account or health data.",
+    "Help showed literal arrow-right-fill: installed icon map lacks it. Changed to supported arrow-right; actual screenshot after HMR confirms chevrons.",
+    "H5 tab icon resolved under /pages/mine/static and failed. Added H5-only root prefix; cold-start DOM shows /static/appearance-v13/today.png natural width 81. Mini relative paths preserved by conditional compilation."
+  ],
+  "environment": [
+    "H5 server session 14831, port5195 remains live.",
+    "Created missing local @vue/devtools-api junction to existing cached7.7.10; no package/lock changes.",
+    "H5 awareness setup uses require(echarts), unavailable in browser. Did not change chart/business code. Direct My route reload works."
+  ],
+  "verification": [
+    "help and appearance checks passed, including native/H5 asset helper cases",
+    "type check passed",
+    "Mini build/artifact verified: source main2086441 bytes, headroom10711; actual preview size unverified"
+  ],
+  "limits": [
+    "Inline screenshot inspection only, no durable screenshot file.",
+    "H5 supplement does not prove native rendering, Bluetooth behavior or full state acceptance."
+  ],
+  "deployed": false
+}

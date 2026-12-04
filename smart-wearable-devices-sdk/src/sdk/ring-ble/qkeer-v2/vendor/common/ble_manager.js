@@ -7,6 +7,11 @@ import sender_map from '../sender/ble_sender_map.js';
 import device_info from '../utils/util_device_info.js';
 import device_state from './ble_device_state.js';
 
+const isBluetoothAdapterAlreadyOpenError = (error) => {
+  const message = String(error?.errMsg || error?.message || error || '');
+  return /(?:openBluetoothAdapter|bluetooth\s+adapter).*\balready\s+open(?:ed)?\b/i.test(message);
+};
+
 class BleManager {
   constructor() {
     this.deviceType = 0x00; // 设备类型，默认0x00
@@ -52,6 +57,11 @@ class BleManager {
           resolve(true);
         },
         fail: (err) => {
+          if (isBluetoothAdapterAlreadyOpenError(err)) {
+            this.isBluetoothAvailable = true;
+            resolve(true);
+            return;
+          }
           this.isBluetoothAvailable = false;
           qkeerV2VendorConsole.error(err);
           // Preserve WeChat's errno/errCode. The facade uses errno 112 to
