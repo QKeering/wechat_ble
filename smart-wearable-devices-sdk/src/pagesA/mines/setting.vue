@@ -270,7 +270,7 @@ const applyCollectPeriodToDevice = async () => {
 const handleOk = async () => {
   if (isSaving.value || isBusy.value) return;
   isSaving.value = true;
-  busyText.value = '保存中';
+  busyText.value = t('保存中');
   lastActionText.value = '';
   let collectWarning = '';
   try {
@@ -356,7 +356,7 @@ onUnmounted(() => {
               <text class="t-979797 fs-24">{{ t('（小时）') }}</text>
             </view>
             <view class="flex ai-center">
-              <text class="mr-20">{{ sleepTarget || '请选择' }}</text>
+              <text class="mr-20">{{ sleepTarget || t('请选择') }}</text>
               <uv-icon name="arrow-right" color="#010101" size="14"></uv-icon>
             </view>
           </view>
@@ -369,7 +369,7 @@ onUnmounted(() => {
               <text class="t-979797 fs-24">{{ t('（步数）') }}</text>
             </view>
             <view class="flex ai-center">
-              <text class="mr-20">{{ stepTarget || '请选择' }}</text>
+              <text class="mr-20">{{ stepTarget || t('请选择') }}</text>
               <uv-icon name="arrow-right" color="#010101" size="14"></uv-icon>
             </view>
           </view>
@@ -382,7 +382,7 @@ onUnmounted(() => {
               <text class="t-979797 fs-24">{{ t('（千卡，{range}）', { range: calorieGoalRangeText }) }}</text>
             </view>
             <view class="flex ai-center">
-              <text class="mr-20">{{ calorieTarget || '请选择' }}</text>
+              <text class="mr-20">{{ calorieTarget || t('请选择') }}</text>
               <uv-icon name="arrow-right" color="#010101" size="14"></uv-icon>
             </view>
           </view>
@@ -395,7 +395,7 @@ onUnmounted(() => {
               <text class="t-979797 fs-24">{{ t('（分钟）') }}</text>
             </view>
             <view class="flex ai-center">
-              <text class="mr-20">{{ activityDurationTarget || '请选择' }}</text>
+              <text class="mr-20">{{ activityDurationTarget || t('请选择') }}</text>
               <uv-icon name="arrow-right" color="#010101" size="14"></uv-icon>
             </view>
           </view>
@@ -408,7 +408,7 @@ onUnmounted(() => {
               <text class="t-979797 fs-24">{{ t('（分钟）') }}</text>
             </view>
             <view class="flex ai-center">
-              <text class="mr-20">{{ collectPeriodTarget || '请选择' }}</text>
+              <text class="mr-20">{{ collectPeriodTarget || t('请选择') }}</text>
               <uv-icon name="arrow-right" color="#010101" size="14"></uv-icon>
             </view>
           </view>
@@ -420,7 +420,7 @@ onUnmounted(() => {
       <view v-if="statusText" class="save-status fs-28 t-979797">{{ statusText }}</view>
       <uv-button
         @click="handleOk"
-        :text="isSaving ? '保存中' : '保存'"
+        :text="isSaving ? t('保存中') : t('保存')"
         :loading="isSaving"
         :disabled="isSaving || isBusy"
         shape="circle"

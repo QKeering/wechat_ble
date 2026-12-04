@@ -123,7 +123,10 @@ const runRingConnectionSelfCheck = async () => {
     selfCheckResult.value = {
       ok: true,
       title: '自检通过',
-      detail: `连接通道正常，已确认绑定戒指${identityTail === '-' ? '' : `（尾号 ${identityTail}）`}可以通信，用时约 ${elapsedSeconds} 秒。`,
+      detail: t('连接通道正常，已确认绑定戒指{suffix}可以通信，用时约 {seconds} 秒。', {
+        suffix: identityTail === '-' ? '' : t('（尾号 {tail}）', { tail: identityTail }),
+        seconds: elapsedSeconds
+      }),
       suggestions: ['如果仍然无法同步数据，请返回首页下拉刷新或重新进入小程序。']
     };
   } catch (error) {
@@ -201,14 +204,14 @@ onLoad(async (e) => {
       </view>
 
       <button class="self-check-button" :loading="selfCheckBusy" :disabled="selfCheckBusy" @tap="runRingConnectionSelfCheck">
-        {{ selfCheckBusy ? '自检中...' : '自检连接通道' }}
+        {{ selfCheckBusy ? t('自检中...') : t('自检连接通道') }}
       </button>
 
       <view v-if="selfCheckResult" class="self-check-result" :class="{ 'is-ok': selfCheckResult.ok, 'is-error': !selfCheckResult.ok }">
-        <view class="result-title">{{ selfCheckResult.title }}</view>
+        <view class="result-title">{{ t(selfCheckResult.title) }}</view>
         <view class="result-detail">{{ selfCheckResult.detail }}</view>
         <view v-if="selfCheckResult.suggestions.length" class="result-suggestions">
-          <view v-for="item in selfCheckResult.suggestions" :key="item" class="suggestion-item">{{ item }}</view>
+          <view v-for="item in selfCheckResult.suggestions" :key="item" class="suggestion-item">{{ t(item) }}</view>
         </view>
       </view>
     </view>

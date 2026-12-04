@@ -68,43 +68,43 @@ const handleAvatarError = () => {
 const profileFields = computed(() => [
   {
     label: '昵称',
-    value: userInfo.value.nickName || '未填写',
+    value: userInfo.value.nickName || t('未填写'),
     editable: true,
     key: 'nickName'
   },
   {
     label: '生日',
-    value: userInfo.value.birthday || '未填写',
+    value: userInfo.value.birthday || t('未填写'),
     editable: true,
     key: 'birthday'
   },
   {
     label: '性别',
-    value: userInfo.value.sex == '0' ? '男' : userInfo.value.sex == '1' ? '女' : '未知',
+    value: userInfo.value.sex == '0' ? t('男') : userInfo.value.sex == '1' ? t('女') : t('未知'),
     editable: true,
     key: 'sex'
   },
   {
     label: '身高',
-    value: userInfo.value.height ? `${userInfo.value.height}厘米` : '未填写',
+    value: userInfo.value.height ? t('{value}厘米', { value: userInfo.value.height }) : t('未填写'),
     editable: true,
     key: 'height'
   },
   {
     label: '体重',
-    value: userInfo.value.weight ? `${userInfo.value.weight}公斤` : '未填写',
+    value: userInfo.value.weight ? t('{value}公斤', { value: userInfo.value.weight }) : t('未填写'),
     editable: true,
     key: 'weight'
   },
   {
     label: '腰围',
-    value: userInfo.value.waist ? `${userInfo.value.waist}厘米` : '未填写',
+    value: userInfo.value.waist ? t('{value}厘米', { value: userInfo.value.waist }) : t('未填写'),
     editable: true,
     key: 'waist'
   },
   {
     label: '身体测量时间',
-    value: userStore.userInfo.profileMeasuredAt ? String(userStore.userInfo.profileMeasuredAt).slice(0, 16).replace('T', ' ') : '未填写',
+    value: userStore.userInfo.profileMeasuredAt ? String(userStore.userInfo.profileMeasuredAt).slice(0, 16).replace('T', ' ') : t('未填写'),
     key: 'profileMeasuredAt', editable: true
   },
   {
@@ -435,7 +435,7 @@ const confirm = async (e) => {
 
     <uv-datetime-picker ref="measurementDatePicker" :minDate="minDate" :maxDate="maxDate" v-model="value" mode="datetime" @confirm="confirmMeasurementDate" title="实际身体测量时间" confirmColor="#2e70fc"></uv-datetime-picker>
     <uv-datetime-picker ref="datetimePicker" :minDate="minDate" :maxDate="maxDate" v-model="value" mode="date" @confirm="confirmDate" confirmColor="#2e70fc"></uv-datetime-picker>
-    <uv-picker ref="picker" :columns="columns" @confirm="confirm" :title="type == 'height' ? '请选择身高(厘米)' : '请选择体重(公斤)'" confirmColor="#2e70fc"></uv-picker>
+    <uv-picker ref="picker" :columns="columns" @confirm="confirm" :title="type == 'height' ? t('请选择身高(厘米)') : t('请选择体重(公斤)')" confirmColor="#2e70fc"></uv-picker>
   </view>
 </template>
 

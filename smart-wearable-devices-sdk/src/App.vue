@@ -140,6 +140,9 @@ onShow((options: any) => {
   }
   setTimeout(() => {
     try {
+      const userStore = useUserStore();
+      // 登录前不得因打开页面而申请蓝牙/隐私授权；master 的 onShow 也有同样的门槛。
+      if (!userStore.token) return;
       // #ifndef APP-PLUS
       const { initBluetooth, registerGlobalListeners } = useRingBLE();
       const { resumeBusinessAutoRefresh, restoreLastBusinessDevice } = useRingBusinessController();
@@ -147,6 +150,14 @@ onShow((options: any) => {
         .then(async () => {
           await registerGlobalListeners();
           resumeBusinessAutoRefresh();
+          // 冷启动时 Pinia 里还没有绑定设备，先按后端确认的绑定回填，
+          // 否则 SDK 会当成「从未绑定」跳过回连（与 App 端冷启动分支一致）。
+          if (!hasBoundRingIdentity(useRingStore().boundDevice as any)) {
+            const confirmed = await getBindInfo().catch(() => null);
+            if (hasBoundRingIdentity(confirmed)) {
+              useRingStore().setBoundDevice(confirmed as any);
+            }
+          }
           return restoreLastBusinessDevice({ refreshAfterRestore: false });
         })
         .catch(() => undefined);

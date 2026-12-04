@@ -1093,9 +1093,11 @@ export const useRingBusinessHistoryPageSync = () => {
     if (!backendBinding.ok) {
       releaseHistoryPageUploadSignature(uploadSignature);
       const shouldRetainPendingUpload = backendBinding.reasonCode === 'CURRENT_BINDING_REQUEST_FAILED' || backendBinding.reasonCode === 'CURRENT_BINDING_REQUEST_TIMEOUT';
+      // 绑定探测超时/断网没有拿到后端的明确结论，不能消耗隔离次数：
+      // 否则连续 5 次网络失败就会把从未上传成功的记录当成"后端已拒绝"永久丢弃。
       const savedPending =
         shouldRetainPendingUpload && submitPreviewRecords.length > 0
-          ? writeHistoryPagePendingUpload(deviceMac, submitPreviewRecords, pendingUpload?.recordSetHash === submitRecordSetHash ? (pendingUpload?.attemptCount || 0) + 1 : 1, {
+          ? writeHistoryPagePendingUpload(deviceMac, submitPreviewRecords, pendingUpload?.recordSetHash === submitRecordSetHash ? (pendingUpload?.attemptCount || 0) : 0, {
               uploadSessionId,
               batchId: uploadBatchId,
               recordSetHash: submitRecordSetHash

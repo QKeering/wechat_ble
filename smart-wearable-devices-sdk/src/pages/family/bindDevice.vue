@@ -27,7 +27,7 @@ const submitting = ref(false);
 const ring = useRingBusinessController();
 const scanDevices = computed(() => (ring.businessDevices.value as Record<string, any>[]).filter((device) => !isBoundLocalDevice(device)));
 const scanning = computed(() => ring.isScanning.value);
-const scanDeviceName = (device: Record<string, any>) => getRingBusinessDeviceName(device as any) || '戒指设备';
+const scanDeviceName = (device: Record<string, any>) => getRingBusinessDeviceName(device as any) || t('戒指设备');
 const scanDeviceIdentity = (device: Record<string, any>) =>
   getRingDeviceStableIdentity(device as any) || device.uniMacId || device.deviceId || '-';
 
@@ -76,7 +76,7 @@ const buildPayload = (forceBind = false): FamilyDeviceBindPayload => ({
   uniMacId: localDevice.value?.uniMacId,
   protocol: localDevice.value?.protocol,
   advertis: localDevice.value?.advertis,
-  deviceName: deviceName.value.trim() || `${memberName.value || '家人'}的设备`,
+  deviceName: deviceName.value.trim() || t('{name}的设备', { name: memberName.value || t('家人') }),
   forceBind
 });
 
@@ -143,7 +143,7 @@ const selectScanDevice = async (device: Record<string, any>) => {
     device.uniMacId ||
     device.deviceId ||
     '';
-  deviceName.value = getRingBusinessDeviceName(device as any) || `${memberName.value || '家人'}的设备`;
+  deviceName.value = getRingBusinessDeviceName(device as any) || t('{name}的设备', { name: memberName.value || t('家人') });
   await ring.stopScan();
 };
 
@@ -152,7 +152,7 @@ const scanCode = async () => {
     const result = await uni.scanCode({});
     localDevice.value = null;
     mac.value = result.result || '';
-    if (!deviceName.value) deviceName.value = `${memberName.value || '家人'}的设备`;
+    if (!deviceName.value) deviceName.value = t('{name}的设备', { name: memberName.value || t('家人') });
   } catch {
     uni.showToast({ title: t('扫码取消或失败'), icon: 'none' });
   }
@@ -189,7 +189,7 @@ onLoad((query: any) => {
   relationId.value = Number(query?.relationId || 0);
   memberName.value = decodeURIComponent(query?.name || '');
   void loadBoundLocalDevice();
-  deviceName.value = memberName.value ? `${memberName.value}的设备` : '';
+  deviceName.value = memberName.value ? t('{name}的设备', { name: memberName.value }) : '';
 });
 
 onUnload(() => {
@@ -203,7 +203,7 @@ onUnload(() => {
     <uv-navbar v-else placeholder :title="t('绑定父母设备')" bgColor="#f1f3f6"></uv-navbar>
 
     <view class="intro">
-      <view class="intro-title">给{{ memberName || '家人' }}绑定设备</view>
+      <view class="intro-title">{{ t('给{name}绑定设备', { name: memberName || t('家人') }) }}</view>
       <view class="intro-desc">{{ t('绑定后，设备同步的数据会归属到这位家人的健康档案，家人端可查看健康状态。') }}</view>
     </view>
 
@@ -212,11 +212,11 @@ onUnload(() => {
       <input v-model="mac" class="input" :placeholder="t('请输入设备 MAC，或扫码获取')" />
 
       <view class="row-actions">
-        <uv-button text="扫码" color="#E8F0FF" :customTextStyle="{ color: '#2E70FC', fontSize: '28rpx' }" :customStyle="{ width: '100%', height: '80rpx' }" @click="scanCode" />
+        <uv-button :text="t('扫码')" color="#E8F0FF" :customTextStyle="{ color: '#2E70FC', fontSize: '28rpx' }" :customStyle="{ width: '100%', height: '80rpx' }" @click="scanCode" />
       </view>
 
       <uv-button
-        :text="scanning ? '停止搜索' : '搜索附近设备'"
+        :text="scanning ? t('停止搜索') : t('搜索附近设备')"
         color="#E8F0FF"
         :customStyle="{ width: '100%', height: '80rpx', marginTop: '18rpx' }"
         :customTextStyle="{ color: '#2E70FC', fontSize: '28rpx' }"
@@ -249,7 +249,7 @@ onUnload(() => {
     </view>
 
     <view class="bottom-action">
-      <uv-button :loading="submitting" text="确认绑定" :color="isV13 ? '#2459B8' : '#2E70FC'" :customStyle="{ height: '96rpx' }" :customTextStyle="{ fontSize: '34rpx' }" @click="submit" />
+      <uv-button :loading="submitting" :text="t('确认绑定')" :color="isV13 ? '#2459B8' : '#2E70FC'" :customStyle="{ height: '96rpx' }" :customTextStyle="{ fontSize: '34rpx' }" @click="submit" />
     </view>
   </view>
 </template>

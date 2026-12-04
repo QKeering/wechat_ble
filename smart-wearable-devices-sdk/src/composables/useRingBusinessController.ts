@@ -1442,7 +1442,9 @@ const createRingBusinessController = (options: UseRingBusinessControllerOptions 
     const requestId = (historyRequestId += 1);
     isSyncingHistory.value = true;
     // 历史读取 + 上传可能持续数十秒，App 切后台时不能把它断掉。
-    const releaseBackgroundTask = beginRingBackgroundCriticalTask('history-sync');
+    // token 必须等「未就绪先恢复」之后再取：restoreLastBusinessDevice 遇到任何
+    // 活跃后台任务都会直接让路，先取 token 会把这条恢复路径永久堵死。
+    let releaseBackgroundTask: (() => void) | null = null;
     // 超时只让上层尽早返回，底层 syncHistory 仍可能在跑；只有真的发出读取后
     // 才交给 historyTask 的 settle 来释放 token。
     let historyTaskStarted = false;
@@ -1467,6 +1469,9 @@ const createRingBusinessController = (options: UseRingBusinessControllerOptions 
           });
         }
 
+        // 恢复完成、即将真正下发读取命令时才独占链路。
+        releaseBackgroundTask = beginRingBackgroundCriticalTask('history-sync');
+        const releaseHistoryBackgroundTask = releaseBackgroundTask;
         const historyTask = ble.syncHistory({
           readAll,
           ...(historyOptions.sinceTimestamp === undefined ? {} : { sinceTimestamp: historyOptions.sinceTimestamp }),
@@ -1475,7 +1480,7 @@ const createRingBusinessController = (options: UseRingBusinessControllerOptions 
           deleteAfterUpload: false
         });
         historyTaskStarted = true;
-        void historyTask.then(releaseBackgroundTask, releaseBackgroundTask);
+        void historyTask.then(releaseHistoryBackgroundTask, releaseHistoryBackgroundTask);
         const result = await withTimeout(historyTask, options.historyTimeoutMs ?? DEFAULT_HISTORY_TIMEOUT_MS, createHistoryTimeoutResult);
         if (requestId === historyRequestId) {
           lastHistoryResult.value = result;
@@ -1505,7 +1510,7 @@ const createRingBusinessController = (options: UseRingBusinessControllerOptions 
       } finally {
         // 读取已发出时 token 由 historyTask 的 settle 释放，避免超时提前归还。
         if (!historyTaskStarted) {
-          releaseBackgroundTask();
+          releaseBackgroundTask?.();
         }
         if (requestId === historyRequestId) {
           isSyncingHistory.value = false;

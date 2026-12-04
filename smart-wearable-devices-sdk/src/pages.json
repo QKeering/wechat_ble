@@ -455,20 +455,6 @@
       ]
     }
   ],
-  "preloadRule": {
-    "pages/awareness/awareness": {
-      "network": "wifi",
-      "packages": ["homeDetail"]
-    },
-    "pages/health/health": {
-      "network": "wifi",
-      "packages": ["homeDetail"]
-    },
-    "pages/mine/mine": {
-      "network": "wifi",
-      "packages": ["pagesA/mines"]
-    }
-  },
   "optimization": {
     "subPackages": true
   },

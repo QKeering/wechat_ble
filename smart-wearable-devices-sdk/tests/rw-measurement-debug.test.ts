@@ -1,3 +1,4 @@
+import './support/uni-stub';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRwMeasurementDiagnostic, describeRwDebugFrame, getRwDebugSample, RW_DEBUG_METRICS, type RwDebugDependencies } from '../src/pagesA/mines/rwMeasurementDebug';

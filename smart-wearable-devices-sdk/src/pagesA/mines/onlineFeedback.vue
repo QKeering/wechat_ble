@@ -195,6 +195,27 @@ const chooseImages = () => {
         validPaths.push(...fallbackPaths.filter(Boolean));
       }
       imagePaths.value = [...imagePaths.value, ...validPaths].slice(0, MAX_IMAGE_COUNT);
+    },
+    fail: (err: any) => {
+      const errMsg = String(err?.errMsg || '');
+      // 用户在相册/相机界面直接返回只是取消选择，不是打开失败。
+      if (/cancel/i.test(errMsg)) return;
+      if (/没有相机模块|未添加.*camera|camera.*模块|Camera&Gallery/i.test(errMsg)) {
+        uni.showToast({ title: t('当前版本缺少相机模块，请从相册选择图片'), icon: 'none' });
+        return;
+      }
+      if (errMsg.includes('auth deny') || errMsg.includes('auth denied')) {
+        uni.showModal({
+          title: t('提示'),
+          content: t('请在系统设置中允许访问相册'),
+          confirmText: t('去设置'),
+          success: (res) => {
+            if (res.confirm) openPermissionSettings();
+          }
+        });
+        return;
+      }
+      uni.showToast({ title: t('打开相册失败，请重试'), icon: 'none' });
     }
   });
 };

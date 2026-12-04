@@ -217,8 +217,8 @@ defineExpose({
               <view class="ta-c">{{ selectedDateInfo.monthDay }}</view>
             </template>
             <template v-else>
-              <view class="ta-c">选择</view>
-              <view class="ta-c">日期</view>
+              <view class="ta-c">{{ t('选择') }}</view>
+              <view class="ta-c">{{ t('日期') }}</view>
             </template>
           </view>
         </view>
@@ -263,7 +263,7 @@ defineExpose({
     <view @tap="jumpEdit" class="bg-white r-50 flex ai-center jc-center p-30">
       <view class="flex ai-center jc-center">
         <uv-image src="/static/images/homeDetail/editCardIcon.png" width="40rpx" height="40rpx"></uv-image>
-        <text class="ml-10 fs-36">编辑卡片</text>
+        <text class="ml-10 fs-36">{{ t('编辑卡片') }}</text>
       </view>
     </view>
     <uv-safe-bottom></uv-safe-bottom>

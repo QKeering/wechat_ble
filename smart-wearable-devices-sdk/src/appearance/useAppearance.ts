@@ -1,5 +1,6 @@
 import { computed, ref, readonly } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
+import { t } from '@/i18n';
 import { APPEARANCE_STORAGE_KEY, appearanceTabs, normalizeAppearance, type AppearanceTemplate } from './preferences';
 
 const read = (fallback:AppearanceTemplate='classic'): AppearanceTemplate => {
@@ -19,7 +20,8 @@ const tabAssetPath=(path:string)=>{
 
 const updateNativeNavigation = () => {
   appearanceTabs(template.value).forEach((text, index) => uni.setTabBarItem({
-    index, text,
+    // 外观层每次 onShow 都会写 tabBar，必须跟随当前语言，否则会覆盖 i18n 的翻译。
+    index, text: t(text),
     ...(index === 0 ? {
       iconPath: tabAssetPath(isV13.value ? 'static/appearance-v13/today.png' : 'static/tabbar/awareness.png'),
       selectedIconPath: tabAssetPath(isV13.value ? 'static/appearance-v13/today-active.png' : 'static/tabbar/awareness-active.png')

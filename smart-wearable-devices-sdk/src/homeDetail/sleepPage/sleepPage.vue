@@ -50,7 +50,6 @@ import { usePopupFixer } from '@/hooks/usePopupFixer';
 import { resolveRingProtocol } from '@/sdk/ring-ble';
 import { normalizeSleepScore, publishSleepOverviewUpdate } from '@/utils/sleepOverview';
 import { HEALTH_METRICS_RECORDED_EVENT, type HealthMetricsRecordedPayload } from '@/utils/healthMetricsRefresh';
-import { isSuspiciousRwSleepRecord } from '@/utils/sleepDataQuality';
 import { hasQKeerL19SeDevice } from '@/utils/deviceCapabilities';
 
 const { t } = useI18n();

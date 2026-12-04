@@ -3031,6 +3031,9 @@ const scanDevice = async () => {
       return;
     }
 
+    // #ifndef APP-PLUS
+    // 小程序要先申请 scope.camera；App 端没有这套授权模型，
+    // 直接交给原生扫码，由系统相机权限弹窗处理（iOS/Android 一致）。
     const setting = await uni.getSetting();
 
     if (!setting.authSetting['scope.camera']) {
@@ -3038,6 +3041,7 @@ const scanDevice = async () => {
         scope: 'scope.camera'
       });
     }
+    // #endif
 
     uni.scanCode({
       onlyFromCamera: true,
@@ -3051,7 +3055,7 @@ const scanDevice = async () => {
     });
   } catch (error) {
     const typedError = error as { errMsg?: string };
-    if (typedError.errMsg && typedError.errMsg.includes('auth deny')) {
+    if (/auth den(y|ied)/i.test(String(typedError.errMsg || ''))) {
       uni.showModal({
         title: '\u63d0\u793a',
         content: '\u9700\u8981\u76f8\u673a\u6743\u9650\u624d\u80fd\u4f7f\u7528\u626b\u7801\u529f\u80fd\uff0c\u8bf7\u5728\u8bbe\u7f6e\u4e2d\u5f00\u542f\u6743\u9650',
@@ -3127,7 +3131,7 @@ const handleScanError = (err: any) => {
 
   if (errMsg.includes('cancel')) {
     return;
-  } else if (errMsg.includes('auth deny')) {
+  } else if (/auth den(y|ied)/i.test(errMsg)) {
     uni.showModal({
       title: '\u63d0\u793a',
       content: '\u76f8\u673a\u6743\u9650\u88ab\u62d2\u7edd\uff0c\u65e0\u6cd5\u4f7f\u7528\u626b\u7801\u529f\u80fd',
@@ -4333,7 +4337,7 @@ const handleMineRwL19Acceptance = async () => {
 <template>
   <V13Mine id="v13-mine" v-if="isV13" :nickname="userStore.userInfo.nickName" :connected-text="mineBluetoothStatus.text" :battery="String(displayBatteryValue || '')" :logged-in="Boolean(userStore.token)" :version="miniProgramVersionText" @navigate="navigateMinePage" @reconnect="connectAgain" />
   <view v-else style="position: relative">
-    <uv-navbar placeholder leftIcon="" :title="'\u6211\u7684'" :bgColor="scrollTop > 0 ? '#f1f3f6' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
+    <uv-navbar placeholder leftIcon="" :title="t('我的')" :bgColor="scrollTop > 0 ? '#f1f3f6' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
     <view style="position: absolute; top: 0; left: 0; width: 100%">
       <image class="mine-bg-image" src="/static/images/bg05.png" mode="widthFix" lazy-load></image>
     </view>
@@ -4384,12 +4388,12 @@ const handleMineRwL19Acceptance = async () => {
               <view v-else class="action-buttons">
                 <template v-if="shouldShowReconnectButton">
                   <uv-button
-                    :text="isReconnectDisplayLoading ? '\u91cd\u8fde\u4e2d...' : '\u70b9\u51fb\u91cd\u8fde'"
+                    :text="isReconnectDisplayLoading ? t('重连中...') : t('点击重连')"
                     shape="circle"
                     color="#2E70FC"
                     loadingMode="circle"
                     :loading="manualReconnectBusy"
-                    :loadingText="'\u91cd\u8fde\u4e2d...'"
+                    :loadingText="t('重连中...')"
                     :customTextStyle="{ 'font-size': '28rpx' }"
                     :customStyle="{
                       padding: '38rpx 0',
@@ -4401,7 +4405,7 @@ const handleMineRwL19Acceptance = async () => {
                 </template>
                 <template v-else>
                   <uv-button
-                    :text="'\u626b\u4e00\u626b'"
+                    :text="t('扫一扫')"
                     shape="circle"
                     color="#FFFFFF"
                     :customTextStyle="{ color: '#010101', 'font-size': '28rpx' }"
@@ -4409,7 +4413,7 @@ const handleMineRwL19Acceptance = async () => {
                     @click="scanDevice"
                   ></uv-button>
                   <uv-button
-                    :text="'\u53bb\u914d\u5bf9'"
+                    :text="t('去配对')"
                     shape="circle"
                     color="#2E70FC"
                     :customTextStyle="{ 'font-size': '28rpx' }"
@@ -4509,10 +4513,10 @@ const handleMineRwL19Acceptance = async () => {
         <view class="menu-item flex jc-between ai-center bg-white r-50 mb-30 pt-30 pr-40 pb-30 pl-40" v-for="(item, index) in menuList" :key="index" @tap.stop="handleMineMenuTap(item)">
           <view class="menu-item__content flex ai-center">
             <view v-if="item.iconText" class="menu-icon menu-icon-badge" :class="item.iconClass">
-              <text>{{ item.iconText }}</text>
+              <text>{{ t(item.iconText) }}</text>
             </view>
             <image v-else class="menu-icon menu-icon-image" :src="item.icon" mode="aspectFit" lazy-load></image>
-            <view class="menu-title fs-36 ml-30">{{ item.title }}</view>
+            <view class="menu-title fs-36 ml-30">{{ t(item.title) }}</view>
           </view>
           <view class="mine-arrow"></view>
         </view>

@@ -47,8 +47,14 @@ const modeOptions = [
 const activeModeDesc = computed(() => modeOptions.find((item) => item.value === mode.value)?.desc || '');
 const inviteShareText = computed(() => {
   if (!generatedInvite.value) return '';
-  const target = inviteTargetPhone.value ? `，此邀请码仅限手机号 ${inviteTargetPhone.value} 使用` : '';
-  return `我在智能穿戴小程序中邀请你确认家人健康数据共享。邀请码：${generatedInvite.value}${target}，有效期至 ${inviteExpireTime.value}。请打开小程序，进入“家人邀请/邀请码”后输入邀请码处理。`;
+  const target = inviteTargetPhone.value
+    ? t('，此邀请码仅限手机号 {phone} 使用', { phone: inviteTargetPhone.value })
+    : '';
+  return t('我在智能穿戴小程序中邀请你确认家人健康数据共享。邀请码：{code}{target}，有效期至 {expire}。请打开小程序，进入“家人邀请/邀请码”后输入邀请码处理。', {
+    code: generatedInvite.value,
+    target,
+    expire: inviteExpireTime.value
+  });
 });
 
 const submit = async () => {
@@ -163,16 +169,16 @@ onUnload(()=>{active=false;});
     <V13Header v-if="isV13" :title="t('添加家人')" back :backAction="goBack" />
     <uv-navbar v-else placeholder :title="t('添加家人')" bgColor="#f1f3f6" :autoBack="false" @leftClick="goBack"></uv-navbar>
 
-    <view v-if="createdMemberId" class="section"><text>家人档案已添加</text><button @tap="openCreatedMember">打开家人档案</button></view>
+    <view v-if="createdMemberId" class="section"><text>{{ t('家人档案已添加') }}</text><button @tap="openCreatedMember">{{ t('打开家人档案') }}</button></view>
     <view v-else class="mode-list">
       <view v-for="item in modeOptions" :key="item.value" class="mode-card" :class="{ active: mode === item.value }" @click="mode = item.value">
-        <view class="mode-title">{{ item.label }}</view>
-        <view class="mode-desc">{{ item.desc }}</view>
+        <view class="mode-title">{{ t(item.label) }}</view>
+        <view class="mode-desc">{{ t(item.desc) }}</view>
       </view>
     </view>
 
     <view v-if="!createdMemberId" class="section">
-      <view class="section-note">{{ activeModeDesc }}</view>
+      <view class="section-note">{{ t(activeModeDesc) }}</view>
       <view class="label">{{ t('家人姓名') }}</view>
       <input v-model="name" class="input" :placeholder="t('例如：爸爸、妈妈')" />
 
@@ -210,13 +216,13 @@ onUnload(()=>{active=false;});
       </template>
 
       <template v-if="mode === 'invite'">
-        <view class="label">输入邀请码</view>
-        <input v-model="inviteCode" class="input" placeholder="例如：FAM123456" />
+        <view class="label">{{ t('输入邀请码') }}</view>
+        <input v-model="inviteCode" class="input" :placeholder="t('例如：FAM123456')" />
         <view v-if="generatedInvite" class="invite-box">
-          <view class="invite-label">已生成邀请码</view>
+          <view class="invite-label">{{ t('已生成邀请码') }}</view>
           <view class="invite-code">{{ generatedInvite }}</view>
           <view class="invite-expire">有效期至 {{ inviteExpireTime }}</view>
-          <view class="invite-desc">复制后发送给家人。对方打开小程序，在“邀请码”中输入后即可处理共享授权。</view>
+          <view class="invite-desc">{{ t('复制后发送给家人。对方打开小程序，在“邀请码”中输入后即可处理共享授权。') }}</view>
           <uv-button text="复制邀请信息" :color="isV13 ? '#2459B8' : '#2E70FC'" :customStyle="{ height: '78rpx', marginTop: '18rpx' }" :customTextStyle="{ fontSize: '30rpx' }" @click="copyGeneratedInvite" />
         </view>
       </template>
@@ -224,9 +230,9 @@ onUnload(()=>{active=false;});
 
     <view v-if="mode==='phone' && searchResult" class="section"><text>{{searchResult.nickName}} · {{searchResult.phoneMasked}}</text><text>请核对对象，添加档案不代表对方已授权共享。</text><button :disabled="submitting" @tap="submit">确认添加这位家人</button></view>
     <view class="tips">
-      <view class="tips-title">推荐流程</view>
-      <view class="tips-line">1. 先添加父母档案</view>
-      <view class="tips-line">2. 再为父母绑定设备</view>
+      <view class="tips-title">{{ t('推荐流程') }}</view>
+      <view class="tips-line">{{ t('1. 先添加父母档案') }}</view>
+      <view class="tips-line">{{ t('2. 再为父母绑定设备') }}</view>
       <view class="tips-line">3. 按已确认的共享范围查看记录</view>
     </view>
 

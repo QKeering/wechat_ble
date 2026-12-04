@@ -65,7 +65,7 @@ onLoad((e) => {
     </view>
     <view class="footer p-30">
       <uv-button
-        text="保存"
+        :text="t('保存')"
         :color="isV13 ? '#2459B8' : '#2E70FC'"
         :customTextStyle="{ 'font-size': '36rpx' }"
         :customStyle="{

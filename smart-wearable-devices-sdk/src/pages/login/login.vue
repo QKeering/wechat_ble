@@ -78,6 +78,14 @@ const finishLogin = async (response, loginOptions = {}) => {
 
 const handleWechatLogin = async (event) => {
   if (isLoggingIn.value) return;
+  // #ifndef MP-WEIXIN
+  // 快捷登录按钮只在微信小程序有微信运行时；H5/支付宝等平台没有 wx，
+  // 直接调用会抛 ReferenceError，这里改成引导走手机号登录。
+  if (typeof wx === 'undefined') {
+    showToast(t('当前平台不支持微信快捷登录，请使用手机号登录'));
+    return;
+  }
+  // #endif
   if (userStore.isUploading) {
     showToast('请等待当前设备同步结束后再登录');
     return;

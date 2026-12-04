@@ -281,7 +281,8 @@ const startMeasure = async () => {
     uni.showToast({ title: t('设备未连接，请靠近设备后重试'), icon: 'none' });
     return;
   }
-  if (!(await ensureRingWornBeforeMeasurement(() => queryCurrentWearState('temperature')))) {
+  const measurementProtocol = resolveRingProtocol(userStore.deviceInfo as any);
+  if (!(await ensureRingWornBeforeMeasurement(() => queryCurrentWearState('temperature'), { protocol: measurementProtocol }))) {
     settleOwnVitalMeasurementLock('wear-preflight-blocked');
     return;
   }

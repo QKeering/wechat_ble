@@ -601,6 +601,9 @@ const scanAndConnect = ({
 
     // 每次重试都用新的扫描超时；旧的定时器只会由它自己触发或被 fail 清掉。
     let scanTimeout = null;
+    let scanRetryTimeout = null;
+    // 每轮扫描一个代际号：上一轮迟到的失败回调不能清掉新一轮的 watchdog/handler。
+    let scanInvocation = 0;
 
     const handleOtaDeviceFound = (res) => {
       if (found) return;
@@ -649,6 +652,7 @@ const scanAndConnect = ({
     };
 
     const startScan = () => {
+      const invocation = ++scanInvocation;
       clearOtaScanDeviceFoundHandler();
       uni.stopBluetoothDevicesDiscovery();
 
@@ -659,28 +663,28 @@ const scanAndConnect = ({
       uni.onBluetoothDeviceFound(handleOtaDeviceFound);
 
       scanTimeout = setTimeout(() => {
-        if (found) return;
+        if (invocation !== scanInvocation || found) return;
         clearOtaScanDeviceFoundHandler();
         uni.stopBluetoothDevicesDiscovery();
 
-        if (++retryCount < SCAN_CONFIG.maxRetries) {
+        if (++retryCount < maxRetries) {
           otaState.value.statusText = t('搜索重试（{retry}/{max}）...', {
             retry: retryCount,
-            max: SCAN_CONFIG.maxRetries
+            max: maxRetries
           });
-          setTimeout(startScan, SCAN_CONFIG.retryDelay);
+          scanRetryTimeout = setTimeout(startScan, retryDelayMs);
         } else if (rejectOnFail) {
           appendRingDiagnosticLog('RING OTA', 'ota-scan-target-not-found', {
             mode,
             targetMac,
             retries: retryCount,
-            timeoutMs: SCAN_CONFIG.timeout
+            timeoutMs
           });
           reject(new Error(t('未找到设备，请确保设备处于正确模式')));
         } else {
           resolve(null);
         }
-      }, SCAN_CONFIG.timeout);
+      }, timeoutMs);
 
       uni.startBluetoothDevicesDiscovery({
         allowDuplicatesKey: true,
@@ -690,8 +694,12 @@ const scanAndConnect = ({
         },
         fail: (err) => {
           console.error('[BLE] 扫描失败:', err);
+          // 上一轮扫描的失败回调可能在新一轮开始后才迟到，不能清掉新一轮的状态。
+          if (invocation !== scanInvocation) return;
           if (scanTimeout) clearTimeout(scanTimeout);
           scanTimeout = null;
+          if (scanRetryTimeout) clearTimeout(scanRetryTimeout);
+          scanRetryTimeout = null;
           clearOtaScanDeviceFoundHandler();
           rejectOnFail ? reject(new Error(t('蓝牙扫描失败'))) : resolve(null);
         }

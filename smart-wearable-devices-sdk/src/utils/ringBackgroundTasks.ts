@@ -42,6 +42,16 @@ const armMaxDeferTimer = () => {
   deferredDisconnectTimer = setTimeout(() => {
     deferredDisconnectTimer = null;
     if (!deferredDisconnect) return;
+    // OTA 闪写期间强制断链可能把设备留在 BOOT 模式，宁可继续后台保活；
+    // OTA 结束后 release 会立刻走 tokens-released 分支执行断开。
+    if (snapshotReasons().includes(RING_BACKGROUND_TASK_OTA)) {
+      appendRingDiagnosticLog('APP', 'background-disconnect-max-defer-ota-hold', {
+        deferredMs: BACKGROUND_DISCONNECT_MAX_DEFER_MS,
+        activeTasks: snapshotReasons()
+      });
+      armMaxDeferTimer();
+      return;
+    }
     appendRingDiagnosticLog('APP', 'background-disconnect-max-defer', {
       deferredMs: BACKGROUND_DISCONNECT_MAX_DEFER_MS,
       activeTasks: snapshotReasons()

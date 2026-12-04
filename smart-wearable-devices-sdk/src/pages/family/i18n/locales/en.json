@@ -295,5 +295,7 @@
   "重新生成": "Regenerate",
   "长辈模式": "Elder mode",
   "阶段分布与近 7 天睡眠时长": "Stage breakdown and sleep duration over 7 days",
-  "，此邀请码仅限手机号 {phone} 使用": "; this code is only for phone {phone}"
+  "，此邀请码仅限手机号 {phone} 使用": "; this code is only for phone {phone}",
+  "家人档案已添加": "Family profile added",
+  "打开家人档案": "Open family profile"
 }

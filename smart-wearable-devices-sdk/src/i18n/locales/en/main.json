@@ -378,5 +378,6 @@
   "回到自己的记录前，": "Before returning to your records,",
   "先确认账号。": "Confirm your account first.",
   "正在发送…": "Sending…",
-  "确认账号并登录": "Confirm account and sign in"
+  "确认账号并登录": "Confirm account and sign in",
+  "当前平台不支持微信快捷登录，请使用手机号登录": "WeChat quick sign-in isn't available on this platform. Please sign in with your phone number."
 }

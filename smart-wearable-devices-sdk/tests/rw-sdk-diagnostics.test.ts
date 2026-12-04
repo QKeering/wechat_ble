@@ -1,3 +1,4 @@
+import './support/uni-stub';
 import assert from 'node:assert/strict';
 import { ref } from 'vue';
 import { createRwRingAdapter } from '../src/sdk/ring-ble/rw/adapter';
