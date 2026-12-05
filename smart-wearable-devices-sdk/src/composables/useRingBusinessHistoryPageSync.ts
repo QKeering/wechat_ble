@@ -1097,7 +1097,7 @@ export const useRingBusinessHistoryPageSync = () => {
       // 否则连续 5 次网络失败就会把从未上传成功的记录当成"后端已拒绝"永久丢弃。
       const savedPending =
         shouldRetainPendingUpload && submitPreviewRecords.length > 0
-          ? writeHistoryPagePendingUpload(deviceMac, submitPreviewRecords, pendingUpload?.recordSetHash === submitRecordSetHash ? (pendingUpload?.attemptCount || 0) : 0, {
+          ? writeHistoryPagePendingUpload(deviceMac, submitPreviewRecords, pendingUpload?.recordSetHash === submitRecordSetHash ? pendingUpload?.attemptCount || 0 : 0, {
               uploadSessionId,
               batchId: uploadBatchId,
               recordSetHash: submitRecordSetHash
@@ -1300,7 +1300,21 @@ export const useRingBusinessHistoryPageSync = () => {
       markPendingUploadDataFailed(uploadSession.uploadSessionId, uploadError);
       // Keep every record in pending until the backend confirms acceptance,
       // including batches that returned HTTP 200 with failCount > 0.
-      const nextAttemptCount = pendingUpload?.recordSetHash === submitRecordSetHash ? (pendingUpload?.attemptCount || 0) + 1 : 1;
+      //
+      // Only a *received* backend rejection consumes one of the bounded attempts.
+      // Network timeouts / lost responses carry no backend conclusion: the same
+      // batch may still be processed server-side (the session/batch id is reused
+      // for replay), so counting them as "rejected" would quarantine records that
+      // were never refused and silently drop them after five timeouts.
+      const backendRejectedBatch = Boolean((uploadError as any)?.acceptanceFailure || (uploadError as any)?.response);
+      const samePendingRecordSet = pendingUpload?.recordSetHash === submitRecordSetHash;
+      const nextAttemptCount = backendRejectedBatch
+        ? samePendingRecordSet
+          ? (pendingUpload?.attemptCount || 0) + 1
+          : 1
+        : samePendingRecordSet
+          ? pendingUpload?.attemptCount || 0
+          : 0;
       const savedPending = pendingIsQuarantined
         ? null
         : writeHistoryPagePendingUpload(deviceMac, submitPreviewRecords, nextAttemptCount, { uploadSessionId, batchId: uploadBatchId, recordSetHash: submitRecordSetHash });
@@ -1590,12 +1604,11 @@ export const useRingBusinessHistoryPageSync = () => {
           // RW sleep blocks can arrive after the immediate AB-key ACK. Give the
           // focused all-history fallback enough time to receive the file list and
           // payload; keep the existing legacy/L19 foreground budget unchanged.
-          const fallbackTimeoutMs = getCurrentProtocol() === 'rw'
-            ? Math.max(timeoutMs, RW_MISSING_STEP_SLEEP_FALLBACK_TIMEOUT_MS)
-            : clampHistoryPageForegroundTimeout(timeoutMs, EMPTY_HISTORY_FALLBACK_TIMEOUT_MS);
-          const fallbackEvents = records.length === 0
-            ? HISTORY_PAGE_EMPTY_FALLBACK_EVENTS
-            : HISTORY_PAGE_MISSING_STEP_SLEEP_FALLBACK_EVENTS;
+          const fallbackTimeoutMs =
+            getCurrentProtocol() === 'rw'
+              ? Math.max(timeoutMs, RW_MISSING_STEP_SLEEP_FALLBACK_TIMEOUT_MS)
+              : clampHistoryPageForegroundTimeout(timeoutMs, EMPTY_HISTORY_FALLBACK_TIMEOUT_MS);
+          const fallbackEvents = records.length === 0 ? HISTORY_PAGE_EMPTY_FALLBACK_EVENTS : HISTORY_PAGE_MISSING_STEP_SLEEP_FALLBACK_EVENTS;
           const fallbackDetails = {
             ...logDetails,
             dataTypes: fallbackDataTypes,
@@ -1728,12 +1741,7 @@ export const useRingBusinessHistoryPageSync = () => {
       let backendUploadResult: Awaited<ReturnType<typeof uploadHistoryPageRecords>> = null;
       if (allowBackendUpload) {
         try {
-          backendUploadResult = await uploadHistoryPageRecords(
-            combinedUploadRecords,
-            uploadDetails,
-            sinceTimestamp,
-            uploadRawResults
-          );
+          backendUploadResult = await uploadHistoryPageRecords(combinedUploadRecords, uploadDetails, sinceTimestamp, uploadRawResults);
         } catch (uploadError) {
           appendRingDiagnosticLog('RW PAGE', 'history-page-upload-failed', {
             ...uploadDetails,
