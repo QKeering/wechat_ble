@@ -5,6 +5,7 @@
         type="2d"
         class="cycle-canvas"
         :id="mainCanvasId"
+        :canvas-id="mainCanvasId"
         disable-scroll
         :style="{ width: layoutSizePx + 'px', height: layoutSizePx + 'px' }"
       />
@@ -136,7 +137,33 @@ function pathCapPx(): number {
 
 const canvasCtx = ref<CanvasRenderingContext2D | null>(null);
 const canvasNode = ref<any>(null);
+// App-vue 的 canvas 是 webview 画布，createSelectorQuery 拿不到 node，
+// 只能退回 uni.createCanvasContext；旧版 CanvasContext 的属性赋值不生效，
+// 且必须显式 draw() 才会提交到画布。
+const usesLegacyCanvasContext = ref(false);
 let hasLoggedCanvasReady = false;
+
+type CanvasStyleProperty = 'fillStyle' | 'strokeStyle' | 'lineWidth' | 'lineCap';
+
+const CANVAS_STYLE_SETTERS: Record<CanvasStyleProperty, string> = {
+  fillStyle: 'setFillStyle',
+  strokeStyle: 'setStrokeStyle',
+  lineWidth: 'setLineWidth',
+  lineCap: 'setLineCap'
+};
+
+function setCanvasStyle(ctx: CanvasRenderingContext2D, property: CanvasStyleProperty, value: string | number) {
+  const target = ctx as unknown as Record<string, any>;
+  target[property] = value;
+  const setter = target[CANVAS_STYLE_SETTERS[property]];
+  if (typeof setter === 'function') setter.call(ctx, value);
+}
+
+function flushCanvas(ctx: CanvasRenderingContext2D) {
+  if (!usesLegacyCanvasContext.value) return;
+  const draw = (ctx as unknown as { draw?: () => void }).draw;
+  if (typeof draw === 'function') draw.call(ctx);
+}
 
 function normalizeCycleDay(value: unknown): number {
   const numeric = Number(value);
@@ -232,7 +259,7 @@ function getProgressLength(): number {
 
 function drawDroplet(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number, color: string) {
   ctx.save();
-  ctx.fillStyle = color;
+  setCanvasStyle(ctx, 'fillStyle', color);
   ctx.beginPath();
   ctx.moveTo(cx, cy - size);
   ctx.bezierCurveTo(cx + size * 0.15, cy - size * 0.6, cx + size * 0.7, cy - size * 0.1, cx + size * 0.55, cy + size * 0.3);
@@ -263,15 +290,15 @@ function drawAll() {
 
   ctx.beginPath();
   ctx.arc(cx, cy, 165 * s, 0, Math.PI * 2);
-  ctx.fillStyle = '#fdf2f5';
+  setCanvasStyle(ctx, 'fillStyle', '#fdf2f5');
   ctx.fill();
 
   ctx.beginPath();
   ctx.arc(cx, cy, 140 * s, 0, Math.PI * 2);
-  ctx.fillStyle = '#fff';
+  setCanvasStyle(ctx, 'fillStyle', '#fff');
   ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.06)';
-  ctx.lineWidth = Math.max(0.5, s);
+  setCanvasStyle(ctx, 'strokeStyle', 'rgba(0,0,0,0.06)');
+  setCanvasStyle(ctx, 'lineWidth', Math.max(0.5, s));
   ctx.stroke();
 
   const sl = segmentLengths.value;
@@ -286,9 +313,9 @@ function drawAll() {
     if (sweep > 0) {
       ctx.beginPath();
       ctx.arc(cx, cy, r, theta, theta + sweep, false);
-      ctx.strokeStyle = STROKE_LIGHT[phaseKeys[i]];
-      ctx.lineWidth = strokeW;
-      ctx.lineCap = 'round';
+      setCanvasStyle(ctx, 'strokeStyle', STROKE_LIGHT[phaseKeys[i]]);
+      setCanvasStyle(ctx, 'lineWidth', strokeW);
+      setCanvasStyle(ctx, 'lineCap', 'round');
       ctx.stroke();
     }
     theta += sweep + gapRad;
@@ -305,9 +332,9 @@ function drawAll() {
       if (sweep > 0) {
         ctx.beginPath();
         ctx.arc(cx, cy, r, theta, theta + sweep, false);
-        ctx.strokeStyle = STROKE_DEEP[i];
-        ctx.lineWidth = strokeW;
-        ctx.lineCap = 'round';
+        setCanvasStyle(ctx, 'strokeStyle', STROKE_DEEP[i]);
+        setCanvasStyle(ctx, 'lineWidth', strokeW);
+        setCanvasStyle(ctx, 'lineCap', 'round');
         ctx.stroke();
       }
       theta += drawLen / r + gapRad;
@@ -320,15 +347,16 @@ function drawAll() {
 
     ctx.beginPath();
     ctx.arc(dotCx, dotCy, dotR, 0, Math.PI * 2);
-    ctx.fillStyle = '#fff';
+    setCanvasStyle(ctx, 'fillStyle', '#fff');
     ctx.fill();
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = Math.max(1, 2 * s);
+    setCanvasStyle(ctx, 'strokeStyle', accent);
+    setCanvasStyle(ctx, 'lineWidth', Math.max(1, 2 * s));
     ctx.stroke();
 
     drawDroplet(ctx, dotCx, dotCy, dotR * 0.7, accent);
   }
 
+  flushCanvas(ctx);
 }
 
 function syncFromCycleDay() {
@@ -360,17 +388,38 @@ function initCanvas(retries = CANVAS_INIT_MAX_RETRIES): Promise<void> {
       .fields({ node: true, size: true })
       .exec((res: any[]) => {
         const canvas = res?.[0]?.node;
+        const couldGetRect = Boolean(res?.[0]?.width || res?.[0]?.height);
         if (!canvas || typeof canvas.getContext !== 'function') {
+          if (couldGetRect) {
+            // app-vue 等平台能查到元素尺寸却拿不到 node 实例（日志
+            // wheel-canvas-node-missing + couldGetRect=true 即此情况），
+            // 继续重试永远不会成功，直接退回旧版 CanvasContext。模板上
+            // 同时声明了 id / canvas-id，createCanvasContext 依赖后者。
+            const legacyFactory = (uni as unknown as {
+              createCanvasContext?: (canvasId: string, componentInstance?: unknown) => unknown;
+            }).createCanvasContext;
+            const legacyCtx = typeof legacyFactory === 'function' ? legacyFactory(mainCanvasId, instance?.proxy) : null;
+            if (legacyCtx) {
+              usesLegacyCanvasContext.value = true;
+              canvasCtx.value = legacyCtx as CanvasRenderingContext2D;
+              canvasNode.value = null;
+              appendRingDiagnosticLog('PERIOD PAGE', 'wheel-canvas-legacy-context', {
+                canvasId: mainCanvasId,
+                layoutSizePx: layoutSizePx.value
+              });
+              resolve();
+              return;
+            }
+          }
           if (retries > 0) {
             setTimeout(() => initCanvas(retries - 1).then(resolve), 80);
           } else {
             // 拿不到 node 就等于圆环一根线都画不出来（drawAll 在 canvasCtx 为 null 时直接
             // return），而这里原来完全静默 —— 症状是「图表不见了但没有任何报错」。记一条，
-            // 并用 couldGetRect 区分「选择器查不到元素」和「查到了但没有 node 实例」：
-            // 后者说明这个平台的 canvas 要退回 uni.createCanvasContext。
+            // 并用 couldGetRect 区分「选择器查不到元素」和「查到了但没有 node 实例」。
             appendRingDiagnosticLog('PERIOD PAGE', 'wheel-canvas-node-missing', {
               maxRetries: CANVAS_INIT_MAX_RETRIES,
-              couldGetRect: Boolean(res?.[0]?.width || res?.[0]?.height),
+              couldGetRect,
               layoutSizePx: layoutSizePx.value,
               canvasId: mainCanvasId
             });
@@ -379,6 +428,7 @@ function initCanvas(retries = CANVAS_INIT_MAX_RETRIES): Promise<void> {
           }
           return;
         }
+        usesLegacyCanvasContext.value = false;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
           appendRingDiagnosticLog('PERIOD PAGE', 'wheel-canvas-context-missing', { canvasId: mainCanvasId });
