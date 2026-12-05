@@ -572,6 +572,9 @@ const withTimeout = <T>(promise: Promise<T>, timeoutMs: number, message: string)
 };
 
 const LEGACY_COMMAND_WRITE_TIMEOUT_MS = 2500;
+// iOS App 的写回调可能完全不派发，命令只能靠设备 notify 证明送达；设备在负载下
+// 的首次回包实测可到 3~4 秒，2.5 秒会先把仍在传输的命令判死。
+const IOS_LEGACY_COMMAND_WRITE_TIMEOUT_MS = 8000;
 const LEGACY_SCAN_STOP_TIMEOUT_MS = 3000;
 // App 端 closeBLEConnection / MTU 查询等调用可能既不回 success 也不回 fail。
 // 这类调用只需"尽力而为"，超时按失败/无结果结算，避免连接流程永久挂起。
@@ -772,8 +775,9 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
   let dataListenerNormalizedIdentityLogged = false;
   let dataListenerGeneration = 0;
   // iOS 的 writeBLECharacteristicValue 回调可能永远不派发（设备实际已收到并回包）。
-  // 记录最近一次 notify 时间，写超时时用“写完确实收到了设备回包”证明命令已送达。
+  // 记录最近一次 notify 时间，并在收到 notify 时立刻结算正在等待的幂等写入。
   let legacyLastNotifyAt = 0;
+  let activeWriteNotifyResolver: (() => void) | null = null;
   let pendingDataListenerClear: PendingLegacyDataListenerClear | null = null;
   // cleanup 撞上历史会话时，连接状态监听器要等会话结束再注销，不能无限期留着。
   let cancelCleanupIdleWait: (() => void) | null = null;
@@ -2504,19 +2508,28 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
           new Promise<unknown>((resolve, reject) => {
             let settled = false;
             const loggedWriteType = writeType || 'platform-default';
+            const commandByte = bytes.length >= 3 ? bytes[2] : -1;
+            const subcommandByte = bytes.length >= 4 ? bytes[3] : -1;
+            // 删除全部本地数据 / 恢复出厂不是幂等命令，宁可报失败也不能假设已送达。
+            const isNonIdempotentCommand =
+              (commandByte === 0x36 && subcommandByte === 0x03) || (commandByte === 0x37 && subcommandByte === 0x02);
+            // iOS App 的写回调可能完全不派发：幂等命令改由设备 notify 结算。
+            const allowNotifyDelivery = isIosAppPlusPlatform() && !isNonIdempotentCommand;
+            const writeTimeoutMs = allowNotifyDelivery ? IOS_LEGACY_COMMAND_WRITE_TIMEOUT_MS : LEGACY_COMMAND_WRITE_TIMEOUT_MS;
+            let notifyResolver: (() => void) | null = null;
+            const clearNotifyResolver = () => {
+              if (notifyResolver && activeWriteNotifyResolver === notifyResolver) activeWriteNotifyResolver = null;
+            };
             const writeTimeout = setTimeout(() => {
               if (settled) return;
               settled = true;
-              const commandByte = bytes.length >= 3 ? bytes[2] : -1;
-              const subcommandByte = bytes.length >= 4 ? bytes[3] : -1;
-              // 删除全部本地数据 / 恢复出厂不是幂等命令，宁可报失败也不能假设已送达。
-              const isNonIdempotentCommand = (commandByte === 0x36 && subcommandByte === 0x03) || (commandByte === 0x37 && subcommandByte === 0x02);
-              const notifyProvesDelivery = isIosAppPlusPlatform() && !isNonIdempotentCommand && legacyLastNotifyAt >= startedAt;
-              const error = new Error(`Legacy BLE command write timeout after ${LEGACY_COMMAND_WRITE_TIMEOUT_MS}ms.`);
+              clearNotifyResolver();
+              const notifyProvesDelivery = allowNotifyDelivery && legacyLastNotifyAt >= startedAt;
+              const error = new Error(`Legacy BLE command write timeout after ${writeTimeoutMs}ms.`);
               appendRingDiagnosticLog('L19 BLE', 'legacy-command-write-timeout', {
                 queueSeq,
                 elapsedMs: Date.now() - startedAt,
-                timeoutMs: LEGACY_COMMAND_WRITE_TIMEOUT_MS,
+                timeoutMs: writeTimeoutMs,
                 writeType: loggedWriteType,
                 deviceId,
                 serviceId,
@@ -2532,7 +2545,27 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
                 return;
               }
               reject(error);
-            }, LEGACY_COMMAND_WRITE_TIMEOUT_MS);
+            }, writeTimeoutMs);
+
+            if (allowNotifyDelivery) {
+              notifyResolver = () => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(writeTimeout);
+                clearNotifyResolver();
+                appendRingDiagnosticLog('L19 BLE', 'legacy-command-write-notify-delivered', {
+                  queueSeq,
+                  elapsedMs: Date.now() - startedAt,
+                  writeType: loggedWriteType,
+                  deviceId,
+                  serviceId,
+                  characteristicId: cmdCharId,
+                  ...frame
+                });
+                resolve(undefined);
+              };
+              activeWriteNotifyResolver = notifyResolver;
+            }
 
             uni.writeBLECharacteristicValue({
               deviceId,
@@ -2555,6 +2588,7 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
                 if (settled) return;
                 settled = true;
                 clearTimeout(writeTimeout);
+                clearNotifyResolver();
                 resolve(result);
               },
               fail: (error) => {
@@ -2573,6 +2607,7 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
                 if (settled) return;
                 settled = true;
                 clearTimeout(writeTimeout);
+                clearNotifyResolver();
                 reject(error);
               }
             });
@@ -2951,6 +2986,9 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
 
       const notifyBytes = coerceLegacyNotificationBytes(result.value);
       legacyLastNotifyAt = Date.now();
+      // iOS 写回调缺失时，设备回包本身就是“命令已送达”的证据，立即结算写入，
+      // 不再等 2.5 秒超时；等待方仍会按自己的命令语义校验这一帧。
+      activeWriteNotifyResolver?.();
       runtime?.onRawNotification?.({
         protocol: 'legacy',
         deviceId: dataListenerDeviceId,

@@ -9,6 +9,17 @@ import { beginRingBackgroundCriticalTask } from '@/utils/ringBackgroundTasks';
 import { appendRingDiagnosticLog } from '@/utils/ringDiagnosticLog';
 import { getLegacyBleHistoryExclusiveSnapshot, resolveLegacyBleCommandSessionDeviceKey, waitForLegacyBleCommandSessionIdle } from '@/sdk/ring-ble/legacy/commandSession';
 
+// iOS App 的 BLE 写回调可能缺失，命令要靠设备回包结算；负载下首个回包可到 4~5 秒。
+const isIosAppPlusHost = () => {
+  try {
+    const info = uni.getSystemInfoSync() as { platform?: string; system?: string; uniPlatform?: string };
+    const platform = `${info.uniPlatform || ''}`;
+    return (platform === 'app-plus' || platform === 'app') && /ios/i.test(`${info.platform || ''} ${info.system || ''}`);
+  } catch {
+    return false;
+  }
+};
+
 export interface UseRingBLEOptions extends UseRingBleSdkOptions {
   rwCompatScanTimeoutMs?: number;
 }
@@ -889,7 +900,7 @@ export const useRingBLE = (options: UseRingBLEOptions = {}) => {
           const status = Number((parsed as Record<string, any>)[probeConfig.statusField]);
           return status === 0x00 || status === 0x01 || status === 0x02 || status === 0x03 || status === 0x04;
         },
-        Math.min(boundedTimeoutMs, 6000),
+        Math.min(boundedTimeoutMs, isIosAppPlusHost() ? 9000 : 6000),
         { replayRecent: false }
       );
       responsePromise.catch(() => undefined);

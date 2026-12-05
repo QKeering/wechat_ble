@@ -888,9 +888,14 @@ onShow(async () => {
     return;
   }
   const markedAt = readHealthMetricsRecordedAt();
-  if (!markedAt || markedAt <= lastVitalSignsMetricsRecordedAt) return;
-  lastVitalSignsMetricsRecordedAt = markedAt;
-  await reloadVitalSignsAfterMeasurement('metrics-recorded-page-show').catch(() => undefined);
+  if (markedAt && markedAt > lastVitalSignsMetricsRecordedAt) {
+    lastVitalSignsMetricsRecordedAt = markedAt;
+    await reloadVitalSignsAfterMeasurement('metrics-recorded-page-show').catch(() => undefined);
+    return;
+  }
+  // 从测量页/其它页面返回时，后台可能刚好完成同步；主动重拉一次，
+  // 避免用户必须下拉刷新才能看到新数据。
+  await reloadVitalSignsAfterMeasurement('page-show').catch(() => undefined);
 });
 // 下拉刷新事件处理器
 onPullDownRefresh(async () => {
