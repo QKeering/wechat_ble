@@ -8,8 +8,7 @@ const EXPECTED_BLE_RUNTIME_RE =
   /timeout|timed out|wait .*timeout|parsed data wait|not ready|not available|unavailable|already connect|internal error|setBLEMTU.*internal|fail:internal|property not support|fail to write descriptor|Cannot read properties of (null|undefined)|reading ['"]?[^'"]+['"]?|超时/i;
 const BLE_ALREADY_CONNECTED_RE = /already connect|already connected/i;
 const BLE_CREATE_CONNECTION_RE = /create\s*ble\s*connection|createbleconnection/i;
-const BLUETOOTH_ADAPTER_ALREADY_OPEN_RE =
-  /(?:openBluetoothAdapter|bluetooth\s+adapter).*\balready\s+open(?:ed)?\b/i;
+const BLUETOOTH_ADAPTER_ALREADY_OPEN_RE = /(?:openBluetoothAdapter|bluetooth\s+adapter).*\balready\s+open(?:ed)?\b/i;
 const BLE_TIMEOUT_RE = /timeout|timed out|wait .*timeout|超时/i;
 const BLE_INTERNAL_RE = /internal error|setBLEMTU.*internal|fail:internal/i;
 const NETWORK_ERROR_RE = /request:fail|net::|err_connection|network|网络请求|网络连接/i;
@@ -44,18 +43,34 @@ const getBleReasonCode = (error: unknown) => {
 };
 
 export const isBluetoothSystemPermissionError = (error: unknown) =>
-  /(?:openBluetoothAdapter|Bluetooth|蓝牙).*(?:system\s*permission|permission\s*denied)|system\s*permission/i.test(pickErrorMessage(error));
+  /(?:openBluetoothAdapter|Bluetooth|蓝牙).*(?:system\s*permission|permission\s*denied)|system\s*permission|unauthori[sz]ed|not\s*authori[sz]ed|CBManagerStateUnauthorized/i.test(pickErrorMessage(error));
+
+/**
+ * App 端（iOS/Android）蓝牙权限属于本应用，提示文案不能沿用“微信”口径。
+ */
+const isAppPlusPlatform = () => {
+  try {
+    const info = uni.getSystemInfoSync() as { uniPlatform?: string };
+    return info.uniPlatform === 'app-plus' || info.uniPlatform === 'app';
+  } catch {
+    return typeof (globalThis as { plus?: unknown }).plus !== 'undefined';
+  }
+};
 
 /**
  * WeChat may report a second openBluetoothAdapter call as a failure even
  * though the adapter is already usable. Callers must continue instead of
  * surfacing the raw platform message to the user.
  */
-export const isBluetoothAdapterAlreadyOpenError = (error: unknown) =>
-  BLUETOOTH_ADAPTER_ALREADY_OPEN_RE.test(pickErrorMessage(error));
+export const isBluetoothAdapterAlreadyOpenError = (error: unknown) => BLUETOOTH_ADAPTER_ALREADY_OPEN_RE.test(pickErrorMessage(error));
 
 export const bluetoothPermissionGuide = (platform: string) => {
   const system = platform.toLowerCase();
+  if (isAppPlusPlatform()) {
+    if (system.includes('ios')) return '请打开手机「设置 → 隐私与安全性 → 蓝牙」，允许「QKeer」使用蓝牙。';
+    if (/ohos|harmony/.test(system)) return '请打开手机「设置 → 应用和服务 → 应用管理 → QKeer → 权限」，允许蓝牙或附近设备权限。';
+    return '请打开手机「设置 → 应用 → 应用管理 → QKeer → 权限」，允许附近设备或蓝牙权限；若系统另有定位权限提示，请按提示允许。';
+  }
   if (system.includes('ios')) return '请打开手机「设置 → 隐私与安全 → 蓝牙 → 微信」，允许微信使用蓝牙。部分版本也可在「设置 → 应用 → 微信」中开启蓝牙。';
   if (/ohos|harmony/.test(system)) return '请打开手机「设置 → 应用和服务 → 应用管理 → 微信 → 权限」，允许蓝牙或附近设备权限。';
   return '请打开手机「设置 → 应用 → 应用管理 → 微信 → 权限」，允许附近设备或蓝牙权限；若系统另有定位权限提示，请按提示允许。';
@@ -66,11 +81,13 @@ export const showBluetoothSystemPermissionGuide = (error: unknown) => {
   if (!isBluetoothSystemPermissionError(error)) return false;
   if (bluetoothPermissionPromptVisible) return true;
   let platform = '';
-  try { platform = String(uni.getSystemInfoSync().platform || ''); } catch {}
+  try {
+    platform = String(uni.getSystemInfoSync().platform || '');
+  } catch {}
   bluetoothPermissionPromptVisible = true;
   uni.hideLoading();
   uni.showModal({
-    title: '微信蓝牙权限未开启',
+    title: isAppPlusPlatform() ? '蓝牙权限未开启' : '微信蓝牙权限未开启',
     content: `${bluetoothPermissionGuide(platform)}\n\n不同手机菜单名称可能略有不同。确认手机蓝牙已打开，设置后返回本页，点击“重新查找”。`,
     showCancel: true,
     cancelText: '暂不开启',
@@ -78,12 +95,16 @@ export const showBluetoothSystemPermissionGuide = (error: unknown) => {
     success: (result) => {
       if (!result.confirm) return;
       const fallback = () => {
-        setTimeout(() => uni.showModal({
-          title: '请手动打开设置',
-          content: `${bluetoothPermissionGuide(platform)}\n\n设置完成后返回本页，点击“重新查找”。`,
-          showCancel: false,
-          confirmText: '我知道了'
-        }), 80);
+        setTimeout(
+          () =>
+            uni.showModal({
+              title: '请手动打开设置',
+              content: `${bluetoothPermissionGuide(platform)}\n\n设置完成后返回本页，点击“重新查找”。`,
+              showCancel: false,
+              confirmText: '我知道了'
+            }),
+          80
+        );
       };
       // System permissions belong to WeChat, not the mini-program scope settings.
       const api = typeof wx !== 'undefined' ? (wx as any) : (uni as any);
@@ -97,7 +118,9 @@ export const showBluetoothSystemPermissionGuide = (error: unknown) => {
         fallback();
       }
     },
-    complete: () => { bluetoothPermissionPromptVisible = false; }
+    complete: () => {
+      bluetoothPermissionPromptVisible = false;
+    }
   });
   return true;
 };
@@ -106,7 +129,11 @@ export const formatBleErrorMessage = (error: unknown, fallback = '设备暂时�
   const message = pickErrorMessage(error);
   const localizedFallback = localizeFallback(fallback);
   if (!message) return localizedFallback;
-  if (isBluetoothSystemPermissionError(error)) return '微信蓝牙权限未开启，请在手机设置中允许微信使用蓝牙';
+  if (isBluetoothSystemPermissionError(error)) {
+    return isAppPlusPlatform()
+      ? '蓝牙权限未开启，请在系统设置中允许本应用使用蓝牙'
+      : '微信蓝牙权限未开启，请在手机设置中允许微信使用蓝牙';
+  }
 
   const reasonCode = getBleReasonCode(error) || message.toUpperCase();
   const reasonMessage = BIND_REASON_CODE_MESSAGES[reasonCode];

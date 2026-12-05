@@ -246,5 +246,8 @@
   "固件状态尚未确认": "Firmware status not confirmed",
   "正在校验固件结构...": "Validating firmware package...",
   "固件已写入，正在重启设备...": "Firmware written. Restarting device...",
-  "正在检查固件信息": "Checking firmware info"
+  "正在检查固件信息": "Checking firmware info",
+  "蓝牙初始化失败，请检查蓝牙权限后重试：{reason}": "Bluetooth initialization failed. Check Bluetooth permission and try again: {reason}",
+  "蓝牙初始化失败": "Bluetooth initialization failed",
+  "获取特征值超时": "Timed out reading characteristics"
 }

@@ -55,6 +55,7 @@ import { setupRwConnectionMonitoring, withRwSetupTimeout } from './connectionMon
 import { createRwDiagnosticChannel, RW_DIAGNOSTIC_READ_KEYS, type RwDiagnosticAdapter } from './diagnostics';
 import { getRwHistoryDataType } from './history';
 import { ensureAndroidBleRuntimePermissions } from '../androidBlePermissions';
+import { normalizeCharacteristicProperties } from '../characteristicProperties';
 import { enqueueRwDiagnosticUpload } from '@/utils/rwDiagnosticUpload';
 import { isBluetoothAdapterAlreadyOpenError } from '@/utils/bleError';
 import {
@@ -165,11 +166,37 @@ const RW_QUIET_BLE_CALL_TIMEOUT_MS = 2000;
 const RW_GATT_DISCOVERY_CALL_TIMEOUT_MS = 5000;
 const RW_ALTERNATE_NOTIFY_MAX_BACKGROUND_CANDIDATES = 2;
 const RW_CREATE_CONNECTION_TIMEOUT_MS = 20000;
+// 平台 timeout 参数在部分基座不生效，JS 侧再兜一层，避免回调丢失时永久挂起。
+const RW_CREATE_CONNECTION_CALLBACK_GRACE_MS = 5000;
 const RW_CREATE_CONNECTION_RETRY_DELAYS_MS = [0, 900, 1800];
 const RW_CREATE_CONNECTION_ADAPTER_RESET_DELAY_MS = 1200;
 const BLUETOOTH_ADAPTER_STATE_CHECK_TIMEOUT_MS = 800;
 const BLUETOOTH_ADAPTER_OPEN_FOREGROUND_TIMEOUT_MS = 3000;
 const BLUETOOTH_ADAPTER_OPEN_CALLBACK_EXPIRY_MS = 12000;
+// iOS 首次 openBluetoothAdapter 会弹出系统蓝牙授权框，回调需等用户响应；
+// 3 秒预算会让首次初始化直接超时，这里给 iOS 更长的前台等待窗口。
+const IOS_BLUETOOTH_ADAPTER_OPEN_FOREGROUND_TIMEOUT_MS = 12000;
+const IOS_BLUETOOTH_ADAPTER_OPEN_CALLBACK_EXPIRY_MS = 40000;
+
+const getBluetoothAdapterOpenTimeouts = () => {
+  try {
+    const info = uni.getSystemInfoSync();
+    const platform = `${info.platform || ''}`.toLowerCase();
+    const system = `${info.system || ''}`.toLowerCase();
+    if (platform.includes('ios') || system.includes('ios')) {
+      return {
+        foregroundTimeoutMs: IOS_BLUETOOTH_ADAPTER_OPEN_FOREGROUND_TIMEOUT_MS,
+        callbackExpiryMs: IOS_BLUETOOTH_ADAPTER_OPEN_CALLBACK_EXPIRY_MS
+      };
+    }
+  } catch {
+    // 平台信息读取失败时按默认预算处理
+  }
+  return {
+    foregroundTimeoutMs: BLUETOOTH_ADAPTER_OPEN_FOREGROUND_TIMEOUT_MS,
+    callbackExpiryMs: BLUETOOTH_ADAPTER_OPEN_CALLBACK_EXPIRY_MS
+  };
+};
 const RW_APP_READY_PREFLIGHT_TTL_MS = 2 * 60 * 1000;
 const RW_APP_HISTORY_SYNC_RESPONSE_WAIT_MS = 2200;
 const RW_APP_HISTORY_SYNC_DELETE_WAIT_MS = 1800;
@@ -712,6 +739,7 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
 
   const startBluetoothAdapterOpenOperation = () => {
     const startedAt = Date.now();
+    const { foregroundTimeoutMs, callbackExpiryMs } = getBluetoothAdapterOpenTimeouts();
     const operation = {
       promise: Promise.resolve(undefined) as Promise<unknown>,
       startedAt,
@@ -719,8 +747,8 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
     } satisfies BluetoothAdapterOpenOperation;
 
     rwBleLog('bluetooth-adapter-open-start', {
-      foregroundTimeoutMs: BLUETOOTH_ADAPTER_OPEN_FOREGROUND_TIMEOUT_MS,
-      callbackExpiryMs: BLUETOOTH_ADAPTER_OPEN_CALLBACK_EXPIRY_MS
+      foregroundTimeoutMs,
+      callbackExpiryMs
     });
 
     operation.promise = ensureWechatBluetoothPrivacyAuthorization()
@@ -736,7 +764,7 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
                 foregroundTimedOut: operation.foregroundTimedOut
               });
               reject(new Error('Open Bluetooth adapter callback expired.'));
-            }, BLUETOOTH_ADAPTER_OPEN_CALLBACK_EXPIRY_MS);
+            }, callbackExpiryMs);
 
             uni.openBluetoothAdapter({
               success: (result) => {
@@ -822,7 +850,8 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
       });
     }
     const elapsedMs = Date.now() - operation.startedAt;
-    const remainingMs = Math.max(0, BLUETOOTH_ADAPTER_OPEN_FOREGROUND_TIMEOUT_MS - elapsedMs);
+    const { foregroundTimeoutMs } = getBluetoothAdapterOpenTimeouts();
+    const remainingMs = Math.max(0, foregroundTimeoutMs - elapsedMs);
     return new Promise<unknown>((resolve, reject) => {
       let foregroundSettled = false;
       const timer = setTimeout(() => {
@@ -831,7 +860,7 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
         operation.foregroundTimedOut = true;
         rwBleLog('bluetooth-adapter-open-foreground-timeout', {
           elapsedMs: Date.now() - operation.startedAt,
-          timeoutMs: BLUETOOTH_ADAPTER_OPEN_FOREGROUND_TIMEOUT_MS
+          timeoutMs: foregroundTimeoutMs
         });
         reject(new Error('Open Bluetooth adapter foreground timeout.'));
       }, remainingMs);
@@ -965,7 +994,8 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
 
             void checkByRSSI(deviceId).then(resolve);
           },
-          fail: () => resolve(false)
+          // 查询已连接列表失败时用 RSSI 兜底探活，避免误判为断开。
+          fail: () => void checkByRSSI(deviceId).then(resolve)
         });
       }),
       RW_QUIET_BLE_CALL_TIMEOUT_MS,
@@ -1187,8 +1217,9 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
           elapsedTotalMs: attemptStartedAt - connectStartedAt,
           previousMessage: formatError(lastError)
         });
-        await new Promise((resolve, reject) => {
-          uni.createBLEConnection({
+        await rejectBleCallAfter(
+          new Promise((resolve, reject) => {
+            uni.createBLEConnection({
             deviceId,
             timeout: RW_CREATE_CONNECTION_TIMEOUT_MS,
             success: (result) => {
@@ -1242,7 +1273,10 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
               reject(error);
             }
           });
-        });
+        }),
+          RW_CREATE_CONNECTION_TIMEOUT_MS + RW_CREATE_CONNECTION_CALLBACK_GRACE_MS,
+          'createBLEConnection'
+        );
         rwBleLog('connect-attempt-success', {
           deviceId,
           deviceName,
@@ -4239,45 +4273,6 @@ function readBleCharacteristicValue(deviceId: string, serviceId: string, charact
       fail: reject
     });
   });
-}
-
-const BLE_CHAR_PROP_READ = 0x02;
-const BLE_CHAR_PROP_WRITE_NO_RESPONSE = 0x04;
-const BLE_CHAR_PROP_WRITE = 0x08;
-const BLE_CHAR_PROP_NOTIFY = 0x10;
-const BLE_CHAR_PROP_INDICATE = 0x20;
-
-type NormalizedCharacteristicProperties = {
-  read?: boolean;
-  write?: boolean;
-  writeNoResponse?: boolean;
-  notify?: boolean;
-  indicate?: boolean;
-};
-
-// App(Android) 端 getBLEDeviceCharacteristics 返回的 properties 可能是数字位掩码，
-// 而 mp-weixin 是对象 { read, write, notify, indicate }。统一归一化为对象，兼容两种格式。
-function normalizeCharacteristicProperties(properties: unknown): NormalizedCharacteristicProperties {
-  if (!properties) return {};
-  if (typeof properties === 'object') {
-    const record = properties as Record<string, unknown>;
-    return {
-      read: Boolean(record.read),
-      write: Boolean(record.write),
-      writeNoResponse: Boolean(record.writeNoResponse),
-      notify: Boolean(record.notify),
-      indicate: Boolean(record.indicate)
-    };
-  }
-  const bits = Number(properties);
-  if (!Number.isFinite(bits)) return {};
-  return {
-    read: Boolean(bits & BLE_CHAR_PROP_READ),
-    writeNoResponse: Boolean(bits & BLE_CHAR_PROP_WRITE_NO_RESPONSE),
-    write: Boolean(bits & BLE_CHAR_PROP_WRITE),
-    notify: Boolean(bits & BLE_CHAR_PROP_NOTIFY),
-    indicate: Boolean(bits & BLE_CHAR_PROP_INDICATE)
-  };
 }
 
 // BLE 通知/读回的 value 在 mp-weixin 是 ArrayBuffer，App 端历史可能返回 base64 字符串，统一转成 Uint8Array。

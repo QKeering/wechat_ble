@@ -238,8 +238,18 @@ export const ensureLegacyBluetoothReady = async (adapter: LegacyRingAdapter, run
   }
 };
 
-export const transformLegacyMacToUuid = (targetMac: string, timeoutMs = 10000) => {
+export const transformLegacyMacToUuid = async (targetMac: string, timeoutMs = 10000) => {
   const formattedMac = targetMac.toUpperCase();
+  // 这条兜底路径会自行扫描，必须先拿到运行时权限并打开适配器，
+  // 否则 App 端会表现为「扫描没有报错但永远返回空」。
+  await ensureAndroidBleRuntimePermissions();
+  await new Promise<void>((resolve) => {
+    try {
+      uni.openBluetoothAdapter({ success: () => resolve(), fail: () => resolve() });
+    } catch {
+      resolve();
+    }
+  });
 
   return new Promise<string>((resolve, reject) => {
     let done = false;

@@ -498,6 +498,19 @@ const connectDevice = (deviceId) => {
                 OTA_BLE_CALL_TIMEOUT_MS,
                 t('获取服务超时')
               );
+              // 部分 App 基座要求先发现特征值才能订阅/写；失败时继续尝试直接按 UUID 操作。
+              await withOtaTimeout(
+                new Promise((res) => {
+                  uni.getBLEDeviceCharacteristics({
+                    deviceId,
+                    serviceId: SERVICE_UUID,
+                    success: () => res(undefined),
+                    fail: () => res(undefined)
+                  });
+                }),
+                OTA_BLE_CALL_TIMEOUT_MS,
+                t('获取特征值超时')
+              ).catch(() => undefined);
               resolve();
             } catch (e) {
               reject(new Error(t('获取服务失败')));
@@ -834,6 +847,15 @@ const startOtaProcess = async () => {
     otaState.value.progress = 8;
 
     // 2. 连接 BOOT 设备
+    // 本页的扫描/连接直接走 uni BLE API，不经过 SDK 的连接流程；
+    // App 端必须先确保适配器已打开（iOS 还会触发系统蓝牙授权），否则扫描会静默为空。
+    try {
+      await useRingBLE().initBluetooth();
+    } catch (bleInitError) {
+      throw new Error(t('蓝牙初始化失败，请检查蓝牙权限后重试：{reason}', {
+        reason: formatBleErrorMessage(bleInitError, t('蓝牙初始化失败'))
+      }));
+    }
     if (isAlreadyInBootMode && currentDeviceId) {
       console.log('[OTA] 已在 BOOT 模式');
       bootDeviceId = currentDeviceId;

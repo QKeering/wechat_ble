@@ -166,7 +166,9 @@ export const getRingDeviceStableIdentity = (device: RingDeviceInfo) => {
     return '';
   }
 
-  return device.uniMacId || device.deviceId || '';
+  // iOS 的 deviceId 是平台随机 UUID，不能当作稳定业务身份（MAC）使用。
+  // 只有形如 MAC 的 deviceId（Android/微信）才允许作为兜底。
+  return device.uniMacId || normalizeFullBleMacText(device.deviceId || device.platformDeviceId) || '';
 };
 
 export const getRingDeviceMatchIds = (device: RingDeviceInfo) =>

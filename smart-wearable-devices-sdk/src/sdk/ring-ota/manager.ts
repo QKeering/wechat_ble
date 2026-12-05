@@ -23,6 +23,20 @@ const DEFAULT_OPTIONS: Required<RingOtaOptions> = {
   writeDelayMs: 30
 };
 
+// iOS 无法通过 uni.setBLEMTU 协商 MTU（该 API 仅 Android 5.1+ 有效），
+// 单次 writeNoResponse 的负载上限由系统决定（常见 182 字节）。237 字节的
+// 默认分片在 iPhone 上会因超过最大写长度而失败，这里按平台降到安全值。
+const IOS_OTA_MAX_WRITE_PAYLOAD_BYTES = 180;
+
+const isIosOtaPlatform = () => {
+  try {
+    const info = uni.getSystemInfoSync();
+    return /ios/i.test(`${info.platform || ''}`) || /ios/i.test(`${info.system || ''}`);
+  } catch {
+    return false;
+  }
+};
+
 type BleCharacteristicValueCallback = Parameters<typeof uni.onBLECharacteristicValueChange>[0];
 
 // App 端可能没有该 off* API，裸调用会抛错并打断 OTA 的清理流程。
@@ -33,6 +47,7 @@ const offBleCharacteristicValueChange = (callback: BleCharacteristicValueCallbac
 // 平台 BLE 回调可能静默丢失。OTA 每一步都必须有 JS 侧超时，
 // 否则整条升级会永久卡住且不给用户任何反馈。
 const OTA_MTU_CALL_TIMEOUT_MS = 5000;
+const OTA_DISCOVER_TIMEOUT_MS = 5000;
 const OTA_NOTIFY_CALL_TIMEOUT_MS = 5000;
 const OTA_WRITE_CALL_TIMEOUT_MS = 8000;
 
@@ -74,7 +89,13 @@ export default class RingOTAManager {
   private readonly options: Required<RingOtaOptions>;
 
   constructor(options: RingOtaOptions = {}) {
-    this.options = { ...DEFAULT_OPTIONS, ...options };
+    const ios = isIosOtaPlatform();
+    const defaultChunkSize = ios ? IOS_OTA_MAX_WRITE_PAYLOAD_BYTES : DEFAULT_OPTIONS.chunkSize;
+    const requestedChunkSize = options.chunkSize ?? defaultChunkSize;
+    const effectiveChunkSize = ios
+      ? Math.min(requestedChunkSize, IOS_OTA_MAX_WRITE_PAYLOAD_BYTES)
+      : requestedChunkSize;
+    this.options = { ...DEFAULT_OPTIONS, ...options, chunkSize: effectiveChunkSize };
   }
 
   public async start(deviceId: string, hexString: string, onProgress: RingOtaProgressCallback = () => {}): Promise<void> {
@@ -94,6 +115,8 @@ export default class RingOTAManager {
       }
 
       onProgress(12, 'initializing ota channel');
+      // 部分 App 基座要求先发现特征值才能 notify/写；失败不阻断（Android 可直接写）。
+      await this.discoverCharacteristics();
       await this.enableNotify();
 
       const countWait = this.waitForResponse(RING_OTA_RESPONSE_CODES.partitionCountOk);
@@ -238,6 +261,24 @@ export default class RingOTAManager {
       packetCount = nextPacketCount;
       if (responseWait) await responseWait;
     }
+  }
+
+  private discoverCharacteristics(): Promise<void> {
+    return withOtaTimeout(
+      new Promise<void>((resolve, reject) => {
+        uni.getBLEDeviceCharacteristics({
+          deviceId: this.deviceId,
+          serviceId: RING_OTA_UUIDS.service,
+          success: () => resolve(),
+          fail: (err) => reject(new Error(`OTA discover characteristics failed: ${err?.errMsg || 'unknown'}`))
+        });
+      }),
+      OTA_DISCOVER_TIMEOUT_MS,
+      'OTA discover characteristics'
+    ).catch((error) => {
+      // 特征发现失败不应阻断 OTA：Android 基座通常允许直接按 UUID 写/订阅。
+      console.warn('[RingOTA] discover characteristics failed, continue.', error);
+    });
   }
 
   private enableNotify(): Promise<void> {

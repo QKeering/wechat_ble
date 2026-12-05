@@ -2,22 +2,14 @@ import { bleConnectionTraceContext } from '@/utils/bleConnectionTrace';
 import type { RingBleAdapter, RingBleRuntime, RingBleState, RingDeviceInfo, RingParsedData } from '../types';
 import type { RwHealthMonitoringConfig, RwUserProfile } from '../rw/protocol';
 import { parseQkeerV2AdvertisInfo, parseRwAdvertisInfo, resolveRingProtocol } from '../protocolRegistry';
+import { normalizeCharacteristicProperties } from '../characteristicProperties';
 import { LegacyRingCommand } from './commands';
 import { parseLegacyRingData } from './parser';
 import { appendRingDiagnosticLog } from '@/utils/ringDiagnosticLog';
 import { describeBleConnectionError, probeBleConnectionState, getBleScanAuthorizationSnapshot } from '@/utils/bleConnectionDiagnostic';
 import { isBluetoothAdapterAlreadyOpenError } from '@/utils/bleError';
-import {
-  ensureWechatBluetoothPrivacyAuthorization,
-  isBluetoothPrivacyError,
-  normalizeBluetoothPrivacyError
-} from '@/utils/wechatBluetoothPrivacy';
-import {
-  getLegacyBleHistoryExclusiveSnapshot,
-  onLegacyBleCommandSessionIdle,
-  renewLegacyBleCommandSessionActivity,
-  releaseLegacyBleCommandSessions
-} from './commandSession';
+import { ensureWechatBluetoothPrivacyAuthorization, isBluetoothPrivacyError, normalizeBluetoothPrivacyError } from '@/utils/wechatBluetoothPrivacy';
+import { getLegacyBleHistoryExclusiveSnapshot, onLegacyBleCommandSessionIdle, renewLegacyBleCommandSessionActivity, releaseLegacyBleCommandSessions } from './commandSession';
 import {
   buildLegacyBloodOxygenMeasurementPayload,
   buildLegacyCommandByName,
@@ -342,6 +334,11 @@ const getMacFromAdvertisData = (buffer?: ArrayBuffer) => {
   return hexArr.slice(-6).reverse().join(':');
 };
 
+const normalizeScanMacKey = (value?: unknown) =>
+  String(value || '')
+    .replace(/[^0-9a-f]/gi, '')
+    .toUpperCase();
+
 // Some Android/WeChat versions return a scan record without advertisData while
 // deviceId is still the real six-byte BLE MAC. Random iOS UUIDs cannot pass this.
 const getFullBleMacFromDeviceId = (deviceId?: unknown) => {
@@ -404,6 +401,55 @@ const formatLegacyBleError = (error: unknown) => {
   } catch {
     return String(error);
   }
+};
+
+/**
+ * errCode 10007 / `property not support` 表示本次写因为特征值不支持该写模式被本地拒绝，
+ * 数据并没有发出去，换另一种写模式重试是安全的。
+ */
+const isWritePropertyUnsupportedError = (error: unknown) => {
+  const record = (error && typeof error === 'object' ? error : {}) as Record<string, unknown>;
+  const code = String(record.errCode ?? record.errno ?? record.code ?? '').trim();
+  if (code === '10007') return true;
+  return /property not support|not support.*write|write.*not support|不支持.*(?:写|写入)/i.test(formatLegacyBleError(error));
+};
+
+/** 通知/读回值在 App 端可能是 ArrayBuffer、TypedArray、number[] 或 base64 字符串。 */
+const coerceLegacyNotificationBytes = (value: unknown): Uint8Array => {
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  if (ArrayBuffer.isView(value)) {
+    const view = value as ArrayBufferView;
+    return new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+  }
+  if (Array.isArray(value)) return new Uint8Array(value);
+  if (typeof value === 'string' && value.trim()) {
+    const decodeBase64 = (uni as unknown as { base64ToArrayBuffer?: (data: string) => ArrayBuffer }).base64ToArrayBuffer;
+    if (typeof decodeBase64 === 'function') {
+      try {
+        const buffer = decodeBase64(value);
+        if (buffer) return new Uint8Array(buffer);
+      } catch {
+        // fall through to atob / hex
+      }
+    }
+    if (typeof atob === 'function') {
+      try {
+        const binary = atob(value);
+        const bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+        return bytes;
+      } catch {
+        // fall through to hex
+      }
+    }
+    const hex = value.replace(/\s+/g, '');
+    if (/^[0-9a-fA-F]+$/.test(hex) && hex.length % 2 === 0) {
+      const bytes = new Uint8Array(hex.length / 2);
+      for (let index = 0; index < bytes.length; index += 1) bytes[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);
+      return bytes;
+    }
+  }
+  return new Uint8Array();
 };
 
 const SCAN_DEVICE_RECORD_LOG_THROTTLE_MS = 5000;
@@ -531,6 +577,30 @@ const LEGACY_GATT_CELL_TIMEOUT_MS = 10000;
 const BLUETOOTH_ADAPTER_STATE_CHECK_TIMEOUT_MS = 800;
 const BLUETOOTH_ADAPTER_OPEN_FOREGROUND_TIMEOUT_MS = 3000;
 const BLUETOOTH_ADAPTER_OPEN_CALLBACK_EXPIRY_MS = 12000;
+// iOS 首次 openBluetoothAdapter 会弹出系统蓝牙授权框，回调要等用户点“允许”才返回，
+// 3 秒预算会让首次扫描必然超时。这里给 iOS 更长的前台等待窗口。
+const IOS_BLUETOOTH_ADAPTER_OPEN_FOREGROUND_TIMEOUT_MS = 12000;
+const IOS_BLUETOOTH_ADAPTER_OPEN_CALLBACK_EXPIRY_MS = 40000;
+
+const getBluetoothAdapterOpenTimeouts = () => {
+  try {
+    const info = uni.getSystemInfoSync();
+    const platform = `${info.platform || ''}`.toLowerCase();
+    const system = `${info.system || ''}`.toLowerCase();
+    if (platform.includes('ios') || system.includes('ios')) {
+      return {
+        foregroundTimeoutMs: IOS_BLUETOOTH_ADAPTER_OPEN_FOREGROUND_TIMEOUT_MS,
+        callbackExpiryMs: IOS_BLUETOOTH_ADAPTER_OPEN_CALLBACK_EXPIRY_MS
+      };
+    }
+  } catch {
+    // 平台信息读取失败时按默认预算处理
+  }
+  return {
+    foregroundTimeoutMs: BLUETOOTH_ADAPTER_OPEN_FOREGROUND_TIMEOUT_MS,
+    callbackExpiryMs: BLUETOOTH_ADAPTER_OPEN_CALLBACK_EXPIRY_MS
+  };
+};
 
 type BluetoothAdapterStateSnapshot = {
   available: boolean;
@@ -640,6 +710,10 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
   let scanInvocationGeneration = 0;
   let scanPrefixes = DEFAULT_SCAN_PREFIXES;
   let includeUnknownScanDevices = false;
+  // iOS 扫描结果里的外设名经常是空的（CoreBluetooth 对很多外设不给 localName），
+  // 只靠名字前缀会把真戒指整台挡掉，重连因此永远找不到设备。绑定扫描时把后端 MAC
+  // 归一化成 key，广播里解出的 MAC 与之相同就必须放行，哪怕名字为空。
+  let scanBoundMacKey = '';
   let rawScanDiagnostic: RawScanDiagnosticContext | null = null;
   const rawScanDiagnosticLoggedKeys = new Set<string>();
   const rawScanDiagnosticDevices = new Map<string, Record<string, unknown>>();
@@ -882,6 +956,7 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
 
   const startBluetoothAdapterOpenOperation = () => {
     const startedAt = Date.now();
+    const { foregroundTimeoutMs, callbackExpiryMs } = getBluetoothAdapterOpenTimeouts();
     const operation = {
       promise: Promise.resolve(undefined) as Promise<unknown>,
       startedAt,
@@ -889,8 +964,8 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
     } satisfies BluetoothAdapterOpenOperation;
 
     appendRingDiagnosticLog('L19 BLE', 'legacy-bluetooth-adapter-open-start', {
-      foregroundTimeoutMs: BLUETOOTH_ADAPTER_OPEN_FOREGROUND_TIMEOUT_MS,
-      callbackExpiryMs: BLUETOOTH_ADAPTER_OPEN_CALLBACK_EXPIRY_MS
+      foregroundTimeoutMs,
+      callbackExpiryMs
     });
 
     operation.promise = ensureWechatBluetoothPrivacyAuthorization()
@@ -907,7 +982,7 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
                 foregroundTimedOut: operation.foregroundTimedOut
               });
               reject(error);
-            }, BLUETOOTH_ADAPTER_OPEN_CALLBACK_EXPIRY_MS);
+            }, callbackExpiryMs);
 
             uni.openBluetoothAdapter({
               success: (result) => {
@@ -992,7 +1067,8 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
       });
     }
     const elapsedMs = Date.now() - operation.startedAt;
-    const remainingMs = Math.max(0, BLUETOOTH_ADAPTER_OPEN_FOREGROUND_TIMEOUT_MS - elapsedMs);
+    const { foregroundTimeoutMs } = getBluetoothAdapterOpenTimeouts();
+    const remainingMs = Math.max(0, foregroundTimeoutMs - elapsedMs);
     return new Promise<unknown>((resolve, reject) => {
       let foregroundSettled = false;
       const timer = setTimeout(() => {
@@ -1001,7 +1077,7 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
         operation.foregroundTimedOut = true;
         appendRingDiagnosticLog('L19 BLE', 'legacy-bluetooth-adapter-open-foreground-timeout', {
           elapsedMs: Date.now() - operation.startedAt,
-          timeoutMs: BLUETOOTH_ADAPTER_OPEN_FOREGROUND_TIMEOUT_MS
+          timeoutMs: foregroundTimeoutMs
         });
         reject(new Error('Open Bluetooth adapter foreground timeout.'));
       }, remainingMs);
@@ -1040,9 +1116,11 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
       const eventDeviceId = `${result?.deviceId || ''}`;
       const currentDeviceId = runtime?.getDeviceInfo?.().deviceId;
       appendRingDiagnosticLog('L19 BLE', 'legacy-native-connection-state', {
-        deviceId: result.deviceId, currentDeviceId,
+        deviceId: result.deviceId,
+        currentDeviceId,
         connectionAttemptId: connectionDiagnosticAttempts.get(result.deviceId || ''),
-        connected: Boolean(result.connected), observedAt: Date.now()
+        connected: Boolean(result.connected),
+        observedAt: Date.now()
       });
       if (currentDeviceId && eventDeviceId && eventDeviceId !== currentDeviceId) {
         appendRingDiagnosticLog('L19 BLE', result.connected ? 'connection-state-ignore-non-target-connected' : 'connection-state-ignore-non-target-disconnected', {
@@ -1262,8 +1340,24 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
   // 列表涨到 252 台，每一包广播都要在 252 行的表上做一遍合并 —— 这才是上面那个
   // 「逻辑层被占住 10 秒」的直接来源。这里与 rw 侧对齐：
   // 名字认不出是戒指、协议也认不出是 rw/v2 的设备，一律不进列表。
+  //
+  // iOS 例外：CoreBluetooth 对不少外设（包括部分固件版本的 L19 戒指）不返回
+  // `localName`，扫描结果里 `name` 是空串。只按名字过滤会让「搜索 / 重连」在 iOS 上
+  // 永远找不到真戒指。因此再放行两类**可验证**的设备：
+  //   1. 广播里解出的 MAC 与本次绑定的后端 MAC 完全一致（重连场景）；
+  //   2. 广播体是 L19 legacy 戒指的固定格式 `11 FF <6 字节小端 MAC>`（首次绑定场景）。
+  // 这两条都比「一律放行」窄得多，不会把商场的杂项设备重新灌进列表。
+  const isLegacyRingAdvertisPayload = (device: any) => {
+    const hex = getAdvertisHex(device?.advertisData);
+    // L19 广播示例：11FF150300D205B0（最后 6 字节是本机 MAC 的小端序）。
+    return hex.length >= 16 && hex.startsWith('11FF');
+  };
+
   const isResolvedRingScanDevice = (device: any, name: string, protocol: string) => {
     if (protocol === 'rw' || protocol === 'qkeer-v2') return true;
+    const parsedMacKey = normalizeScanMacKey(getMacFromAdvertisData(device?.advertisData));
+    if (scanBoundMacKey && parsedMacKey === scanBoundMacKey) return true;
+    if (includeUnknownScanDevices && isLegacyRingAdvertisPayload(device)) return true;
     // 名字字段各家平台填得不一样（`name` / `localName` / `bleName`），
     // `resolveRingProtocol` 认的那几个字段这里也要一起认，避免漏掉真戒指。
     const names = [name, device?.bleName, device?.displayName, device?.deviceName].map((candidate) => (candidate ? `${candidate}` : ''));
@@ -1281,9 +1375,11 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
     devices.forEach((device: any) => {
       const name = device.name || device.localName;
       const protocol = resolveRingProtocol(device);
+      const matchesBoundMac = Boolean(scanBoundMacKey && normalizeScanMacKey(getMacFromAdvertisData(device?.advertisData)) === scanBoundMacKey);
       // `includeUnknown` 只放宽「要不要认得 rw/v2 这类跨协议候选」，并不放宽
       // 「认不出的杂项设备也要收」—— 见 isResolvedRingScanDevice 上的注释。
-      const allowed = !includeUnknownScanDevices && protocol === 'legacy' ? isTargetDevice(name, scanPrefixes) : isResolvedRingScanDevice(device, name, protocol);
+      const allowed =
+        matchesBoundMac || (!includeUnknownScanDevices && protocol === 'legacy' ? isTargetDevice(name, scanPrefixes) : isResolvedRingScanDevice(device, name, protocol));
       if (!allowed) {
         filteredByPrefixCount += 1;
         return;
@@ -1472,14 +1568,20 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
     }
     const scanStartedAt = Date.now();
     appendRingDiagnosticLog('BLE SCAN', 'scan-start-request', {
-      scanAttemptId, authorization: getBleScanAuthorizationSnapshot()
+      scanAttemptId,
+      authorization: getBleScanAuthorizationSnapshot()
     });
-    probeBleConnectionState(details => appendRingDiagnosticLog('BLE SCAN', 'scan-adapter-state', {
-      scanAttemptId, phase: 'before-start', ...details
-    }));
+    probeBleConnectionState((details) =>
+      appendRingDiagnosticLog('BLE SCAN', 'scan-adapter-state', {
+        scanAttemptId,
+        phase: 'before-start',
+        ...details
+      })
+    );
 
     scanPrefixes = options.prefixes?.length ? options.prefixes : DEFAULT_SCAN_PREFIXES;
     includeUnknownScanDevices = Boolean(options.includeUnknown);
+    scanBoundMacKey = normalizeScanMacKey(options.diagnosticBoundMac);
     rawScanDiagnostic =
       options.diagnosticLogAllDevices || options.diagnosticBoundMac
         ? {
@@ -1613,7 +1715,8 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
             allowDuplicatesKey: options.allowDuplicatesKey ?? true
           });
           appendRingDiagnosticLog('BLE SCAN', 'scan-start-success', {
-            scanAttemptId, elapsedMs: Date.now() - scanStartedAt
+            scanAttemptId,
+            elapsedMs: Date.now() - scanStartedAt
           });
           startScanPolling();
           resolve(result);
@@ -1627,13 +1730,18 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
           // 这条以前也只 reject、不记日志，于是「扫描起不来」在日志里完全不可见。
           appendRingDiagnosticLog('L19 BLE', 'legacy-scan-discovery-fail', describeScanError(error));
           appendRingDiagnosticLog('BLE SCAN', 'scan-start-failed', {
-            scanAttemptId, elapsedMs: Date.now() - scanStartedAt,
+            scanAttemptId,
+            elapsedMs: Date.now() - scanStartedAt,
             error: describeBleConnectionError(error),
             authorization: getBleScanAuthorizationSnapshot()
           });
-          probeBleConnectionState(details => appendRingDiagnosticLog('BLE SCAN', 'scan-adapter-state', {
-            scanAttemptId, phase: 'after-failure', ...details
-          }));
+          probeBleConnectionState((details) =>
+            appendRingDiagnosticLog('BLE SCAN', 'scan-adapter-state', {
+              scanAttemptId,
+              phase: 'after-failure',
+              ...details
+            })
+          );
           if (isStaleInvocation()) {
             reject(error);
             return;
@@ -1797,7 +1905,8 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
   const closeBleConnectionQuietly = (deviceId: string) => {
     if (!deviceId) return Promise.resolve(undefined);
     appendRingDiagnosticLog('L19 BLE', 'legacy-close-connection-request', {
-      deviceId, connectionAttemptId: connectionDiagnosticAttempts.get(deviceId)
+      deviceId,
+      connectionAttemptId: connectionDiagnosticAttempts.get(deviceId)
     });
     return withTimeout(
       new Promise<unknown>((resolve) => {
@@ -1821,8 +1930,14 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
       connectionDiagnosticAttempts.delete(connectionDiagnosticAttempts.keys().next().value!);
     }
     const trace = (event: string, details: Record<string, unknown> = {}) =>
-      appendRingDiagnosticLog('L19 BLE', event, { ...bleConnectionTraceContext('legacy-adapter.physical-connect'), attemptId, deviceId, elapsedMs: Date.now() - startedAt, ...details });
-    probeBleConnectionState(details => trace('legacy-connect-native-adapter-state', details));
+      appendRingDiagnosticLog('L19 BLE', event, {
+        ...bleConnectionTraceContext('legacy-adapter.physical-connect'),
+        attemptId,
+        deviceId,
+        elapsedMs: Date.now() - startedAt,
+        ...details
+      });
+    probeBleConnectionState((details) => trace('legacy-connect-native-adapter-state', details));
     return withTimeout(
       new Promise<RingDeviceInfo>((resolve, reject) => {
         trace('legacy-create-connection-call', { timeoutMs: 10000 });
@@ -1837,7 +1952,7 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
               const delay = /ios/i.test(uni.getSystemInfoSync().system || '') ? 1000 : 1500;
               setTimeout(() => resolve({ deviceId, name: deviceName, protocol: 'legacy' }), delay);
             },
-            fail: error => {
+            fail: (error) => {
               trace('legacy-create-connection-failed', { error: describeBleConnectionError(error) });
               reject(error);
             }
@@ -1919,17 +2034,19 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
   const connectAndDiscover = async (deviceId: string, deviceName = '', sourceDevice?: RingDeviceInfo) => {
     let stage = 'physical-connect';
     try {
-    await connectDevice(deviceId, deviceName, sourceDevice);
-    stage = 'mtu';
-    await setMTU(deviceId);
-    stage = 'cached-gatt';
-    const cachedDevice = await restoreCachedGattProfile(deviceId, deviceName, sourceDevice);
-    if (cachedDevice) return cachedDevice;
-    stage = 'discover-gatt';
-    return await discoverServicesAndChars(deviceId, deviceName, sourceDevice);
+      await connectDevice(deviceId, deviceName, sourceDevice);
+      stage = 'mtu';
+      await setMTU(deviceId);
+      stage = 'cached-gatt';
+      const cachedDevice = await restoreCachedGattProfile(deviceId, deviceName, sourceDevice);
+      if (cachedDevice) return cachedDevice;
+      stage = 'discover-gatt';
+      return await discoverServicesAndChars(deviceId, deviceName, sourceDevice);
     } catch (error) {
       appendRingDiagnosticLog('L19 BLE', 'legacy-connect-stage-failed', {
-        deviceId, stage, error: describeBleConnectionError(error)
+        deviceId,
+        stage,
+        error: describeBleConnectionError(error)
       });
       throw error;
     }
@@ -2055,20 +2172,23 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
     const traceDiscovery = (event: string, details: Record<string, unknown> = {}) =>
       appendRingDiagnosticLog('L19 BLE', event, {
         ...bleConnectionTraceContext('legacy-adapter.discover-gatt'),
-        discoveryId, connectionAttemptId, deviceId,
+        discoveryId,
+        connectionAttemptId,
+        deviceId,
         elapsedMs: Date.now() - discoveryStartedAt,
         sincePhysicalConnectedMs: legacyPhysicalConnectedAt ? Date.now() - legacyPhysicalConnectedAt : null,
         cachedDeviceId: runtime?.getDeviceInfo?.().deviceId,
-        isScanning: state.isScanning.value, ...details
+        isScanning: state.isScanning.value,
+        ...details
       });
     traceDiscovery('legacy-services-discovery-start');
-    probeBleConnectionState(details => traceDiscovery('legacy-services-adapter-state', details));
+    probeBleConnectionState((details) => traceDiscovery('legacy-services-adapter-state', details));
     let serviceResult: any;
     try {
       serviceResult = await withTimeout(
-      new Promise((resolve, reject) => uni.getBLEDeviceServices({ deviceId, success: resolve, fail: reject })),
-      10000,
-      'Get BLE services timeout.'
+        new Promise((resolve, reject) => uni.getBLEDeviceServices({ deviceId, success: resolve, fail: reject })),
+        10000,
+        'Get BLE services timeout.'
       );
       traceDiscovery('legacy-services-discovery-result', {
         serviceCount: Array.isArray(serviceResult.services) ? serviceResult.services.length : null,
@@ -2076,7 +2196,7 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
       });
     } catch (error) {
       traceDiscovery('legacy-services-discovery-failed', { error: describeBleConnectionError(error) });
-      probeBleConnectionState(details => traceDiscovery('legacy-services-failure-adapter-state', details));
+      probeBleConnectionState((details) => traceDiscovery('legacy-services-failure-adapter-state', details));
       throw error;
     }
 
@@ -2112,7 +2232,9 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
       traceDiscovery('legacy-characteristics-discovery-result', {
         serviceId,
         characteristicCount: Array.isArray(characteristicResult.characteristics) ? characteristicResult.characteristics.length : null,
-        characteristics: (Array.isArray(characteristicResult.characteristics) ? characteristicResult.characteristics : []).slice(0, 16).map((item: any) => ({ uuid: item.uuid, properties: item.properties }))
+        characteristics: (Array.isArray(characteristicResult.characteristics) ? characteristicResult.characteristics : [])
+          .slice(0, 16)
+          .map((item: any) => ({ uuid: item.uuid, properties: item.properties }))
       });
     } catch (error) {
       traceDiscovery('legacy-characteristics-discovery-failed', { serviceId, error: describeBleConnectionError(error) });
@@ -2129,13 +2251,15 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
     let discoveredCommandProperties: Record<string, unknown> = {};
 
     for (const characteristic of characteristicResult.characteristics) {
+      // 各平台 properties 形态不同（对象 / 数字位掩码），统一归一化后再判断能力。
+      const properties = normalizeCharacteristicProperties(characteristic.properties);
       // WeChat exposes this capability as `writeNoResponse`. A few platform
       // typings/bridges call the same bit `writeWithoutResponse`, so accept both
       // names. Using only the latter made Harmony select ordinary `write` even
       // though the ring advertises write-without-response, which then fails
       // locally with errCode 10007 (`property not support`).
-      const supportsWriteNoResponse = Boolean(characteristic.properties?.writeNoResponse || characteristic.properties?.writeWithoutResponse);
-      if (!cmdCharId && (characteristic.properties?.write || supportsWriteNoResponse)) {
+      const supportsWriteNoResponse = Boolean(properties.writeNoResponse);
+      if (!cmdCharId && (properties.write || supportsWriteNoResponse)) {
         cmdCharId = characteristic.uuid;
         // The pre-SDK implementation did not force a write type, and WeChat
         // selected write-without-response for this L19 command channel. Some
@@ -2145,7 +2269,7 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
         discoveredCommandProperties = { ...(characteristic.properties || {}) };
       }
 
-      if (!dataCharId && characteristic.properties?.notify) {
+      if (!dataCharId && properties.notify) {
         dataCharId = characteristic.uuid;
       }
 
@@ -2217,7 +2341,9 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
 
           void checkByRSSI(deviceId).then(resolve);
         },
-        fail: () => resolve(false)
+        // 查询已连接列表在部分平台/机型上会直接失败；此时用 RSSI 探活，
+        // 避免把仍然可用的链路误判为断开而触发不必要的重连。
+        fail: () => void checkByRSSI(deviceId).then(resolve)
       });
     });
   };
@@ -2227,7 +2353,8 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
     appendRingDiagnosticLog('L19 BLE', 'legacy-disconnect-request-trace', {
       ...bleConnectionTraceContext('legacy-adapter.disconnect'),
       sincePhysicalConnectedMs: legacyPhysicalConnectedAt ? Date.now() - legacyPhysicalConnectedAt : null,
-      deviceId, connectionAttemptId: connectionDiagnosticAttempts.get(deviceId || ''),
+      deviceId,
+      connectionAttemptId: connectionDiagnosticAttempts.get(deviceId || ''),
       observedAt: Date.now()
     });
     const session = getActiveHistoryReadGuard();
@@ -2343,67 +2470,88 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
         });
 
         const writeValue = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
-        return new Promise<unknown>((resolve, reject) => {
-          let settled = false;
-          const writeTimeout = setTimeout(() => {
-            if (settled) return;
-            settled = true;
-            const error = new Error(`Legacy BLE command write timeout after ${LEGACY_COMMAND_WRITE_TIMEOUT_MS}ms.`);
-            appendRingDiagnosticLog('L19 BLE', 'legacy-command-write-timeout', {
-              queueSeq,
-              elapsedMs: Date.now() - startedAt,
-              timeoutMs: LEGACY_COMMAND_WRITE_TIMEOUT_MS,
+        const writeOnce = (writeType: 'write' | 'writeNoResponse' | null) =>
+          new Promise<unknown>((resolve, reject) => {
+            let settled = false;
+            const loggedWriteType = writeType || 'platform-default';
+            const writeTimeout = setTimeout(() => {
+              if (settled) return;
+              settled = true;
+              const error = new Error(`Legacy BLE command write timeout after ${LEGACY_COMMAND_WRITE_TIMEOUT_MS}ms.`);
+              appendRingDiagnosticLog('L19 BLE', 'legacy-command-write-timeout', {
+                queueSeq,
+                elapsedMs: Date.now() - startedAt,
+                timeoutMs: LEGACY_COMMAND_WRITE_TIMEOUT_MS,
+                deviceId,
+                serviceId,
+                characteristicId: cmdCharId,
+                ...frame,
+                error: formatLegacyBleError(error)
+              });
+              reject(error);
+            }, LEGACY_COMMAND_WRITE_TIMEOUT_MS);
+
+            uni.writeBLECharacteristicValue({
               deviceId,
               serviceId,
               characteristicId: cmdCharId,
-              ...frame,
-              error: formatLegacyBleError(error)
+              value: writeValue as any,
+              ...(writeType ? { writeType } : {}),
+              success: (result) => {
+                appendRingDiagnosticLog('L19 BLE', settled ? 'legacy-command-write-late-result' : 'legacy-command-write-result', {
+                  queueSeq,
+                  elapsedMs: Date.now() - startedAt,
+                  deviceId,
+                  serviceId,
+                  characteristicId: cmdCharId,
+                  writeType: loggedWriteType,
+                  historyCompatibility: useL19PlatformDefaultHistoryWrite ? 'l19' : undefined,
+                  ...frame,
+                  result
+                });
+                if (settled) return;
+                settled = true;
+                clearTimeout(writeTimeout);
+                resolve(result);
+              },
+              fail: (error) => {
+                appendRingDiagnosticLog('L19 BLE', settled ? 'legacy-command-write-late-failed' : 'legacy-command-write-failed', {
+                  queueSeq,
+                  elapsedMs: Date.now() - startedAt,
+                  deviceId,
+                  serviceId,
+                  characteristicId: cmdCharId,
+                  writeType: loggedWriteType,
+                  historyCompatibility: useL19PlatformDefaultHistoryWrite ? 'l19' : undefined,
+                  ...frame,
+                  error: formatLegacyBleError(error),
+                  rawError: error
+                });
+                if (settled) return;
+                settled = true;
+                clearTimeout(writeTimeout);
+                reject(error);
+              }
             });
-            reject(error);
-          }, LEGACY_COMMAND_WRITE_TIMEOUT_MS);
+          });
 
-          uni.writeBLECharacteristicValue({
+        if (useL19PlatformDefaultHistoryWrite) return writeOnce(null);
+        return writeOnce(legacyCommandWriteType).catch((error) => {
+          if (!isWritePropertyUnsupportedError(error)) throw error;
+          // App 端的 properties 可能没有 writeNoResponse 字段，选出的写模式会被
+          // 设备以 10007 拒绝；该失败发生在本地，数据未发出，可以安全地换一种模式重试。
+          const fallbackWriteType = legacyCommandWriteType === 'write' ? 'writeNoResponse' : 'write';
+          appendRingDiagnosticLog('L19 BLE', 'legacy-command-write-type-fallback', {
+            queueSeq,
             deviceId,
             serviceId,
             characteristicId: cmdCharId,
-            value: writeValue as any,
-            ...(useL19PlatformDefaultHistoryWrite ? {} : { writeType: legacyCommandWriteType }),
-            success: (result) => {
-              appendRingDiagnosticLog('L19 BLE', settled ? 'legacy-command-write-late-result' : 'legacy-command-write-result', {
-                queueSeq,
-                elapsedMs: Date.now() - startedAt,
-                deviceId,
-                serviceId,
-                characteristicId: cmdCharId,
-                writeType: useL19PlatformDefaultHistoryWrite ? 'platform-default' : legacyCommandWriteType,
-                historyCompatibility: useL19PlatformDefaultHistoryWrite ? 'l19' : undefined,
-                ...frame,
-                result
-              });
-              if (settled) return;
-              settled = true;
-              clearTimeout(writeTimeout);
-              resolve(result);
-            },
-            fail: (error) => {
-              appendRingDiagnosticLog('L19 BLE', settled ? 'legacy-command-write-late-failed' : 'legacy-command-write-failed', {
-                queueSeq,
-                elapsedMs: Date.now() - startedAt,
-                deviceId,
-                serviceId,
-                characteristicId: cmdCharId,
-                writeType: useL19PlatformDefaultHistoryWrite ? 'platform-default' : legacyCommandWriteType,
-                historyCompatibility: useL19PlatformDefaultHistoryWrite ? 'l19' : undefined,
-                ...frame,
-                error: formatLegacyBleError(error),
-                rawError: error
-              });
-              if (settled) return;
-              settled = true;
-              clearTimeout(writeTimeout);
-              reject(error);
-            }
+            fromWriteType: legacyCommandWriteType,
+            toWriteType: fallbackWriteType,
+            ...frame,
+            error: formatLegacyBleError(error)
           });
+          return writeOnce(fallbackWriteType);
         });
       });
 
@@ -2758,7 +2906,7 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
         });
       }
 
-      const notifyBytes = new Uint8Array(result.value);
+      const notifyBytes = coerceLegacyNotificationBytes(result.value);
       runtime?.onRawNotification?.({
         protocol: 'legacy',
         deviceId: dataListenerDeviceId,
