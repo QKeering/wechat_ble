@@ -24,6 +24,18 @@ import {
   numberToUint64LE
 } from './protocol';
 
+/** iOS 独立 App（非微信小程序宿主）。 */
+const isIosAppPlusPlatform = () => {
+  try {
+    const info = uni.getSystemInfoSync() as { platform?: string; system?: string; uniPlatform?: string };
+    const platform = `${info.platform || ''}`.toLowerCase();
+    const system = `${info.system || ''}`.toLowerCase();
+    return `${info.uniPlatform || ''}` === 'app-plus' && (platform.includes('ios') || system.includes('ios'));
+  } catch {
+    return false;
+  }
+};
+
 export interface RingWriteOptions {
   /**
    * 写超时后是否允许降级重发（如改 writeNoResponse 再发一次）。
@@ -2122,6 +2134,16 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
   };
 
   const restoreCachedGattProfile = async (deviceId: string, deviceName = '', sourceDevice?: RingDeviceInfo) => {
+    // iOS App 每次建立新连接后都需要重新发现特征值：跳过 getBLEDeviceCharacteristics
+    // 直接使用缓存 UUID 订阅/写入时，平台不会回调 writeBLECharacteristicValue，
+    // 表现为「已连接但所有命令 2.5s 超时」。小程序/iOS 与 Android 的缓存路径不受影响。
+    if (isIosAppPlusPlatform()) {
+      appendRingDiagnosticLog('L19 BLE', 'legacy-gatt-cache-skip-ios-app', {
+        deviceId,
+        reason: 'ios-app-requires-characteristic-discovery'
+      });
+      return null;
+    }
     const cacheKey = getLegacyGattCacheKey(deviceId, sourceDevice);
     const cached = readGattCache()[cacheKey];
     if (!cached || typeof cached !== 'object') return null;

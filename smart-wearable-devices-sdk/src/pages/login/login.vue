@@ -357,6 +357,25 @@ const leftClick = () => {
 .agreement-link {
   color: #2e70fc;
 }
+
+/*
+ * App 端底部没有可用的安全区留白（且昵称输入框在协议上方），固定定位的协议行会
+ * 直接压在昵称输入框上。App 端改为正常文档流，跟在昵称之后；小程序端保持原来的
+ * 固定底部样式不变。
+ */
+/* #ifdef APP-PLUS */
+.login-auth-page .agreement-row {
+  position: static;
+  margin: 40rpx auto 0;
+  padding: 16rpx 0;
+  line-height: 1.6;
+  /* 即便个别基座仍按固定定位渲染，不透明背景也不会让昵称文字透出来。 */
+  background: #ffffff;
+}
+.login-page {
+  padding-bottom: 60rpx;
+}
+/* #endif */
 </style>
 
 <style scoped>

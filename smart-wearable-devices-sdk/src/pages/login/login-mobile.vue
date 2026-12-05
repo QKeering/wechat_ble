@@ -253,6 +253,19 @@ const leftClick = () => {
   right: 30rpx;
 }
 
+/* App 端没有底部安全区留白，固定协议行会压住登录按钮/表单；改为文档流并给不透明背景。 */
+/* #ifdef APP-PLUS */
+.agreement-row.footer {
+  position: static;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  margin-top: 40rpx;
+  padding: 16rpx 0;
+  background: #ffffff;
+}
+/* #endif */
+
 .agreement-checkbox {
   width: 28rpx;
   height: 28rpx;
