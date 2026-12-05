@@ -30,7 +30,8 @@ const isIosAppPlusPlatform = () => {
     const info = uni.getSystemInfoSync() as { platform?: string; system?: string; uniPlatform?: string };
     const platform = `${info.platform || ''}`.toLowerCase();
     const system = `${info.system || ''}`.toLowerCase();
-    return `${info.uniPlatform || ''}` === 'app-plus' && (platform.includes('ios') || system.includes('ios'));
+    const uniPlatform = `${info.uniPlatform || ''}`;
+    return (uniPlatform === 'app-plus' || uniPlatform === 'app') && (platform.includes('ios') || system.includes('ios'));
   } catch {
     return false;
   }
@@ -2567,50 +2568,59 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
               activeWriteNotifyResolver = notifyResolver;
             }
 
-            uni.writeBLECharacteristicValue({
-              deviceId,
-              serviceId,
-              characteristicId: cmdCharId,
-              value: writeValue as any,
-              ...(writeType ? { writeType } : {}),
-              success: (result) => {
-                appendRingDiagnosticLog('L19 BLE', settled ? 'legacy-command-write-late-result' : 'legacy-command-write-result', {
-                  queueSeq,
-                  elapsedMs: Date.now() - startedAt,
-                  deviceId,
-                  serviceId,
-                  characteristicId: cmdCharId,
-                  writeType: loggedWriteType,
-                  historyCompatibility: useL19PlatformDefaultHistoryWrite ? 'l19' : undefined,
-                  ...frame,
-                  result
-                });
-                if (settled) return;
-                settled = true;
-                clearTimeout(writeTimeout);
-                clearNotifyResolver();
-                resolve(result);
-              },
-              fail: (error) => {
-                appendRingDiagnosticLog('L19 BLE', settled ? 'legacy-command-write-late-failed' : 'legacy-command-write-failed', {
-                  queueSeq,
-                  elapsedMs: Date.now() - startedAt,
-                  deviceId,
-                  serviceId,
-                  characteristicId: cmdCharId,
-                  writeType: loggedWriteType,
-                  historyCompatibility: useL19PlatformDefaultHistoryWrite ? 'l19' : undefined,
-                  ...frame,
-                  error: formatLegacyBleError(error),
-                  rawError: error
-                });
-                if (settled) return;
-                settled = true;
-                clearTimeout(writeTimeout);
-                clearNotifyResolver();
-                reject(error);
-              }
-            });
+            try {
+              uni.writeBLECharacteristicValue({
+                deviceId,
+                serviceId,
+                characteristicId: cmdCharId,
+                value: writeValue as any,
+                ...(writeType ? { writeType } : {}),
+                success: (result) => {
+                  appendRingDiagnosticLog('L19 BLE', settled ? 'legacy-command-write-late-result' : 'legacy-command-write-result', {
+                    queueSeq,
+                    elapsedMs: Date.now() - startedAt,
+                    deviceId,
+                    serviceId,
+                    characteristicId: cmdCharId,
+                    writeType: loggedWriteType,
+                    historyCompatibility: useL19PlatformDefaultHistoryWrite ? 'l19' : undefined,
+                    ...frame,
+                    result
+                  });
+                  if (settled) return;
+                  settled = true;
+                  clearTimeout(writeTimeout);
+                  clearNotifyResolver();
+                  resolve(result);
+                },
+                fail: (error) => {
+                  appendRingDiagnosticLog('L19 BLE', settled ? 'legacy-command-write-late-failed' : 'legacy-command-write-failed', {
+                    queueSeq,
+                    elapsedMs: Date.now() - startedAt,
+                    deviceId,
+                    serviceId,
+                    characteristicId: cmdCharId,
+                    writeType: loggedWriteType,
+                    historyCompatibility: useL19PlatformDefaultHistoryWrite ? 'l19' : undefined,
+                    ...frame,
+                    error: formatLegacyBleError(error),
+                    rawError: error
+                  });
+                  if (settled) return;
+                  settled = true;
+                  clearTimeout(writeTimeout);
+                  clearNotifyResolver();
+                  reject(error);
+                }
+              });
+            } catch (error) {
+              // 平台同步抛错时也要注销 notify 结算器，避免后续 notify 结算一个已失败的写入。
+              if (settled) throw error;
+              settled = true;
+              clearTimeout(writeTimeout);
+              clearNotifyResolver();
+              reject(error);
+            }
           });
 
         if (useL19PlatformDefaultHistoryWrite) return writeOnce(null);

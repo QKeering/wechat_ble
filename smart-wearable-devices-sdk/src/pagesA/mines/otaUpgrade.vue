@@ -421,20 +421,37 @@ const downloadFirmware = (url) => {
 };
 
 /** 发送蓝牙命令 */
+const isIosAppPlusHost = () => {
+  try {
+    const info = uni.getSystemInfoSync() || {};
+    const platform = `${info.uniPlatform || ''}`;
+    return (platform === 'app-plus' || platform === 'app') && /ios/i.test(`${info.platform || ''} ${info.system || ''}`);
+  } catch {
+    return false;
+  }
+};
 const sendCommand = (deviceId, data) => {
   return withOtaTimeout(
     new Promise((resolve, reject) => {
-      uni.writeBLECharacteristicValue({
-        deviceId,
-        serviceId: SERVICE_UUID,
-        characteristicId: UUID_CMD,
-        value: new Uint8Array(data).buffer,
-        success: () => resolve(),
-        fail: (err) => {
-          console.warn('[BLE] 发送命令失败:', err);
-          reject(new Error(t('进入升级模式命令发送失败：{reason}', { reason: err.errMsg || err.errCode || 'unknown' })));
-        }
-      });
+      try {
+        uni.writeBLECharacteristicValue({
+          deviceId,
+          serviceId: SERVICE_UUID,
+          characteristicId: UUID_CMD,
+          value: new Uint8Array(data).buffer,
+          success: () => resolve(),
+          fail: (err) => {
+            console.warn('[BLE] 发送命令失败:', err);
+            reject(new Error(t('进入升级模式命令发送失败：{reason}', { reason: err.errMsg || err.errCode || 'unknown' })));
+          }
+        });
+      } catch (error) {
+        reject(new Error(t('进入升级模式命令发送失败：{reason}', { reason: error?.message || String(error) })));
+        return;
+      }
+      // iOS App 的写回调可能完全不派发，但设备通常已收到并切到 BOOT；
+      // 是否真的进入升级模式由后续 BOOT 设备扫描确认，这里不能空等超时。
+      if (isIosAppPlusHost()) resolve();
     }),
     OTA_BLE_CALL_TIMEOUT_MS,
     t('进入升级模式命令发送超时')

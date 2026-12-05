@@ -37,6 +37,16 @@ const isIosOtaPlatform = () => {
   }
 };
 
+const isIosAppPlusOtaPlatform = () => {
+  try {
+    const info = uni.getSystemInfoSync() as { platform?: string; system?: string; uniPlatform?: string };
+    const platform = `${info.uniPlatform || ''}`;
+    return (platform === 'app-plus' || platform === 'app') && (/ios/i.test(`${info.platform || ''}`) || /ios/i.test(`${info.system || ''}`));
+  } catch {
+    return false;
+  }
+};
+
 type BleCharacteristicValueCallback = Parameters<typeof uni.onBLECharacteristicValueChange>[0];
 
 // App 端可能没有该 off* API，裸调用会抛错并打断 OTA 的清理流程。
@@ -356,17 +366,35 @@ export default class RingOTAManager {
   }
 
   private writeCharacteristic(characteristicId: string, buffer: ArrayBuffer, noResponse = false): Promise<void> {
+    const ios = isIosAppPlusOtaPlatform();
     return withOtaTimeout(
       new Promise<void>((resolve, reject) => {
-        uni.writeBLECharacteristicValue({
-          deviceId: this.deviceId,
-          serviceId: RING_OTA_UUIDS.service,
-          characteristicId,
-          value: buffer as unknown as any[],
-          writeType: noResponse ? 'writeNoResponse' : 'write',
-          success: () => resolve(),
-          fail: (err) => reject(new Error(`OTA write failed: ${err.errMsg}`))
-        });
+        let settled = false;
+        const finish = (error?: Error) => {
+          if (settled) return;
+          settled = true;
+          if (error) reject(error);
+          else resolve();
+        };
+        try {
+          uni.writeBLECharacteristicValue({
+            deviceId: this.deviceId,
+            serviceId: RING_OTA_UUIDS.service,
+            characteristicId,
+            value: buffer as unknown as any[],
+            writeType: noResponse ? 'writeNoResponse' : 'write',
+            success: () => finish(),
+            fail: (err) => finish(new Error(`OTA write failed: ${err.errMsg}`))
+          });
+        } catch (error) {
+          finish(error instanceof Error ? error : new Error(String(error)));
+          return;
+        }
+        if (ios) {
+          // iOS App 的写回调可能完全不派发（设备实际已收到）。OTA 的正确性由
+          // 分组 ACK（0x87/0x85/0x83）兜底校验，这里先放行，避免每片空等 8 秒。
+          finish();
+        }
       }),
       OTA_WRITE_CALL_TIMEOUT_MS,
       'OTA characteristic write'

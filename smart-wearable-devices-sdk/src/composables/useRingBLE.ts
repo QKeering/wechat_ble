@@ -931,8 +931,15 @@ export const useRingBLE = (options: UseRingBLEOptions = {}) => {
         legacyWearMeasurementBusyUntilByDevice.delete(getLegacyWearMeasurementDeviceKey());
         throw error;
       }
-      const parsed = await responsePromise;
-      const status = Number((parsed as Record<string, any>)[probeConfig.statusField]);
+      let parsed: Record<string, any>;
+      try {
+        parsed = (await responsePromise) as Record<string, any>;
+      } catch (error) {
+        // 没等到状态回包就不能假设设备已开始采集，否则 40 秒繁忙窗口会挡住重试。
+        legacyWearMeasurementBusyUntilByDevice.delete(measurementDeviceKey);
+        throw error;
+      }
+      const status = Number(parsed[probeConfig.statusField]);
 
       const measurementStarted = measurementKind === 'temperature' ? status === 0x00 : status === 0x03;
       if (status === 0x04) {

@@ -149,6 +149,9 @@ const RW_PRIMARY_RESPONSE_TIMEOUT_MS = 2500;
 // 单次 writeBLECharacteristicValue 的兜底超时：App 端偶发不回 success/fail，
 // 没有它整条串行写队列会被永久堵死，后续所有命令都排不进来。
 const RW_COMMAND_WRITE_TIMEOUT_MS = 3000;
+// iOS App 的写回调可能完全不派发（设备实际已收到并回包）。幂等命令改由设备
+// notify 结算，窗口要覆盖设备首包延迟，否则会误判失败且降级重发一次。
+const RW_IOS_COMMAND_WRITE_TIMEOUT_MS = 6000;
 // 开启通知的兜底超时：部分 App/机型上 notifyBLECharacteristicValueChange
 // 的 success/fail 都不回，没有它整条连接/重连会永久挂在 notify 这一步。
 const RW_NOTIFY_ENABLE_TIMEOUT_MS = 4000;
@@ -247,6 +250,20 @@ const isNodeRuntime = () => Boolean((globalThis as any).process?.versions?.node)
 const rwDiagnosticThrottle = new Map<string, { lastAt: number; suppressed: number }>();
 
 const getRwQuickResponseTimeoutMs = () => (isNodeRuntime() ? 220 : RW_PRIMARY_RESPONSE_TIMEOUT_MS);
+
+/** iOS 独立 App（非微信小程序宿主）。 */
+const isIosAppPlusRwPlatform = () => {
+  if (isNodeRuntime()) return false;
+  try {
+    const info = uni.getSystemInfoSync() as { platform?: string; system?: string; uniPlatform?: string };
+    const platform = `${info.platform || ''}`.toLowerCase();
+    const system = `${info.system || ''}`.toLowerCase();
+    const uniPlatform = `${info.uniPlatform || ''}`;
+    return (uniPlatform === 'app-plus' || uniPlatform === 'app') && (platform.includes('ios') || system.includes('ios'));
+  } catch {
+    return false;
+  }
+};
 
 const padDiagnosticNumber = (value: number, length: number) => `${value}`.padStart(length, '0');
 
@@ -567,6 +584,10 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
   let writeQueue: Promise<unknown> = Promise.resolve();
   // 断连时递增，让排队的旧写入在真正执行前作废，避免把命令写到下一次连接上。
   let writeQueueGeneration = 0;
+  // iOS App 的写回调可能永不派发，但设备已收到并在数据特征上回包。
+  // 写队列串行执行，同一时刻至多一个写，因此收到回包即可结算当前写。
+  let activeRwWriteNotifyResolver: (() => void) | null = null;
+  let rwLastNotifyAt = 0;
   let rwAppReadyPreflightRunning: Promise<void> | null = null;
   let lastRwAppReadyPreflightAt = 0;
 
@@ -1718,6 +1739,9 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
       characteristicId: candidate.characteristicId
     });
 
+    // iOS App 的写回调可能完全不派发：幂等命令改由设备 notify 结算；
+    // 破坏性命令（allowTimeoutFallback === false）仍按失败处理，不假设已送达。
+    const allowNotifyDelivery = !setupGuard && options?.allowTimeoutFallback !== false && isIosAppPlusRwPlatform();
     const writeValue = (writeType: 'write' | 'writeNoResponse') =>
       new Promise((resolve, reject) => {
         if (setupGuard && !setupGuard.active()) {
@@ -1725,62 +1749,104 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
           return;
         }
         let settled = false;
-        const timeoutMs = setupGuard ? setupGuard.timeoutMs : RW_COMMAND_WRITE_TIMEOUT_MS;
+        const startedAt = Date.now();
+        const timeoutMs = setupGuard
+          ? setupGuard.timeoutMs
+          : allowNotifyDelivery
+            ? RW_IOS_COMMAND_WRITE_TIMEOUT_MS
+            : RW_COMMAND_WRITE_TIMEOUT_MS;
+        let notifyResolver: (() => void) | null = null;
+        const clearNotifyResolver = () => {
+          if (notifyResolver && activeRwWriteNotifyResolver === notifyResolver) activeRwWriteNotifyResolver = null;
+        };
         const timer = setTimeout(() => {
           if (settled) return;
           settled = true;
+          clearNotifyResolver();
           if (setupGuard) {
             reject(new Error('RW initialization write timed out'));
             return;
           }
+          const notifyProvesDelivery = allowNotifyDelivery && rwLastNotifyAt >= startedAt;
           rwBleLog('tx-timeout', {
             ...frameLog,
             writeType,
-            timeoutMs: RW_COMMAND_WRITE_TIMEOUT_MS,
+            timeoutMs,
             serviceId: candidate.serviceId,
-            characteristicId: candidate.characteristicId
+            characteristicId: candidate.characteristicId,
+            notifyProvesDelivery
           });
-          reject(markRwWriteTimeoutError(new Error(`RW write timed out after ${RW_COMMAND_WRITE_TIMEOUT_MS}ms (${writeType}).`)));
+          if (notifyProvesDelivery) {
+            // iOS 已知缺陷：写回调丢失，但设备已在数据特征上回包。后续 waiter
+            // 仍会按命令语义校验回包，这里只放行到“命令已成功送达”。
+            resolve(undefined);
+            return;
+          }
+          reject(markRwWriteTimeoutError(new Error(`RW write timed out after ${timeoutMs}ms (${writeType}).`)));
         }, timeoutMs);
         (timer as any).unref?.();
         const finish = () => {
           settled = true;
           clearTimeout(timer);
+          clearNotifyResolver();
         };
+        if (allowNotifyDelivery) {
+          notifyResolver = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            clearNotifyResolver();
+            rwBleLog('tx-notify-delivered', {
+              ...frameLog,
+              writeType,
+              elapsedMs: Date.now() - startedAt,
+              serviceId: candidate.serviceId,
+              characteristicId: candidate.characteristicId
+            });
+            resolve(undefined);
+          };
+          activeRwWriteNotifyResolver = notifyResolver;
+        }
         diagnostics.publish({
           type: 'tx',
           packet: { deviceId: device.deviceId!, serviceId: candidate.serviceId, characteristicId: candidate.characteristicId, value: writeBuffer as ArrayBuffer }
         });
-        uni.writeBLECharacteristicValue({
-          deviceId: device.deviceId!,
-          serviceId: candidate.serviceId,
-          characteristicId: candidate.characteristicId,
-          value: writeBuffer as unknown as any[],
-          writeType,
-          success: (result) => {
-            if (settled) return;
-            finish();
-            rwBleLog('tx-ok', {
-              ...frameLog,
-              writeType,
-              serviceId: candidate.serviceId,
-              characteristicId: candidate.characteristicId
-            });
-            resolve(result);
-          },
-          fail: (error) => {
-            if (settled) return;
-            finish();
-            rwBleLog('tx-fail', {
-              ...frameLog,
-              writeType,
-              serviceId: candidate.serviceId,
-              characteristicId: candidate.characteristicId,
-              error: formatError(error)
-            });
-            reject(error);
-          }
-        });
+        try {
+          uni.writeBLECharacteristicValue({
+            deviceId: device.deviceId!,
+            serviceId: candidate.serviceId,
+            characteristicId: candidate.characteristicId,
+            value: writeBuffer as unknown as any[],
+            writeType,
+            success: (result) => {
+              if (settled) return;
+              finish();
+              rwBleLog('tx-ok', {
+                ...frameLog,
+                writeType,
+                serviceId: candidate.serviceId,
+                characteristicId: candidate.characteristicId
+              });
+              resolve(result);
+            },
+            fail: (error) => {
+              if (settled) return;
+              finish();
+              rwBleLog('tx-fail', {
+                ...frameLog,
+                writeType,
+                serviceId: candidate.serviceId,
+                characteristicId: candidate.characteristicId,
+                error: formatError(error)
+              });
+              reject(error);
+            }
+          });
+        } catch (error) {
+          if (settled) return;
+          finish();
+          reject(error);
+        }
       });
 
     return enqueueWrite(() =>
@@ -1838,62 +1904,103 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
       historyCompatibility: 'l19'
     });
 
+    // iOS App 的写回调可能完全不派发，历史命令改由设备 notify 结算。
+    const allowNotifyDelivery = isIosAppPlusRwPlatform();
     return enqueueWrite(
       () =>
         new Promise((resolve, reject) => {
           let settled = false;
+          const startedAt = Date.now();
+          const timeoutMs = allowNotifyDelivery ? RW_IOS_COMMAND_WRITE_TIMEOUT_MS : RW_COMMAND_WRITE_TIMEOUT_MS;
+          let notifyResolver: (() => void) | null = null;
+          const clearNotifyResolver = () => {
+            if (notifyResolver && activeRwWriteNotifyResolver === notifyResolver) activeRwWriteNotifyResolver = null;
+          };
           const timer = setTimeout(() => {
             if (settled) return;
             settled = true;
+            clearNotifyResolver();
+            const notifyProvesDelivery = allowNotifyDelivery && rwLastNotifyAt >= startedAt;
             rwBleLog('tx-timeout', {
               ...frameLog,
               deviceId,
               serviceId,
               characteristicId,
               writeType: 'platform-default',
-              timeoutMs: RW_COMMAND_WRITE_TIMEOUT_MS,
-              historyCompatibility: 'l19'
+              timeoutMs,
+              historyCompatibility: 'l19',
+              notifyProvesDelivery
             });
-            reject(new Error(`RW write timed out after ${RW_COMMAND_WRITE_TIMEOUT_MS}ms (l19 history).`));
-          }, RW_COMMAND_WRITE_TIMEOUT_MS);
+            if (notifyProvesDelivery) {
+              resolve(undefined);
+              return;
+            }
+            reject(new Error(`RW write timed out after ${timeoutMs}ms (l19 history).`));
+          }, timeoutMs);
           (timer as any).unref?.();
           const finish = () => {
             settled = true;
             clearTimeout(timer);
+            clearNotifyResolver();
           };
-          uni.writeBLECharacteristicValue({
-            deviceId,
-            serviceId,
-            characteristicId,
-            value: writeBuffer as unknown as any[],
-            success: (result) => {
+          if (allowNotifyDelivery) {
+            notifyResolver = () => {
               if (settled) return;
-              finish();
-              rwBleLog('tx-ok', {
+              settled = true;
+              clearTimeout(timer);
+              clearNotifyResolver();
+              rwBleLog('tx-notify-delivered', {
                 ...frameLog,
                 deviceId,
                 serviceId,
                 characteristicId,
                 writeType: 'platform-default',
+                elapsedMs: Date.now() - startedAt,
                 historyCompatibility: 'l19'
               });
-              resolve(result);
-            },
-            fail: (error) => {
-              if (settled) return;
-              finish();
-              rwBleLog('tx-fail', {
-                ...frameLog,
-                deviceId,
-                serviceId,
-                characteristicId,
-                writeType: 'platform-default',
-                historyCompatibility: 'l19',
-                error: formatError(error)
-              });
-              reject(error);
-            }
-          });
+              resolve(undefined);
+            };
+            activeRwWriteNotifyResolver = notifyResolver;
+          }
+          try {
+            uni.writeBLECharacteristicValue({
+              deviceId,
+              serviceId,
+              characteristicId,
+              value: writeBuffer as unknown as any[],
+              success: (result) => {
+                if (settled) return;
+                finish();
+                rwBleLog('tx-ok', {
+                  ...frameLog,
+                  deviceId,
+                  serviceId,
+                  characteristicId,
+                  writeType: 'platform-default',
+                  historyCompatibility: 'l19'
+                });
+                resolve(result);
+              },
+              fail: (error) => {
+                if (settled) return;
+                finish();
+                rwBleLog('tx-fail', {
+                  ...frameLog,
+                  deviceId,
+                  serviceId,
+                  characteristicId,
+                  writeType: 'platform-default',
+                  historyCompatibility: 'l19',
+                  error: formatError(error)
+                });
+                reject(error);
+              }
+            });
+          } catch (error) {
+            if (settled) return;
+            finish();
+            reject(error);
+          }
         })
     );
   };
@@ -3338,6 +3445,11 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
         expectedCharacteristicId: device.dataCharId
       });
       return;
+    }
+    if (isExpectedNotifyChannel) {
+      // iOS 写回调缺失时，设备在数据特征上的任意回包都足以证明命令已送达。
+      rwLastNotifyAt = receivedAt;
+      activeRwWriteNotifyResolver?.();
     }
     if (!parsed) {
       rwBleLog('rx-unparsed', {
