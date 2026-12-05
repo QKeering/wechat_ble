@@ -15,6 +15,7 @@ import { useRingBusinessData } from '@/composables/useRingBusinessData';
 import { useRingStore } from '@/stores';
 import { useUserStore } from '@/stores/user';
 import { getLegacyBleHistoryExclusiveSnapshot, resolveRingProtocol, type RingDeviceInfo } from '@/sdk/ring-ble';
+import { releaseLegacyBleCommandSessions, waitForLegacyBleCommandSessionIdle } from '@/sdk/ring-ble/legacy/commandSession';
 import { clearFrontendRingBindingState, getBoundRingIdentity, getBoundRingIdentityTail, hasBoundRingIdentity } from '@/utils/ringBinding';
 import { formatBleErrorMessage } from '@/utils/bleError';
 import { normalizeHealthText } from '@/utils/healthText';
@@ -41,14 +42,18 @@ const controller = useRingBusinessController();
 const DEVICE_INFO_SNAPSHOT_WAIT_MS = 2000;
 const DEVICE_INFO_EMPTY_TEXT = '-';
 const content = computed(() => t('解除绑定会断开当前戒指并移除绑定关系。这不是固件更新，也不是删除账号数据。是否继续？'));
-const FIND_RING_RED_LIGHT_DURATION_MS = 10000;
-const FIND_RING_COMMAND_TIMEOUT_MS = 5000;
+// L19 血氧测量固定跑 30 秒（0x32 payload 的时长），且协议没有停止命令；
+// 页面窗口必须按 30 秒收尾，否则会在灯还亮着时显示“查找已结束”。
+const FIND_RING_RED_LIGHT_DURATION_MS = 30000;
+// iOS App 的写回调可能一直不派发，adapter 侧写超时是 8 秒；命令超时必须
+// 大于它，否则慢回包设备会被误判为超时。
+const FIND_RING_COMMAND_TIMEOUT_MS = 10000;
+const FIND_RING_STATUS_WAIT_MS = 9000;
 const FIND_RING_HINT_DURATION_MS = 3000;
 // Prefer the unsolicited battery Notify; query only after it has been quiet
 // for five minutes so opening this page does not disturb the BLE link.
 const DEVICE_INFO_BATTERY_PAGE_SHOW_INTERVAL_MS = 5 * 60 * 1000;
 
-const modalPopup = ref<any>(null);
 const boundInfo = ref<Record<string, any> | null>(null);
 const busyText = ref('');
 const unbinding = ref(false);
@@ -59,11 +64,13 @@ const isFindingRing = ref(false);
 let findRingStopTimer: ReturnType<typeof setTimeout> | null = null;
 let findRingHintTimer: ReturnType<typeof setTimeout> | null = null;
 let activeFindRingCommandMode: FindRingCommandMode | null = null;
+// 用户已结束查找（手动/自动/离开页面）后，迟到的状态回包不应再弹窗。
+let findRingStopRequested = false;
 let refreshDeviceInfoPromise: Promise<void> | null = null;
 let deviceInfoBatteryPageShowAt = 0;
 let devicePageActive=true,boundReadEpoch=0,deviceRefreshEpoch=0;
 const devicePageOwner=()=>JSON.stringify([userStore.token,userStore.userInfo?.id]);
-watch(devicePageOwner,()=>{unbinding.value=false;boundReadEpoch++;deviceRefreshEpoch++;refreshDeviceInfoPromise=null;busyText.value='';lastActionText.value='';boundInfo.value=null;singleReadResults.value={};void loadBoundInfo();},{flush:'sync'});
+watch(devicePageOwner,()=>{unbinding.value=false;userStore.updateIsUnbinding(false);clearFindRingStopTimer();clearFindRingHintTimer();isFindingRing.value=false;findRingBusy.value=false;findRingStopRequested=false;activeFindRingCommandMode=null;boundReadEpoch++;deviceRefreshEpoch++;refreshDeviceInfoPromise=null;busyText.value='';lastActionText.value='';boundInfo.value=null;singleReadResults.value={};void loadBoundInfo();},{flush:'sync'});
 
 type FindRingCommandMode = 'rw-health-control' | 'oxygen-measure';
 
@@ -527,15 +534,25 @@ const setFindRingHint = (message: string, durationMs = FIND_RING_HINT_DURATION_M
   }, durationMs);
 };
 
-const resolveCurrentFindRingDevice = (): RingDeviceInfo => {
-  const source =
-    (ring.deviceInfo.value as RingDeviceInfo | null | undefined) ||
-    (ringStore.deviceInfo as RingDeviceInfo | null | undefined) ||
-    (userStore.deviceInfo as RingDeviceInfo | null | undefined) ||
-    (boundInfo.value as RingDeviceInfo | null | undefined) ||
-    {};
-  return source as RingDeviceInfo;
+const hasFindRingIdentity = (device: Record<string, any> | null | undefined) =>
+  Boolean(
+    device &&
+      (device.deviceId || device.mac || device.uniMacId || device.protocol || device.advertis?.macInfo || device.serviceId)
+  );
+
+// ring.deviceInfo 在冷启动/断开时可能是空对象；空对象是 truthy，不能直接当
+// 首个候选，否则会盖掉 boundInfo 里的 protocol/mac，导致找错命令通道。
+const resolveDeviceIdentitySource = (): Record<string, any> => {
+  const sources = [
+    ring.deviceInfo.value,
+    ringStore.deviceInfo,
+    userStore.deviceInfo,
+    boundInfo.value
+  ] as Array<Record<string, any> | null | undefined>;
+  return (sources.find((item) => hasFindRingIdentity(item)) || {}) as Record<string, any>;
 };
+
+const resolveCurrentFindRingDevice = (): RingDeviceInfo => resolveDeviceIdentitySource() as RingDeviceInfo;
 
 const resolveCurrentFindRingProtocol = () => {
   const device = resolveCurrentFindRingDevice();
@@ -543,8 +560,21 @@ const resolveCurrentFindRingProtocol = () => {
 };
 
 const resolveCurrentFindRingName = () => {
-  const device = resolveCurrentFindRingDevice() as Record<string, any>;
-  return `${deviceName.value || device.deviceName || device.name || device.localName || device.displayName || ''}`.trim();
+  const sources = [
+    ring.deviceInfo.value,
+    ringStore.deviceInfo,
+    userStore.deviceInfo,
+    boundInfo.value
+  ] as Array<Record<string, any> | null | undefined>;
+  const nameFields = ['deviceName', 'name', 'localName', 'displayName', 'modelName', 'productName', 'model', 'modelKey'];
+  for (const source of sources) {
+    if (!source) continue;
+    for (const field of nameFields) {
+      const value = source[field];
+      if (typeof value === 'string' && value.trim()) return value.trim();
+    }
+  }
+  return '';
 };
 
 const resolveFindRingCommandMode = (): FindRingCommandMode => {
@@ -554,20 +584,80 @@ const resolveFindRingCommandMode = (): FindRingCommandMode => {
   return 'oxygen-measure';
 };
 
-const withFindRingCommandTimeout = <T,>(task: Promise<T>, timeoutMs = FIND_RING_COMMAND_TIMEOUT_MS) =>
-  Promise.race([
-    task,
-    new Promise<T>((_, reject) => {
-      setTimeout(() => reject(new Error(t('查找戒指指令超时'))), timeoutMs);
-    })
-  ]);
+const withFindRingCommandTimeout = <T,>(task: Promise<T>, timeoutMs = FIND_RING_COMMAND_TIMEOUT_MS) => {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeout = new Promise<T>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(t('查找戒指指令超时'))), timeoutMs);
+  });
+  return Promise.race([task, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+};
+
+const offerScanFindRing = (reason: string) => {
+  appendDeviceDiagnosticLog('find-ring-scan-fallback-offer', {
+    reason,
+    snapshot: getDevicePageSnapshot()
+  });
+  setFindRingHint(reason, 5000);
+  // 红灯依赖 PPG 测量，未佩戴/充电/未连接时不会亮；退回产品设计的蓝牙靠近查找。
+  uni.showModal({
+    title: t('戒指查找'),
+    content: reason,
+    confirmText: t('扫描查找'),
+    cancelText: t('取消'),
+    success: (result) => {
+      if (result.confirm) goConnect();
+    }
+  });
+};
+
+const waitForFindRingOxygenStatus = () => {
+  const waiter = waitForDirectParsedData(
+    (parsed) => parsed.type === 'active_OxyGenMeasure' && Number.isFinite(Number(parsed.bloodOxygenStatus)),
+    FIND_RING_STATUS_WAIT_MS
+  );
+  waiter?.catch(() => undefined);
+  return waiter;
+};
+
+const handleFindRingOxygenStatus = (parsed: Record<string, any>) => {
+  // 状态回包晚到时用户可能已经结束查找、正在解绑或离开页面，不要再用弹窗打扰。
+  if (unbinding.value || findRingStopRequested || (!isFindingRing.value && !findRingBusy.value)) return;
+  const status = Number(parsed.bloodOxygenStatus);
+  appendDeviceDiagnosticLog('find-ring-oxygen-status', {
+    status,
+    statusText: parsed.status,
+    snapshot: getDevicePageSnapshot()
+  });
+  if (status === 0x00) {
+    offerScanFindRing(t('戒指未检测到佩戴，红灯可能不会亮起。请使用蓝牙扫描靠近查找。'));
+  } else if (status === 0x02) {
+    offerScanFindRing(t('戒指正在充电，无法亮灯。请取出戒指后再使用扫描查找。'));
+  } else if (status === 0x04) {
+    setFindRingHint(t('戒指正在处理其他任务，请稍后再试'), 5000);
+  }
+};
 
 const sendFindRingRedLightCommand = async (enabled: boolean) => {
-  const ready = await ensureDeviceReady();
-  if (!ready) throw new Error(t('设备未连接，请重新连接后再查找戒指'));
   const protocol = resolveCurrentFindRingProtocol();
   const deviceName = resolveCurrentFindRingName();
   const commandMode = enabled ? resolveFindRingCommandMode() : activeFindRingCommandMode || resolveFindRingCommandMode();
+  // 关闭/自动结束不能走 ensureDeviceReady：它会尝试恢复连接，页面卸载或解绑
+  // 过程中可能把刚断开的戒指又连回来。未就绪时没有可关闭的命令，直接跳过。
+  const ready = enabled ? await ensureDeviceReady() : controller.isReady.value;
+  if (!ready) {
+    if (!enabled) {
+      appendDeviceDiagnosticLog('find-ring-command-stop-skip', {
+        reason: 'device-not-ready',
+        protocol,
+        deviceName,
+        commandMode
+      });
+      return commandMode;
+    }
+    throw new Error(t('设备未连接，请重新连接后再查找戒指'));
+  }
   appendDeviceDiagnosticLog('find-ring-command-send-start', {
     enabled,
     protocol,
@@ -584,7 +674,17 @@ const sendFindRingRedLightCommand = async (enabled: boolean) => {
       });
       return commandMode;
     }
+    const statusWaiter = waitForFindRingOxygenStatus();
     await withFindRingCommandTimeout(controller.sendOxyGenCommand(), FIND_RING_COMMAND_TIMEOUT_MS);
+    // 设备的状态回包可能早于写入结算到达；延迟到页面状态落定后再提示，
+    // 避免“查找指令已发送”覆盖掉未佩戴/充电的提示。
+    if (statusWaiter) {
+      void statusWaiter
+        .then((parsed) => {
+          setTimeout(() => handleFindRingOxygenStatus(parsed), 0);
+        })
+        .catch(() => undefined);
+    }
   } else {
     await withFindRingCommandTimeout(controller.controlRwHealthData('blood_oxygen', enabled), FIND_RING_COMMAND_TIMEOUT_MS);
   }
@@ -601,6 +701,7 @@ const sendFindRingRedLightCommand = async (enabled: boolean) => {
 const stopFindRingRedLight = async (options: { silent?: boolean; reason?: string } = {}) => {
   clearFindRingStopTimer();
   if (!isFindingRing.value && !findRingBusy.value) return;
+  findRingStopRequested = true;
   isFindingRing.value = false;
   findRingBusy.value = true;
   appendDeviceDiagnosticLog('find-ring-red-light-stop-start', {
@@ -631,6 +732,7 @@ const stopFindRingRedLight = async (options: { silent?: boolean; reason?: string
   } finally {
     isFindingRing.value = false;
     findRingBusy.value = false;
+    findRingStopRequested = false;
     activeFindRingCommandMode = null;
     if (options.silent) {
       setFindRingHint('');
@@ -639,6 +741,7 @@ const stopFindRingRedLight = async (options: { silent?: boolean; reason?: string
 };
 
 const startFindRingRedLight = async () => {
+  findRingStopRequested = false;
   clearFindRingStopTimer();
   clearFindRingHintTimer();
   findRingBusy.value = true;
@@ -649,8 +752,13 @@ const startFindRingRedLight = async () => {
   });
   try {
     activeFindRingCommandMode = await sendFindRingRedLightCommand(true);
+    if (!devicePageActive || findRingStopRequested) {
+      // 页面已卸载或用户已结束查找：不要再把页面状态切回“查找中”。
+      void stopFindRingRedLight({ silent: true, reason: 'start-canceled' });
+      return;
+    }
     isFindingRing.value = true;
-    setFindRingHint(t('查找指令已发送，请观察戒指红灯，10秒后自动结束'));
+    setFindRingHint(t('查找指令已发送，请观察戒指红灯，30秒后自动结束'));
     uni.showToast({ title: t('查找指令已发送'), icon: 'none' });
     findRingStopTimer = setTimeout(() => {
       void stopFindRingRedLight({ silent: true, reason: 'auto-timeout' });
@@ -663,12 +771,19 @@ const startFindRingRedLight = async () => {
     isFindingRing.value = false;
     activeFindRingCommandMode = null;
     const message = t(formatBleErrorMessage(error, '查找戒指失败，请靠近戒指后重试'));
-    setFindRingHint(message, 5000);
-    uni.showToast({ title: message, icon: 'none' });
     appendDeviceDiagnosticLog('find-ring-red-light-failed', {
       message,
+      ready: controller.isReady.value,
       snapshot: getDevicePageSnapshot()
     });
+    if (unbinding.value) return;
+    if (!controller.isReady.value) {
+      // 戒指失联时根本发不出红灯命令，直接引导到蓝牙扫描查找。
+      offerScanFindRing(t('戒指当前未连接，无法点亮红灯。请使用蓝牙扫描靠近查找。'));
+      return;
+    }
+    setFindRingHint(message, 5000);
+    uni.showToast({ title: message, icon: 'none' });
   } finally {
     findRingBusy.value = false;
   }
@@ -682,6 +797,12 @@ const jumpSearch = async () => {
   }
   if (isBusy.value) {
     uni.showToast({ title: t('设备正在处理，请稍后再试'), icon: 'none' });
+    return;
+  }
+  const history = getLegacyBleHistoryExclusiveSnapshot(resolveDeviceIdentitySource());
+  if (history.active && ring.isConnected.value) {
+    // 历史同步会独占命令通道，这里先提示，避免空等 10 秒命令超时。
+    uni.showToast({ title: t('正在同步数据，请稍后再查找'), icon: 'none' });
     return;
   }
   await startFindRingRedLight();
@@ -700,17 +821,54 @@ const copyDeviceId = () => {
 };
 
 const openFirmware=()=>uni.navigateTo({url:'/pagesA/mines/otaUpgrade'});
+const resolveUnbindIdentity = () => resolveDeviceIdentitySource();
 const openConfirmBind = () => {
   if(unbinding.value)return;
-  modalPopup.value?.open?.();
+  appendRingDiagnosticLog('DEVICE BINDING', 'unbind-confirm-open', {
+    snapshot: getDevicePageSnapshot()
+  });
+  // App 端 uv-modal 的 open/确认事件偶发不派发，解绑确认改用原生弹窗。
+  uni.showModal({
+    title: t('解除绑定'),
+    content: content.value,
+    confirmText: t('确定'),
+    cancelText: t('取消'),
+    success: (result) => {
+      if (!result.confirm) return;
+      void confirmBind();
+    },
+    fail: (error) => {
+      appendRingDiagnosticLog('DEVICE BINDING', 'unbind-confirm-modal-failed', {
+        message: formatBleErrorMessage(error, '解绑确认框打开失败')
+      });
+    }
+  });
 };
 
 const confirmBind = async () => {
   if (unbinding.value) return;
-  const history=getLegacyBleHistoryExclusiveSnapshot((ring.deviceInfo.value as any)||boundInfo.value);
-  if(history.active&&ring.isConnected.value){uni.showToast({title:t('正在同步数据，请同步结束后解绑'),icon:'none'});return;}
-  unbinding.value=true;deviceRefreshEpoch++;boundReadEpoch++;refreshDeviceInfoPromise=null;
+  unbinding.value=true;
   const actionOwner=devicePageOwner();
+  const history=getLegacyBleHistoryExclusiveSnapshot(resolveUnbindIdentity() as any);
+  appendRingDiagnosticLog('DEVICE BINDING', 'unbind-confirmed', {
+    historyActive: history.active,
+    sessionId: history.sessionId,
+    remainingMs: history.remainingMs
+  });
+  if (history.active && ring.isConnected.value) {
+    // 历史同步期间解绑原来会被直接挡回；最多等 2.5 秒，仍不空闲就强制释放会话，
+    // 避免后台冻结导致的存量会话永久挡住解绑。
+    const idle = await waitForLegacyBleCommandSessionIdle(resolveUnbindIdentity(), 2500);
+    if (!devicePageActive || actionOwner !== devicePageOwner()) return;
+    if (!idle) {
+      releaseLegacyBleCommandSessions(resolveUnbindIdentity(), 'unbind-forced');
+      appendRingDiagnosticLog('DEVICE BINDING', 'unbind-history-force-released', {
+        sessionId: history.sessionId,
+        remainingMs: history.remainingMs
+      });
+    }
+  }
+  deviceRefreshEpoch++;boundReadEpoch++;refreshDeviceInfoPromise=null;
   busyText.value = t('解绑中');
   // 取不到真实设备号时 deviceMacText 会给出占位符（'-'/'未连接' 等），必须跳过：
   // 否则请求会带着 mac='-' 发给后端，归一化后为空，直接报"设备 MAC 不能为空"。
@@ -720,7 +878,10 @@ const confirmBind = async () => {
       getDeviceIdentityCacheMacFromDevice(boundInfo.value),
       deviceMacText.value,
       userStore.normalMac,
-      userStore.iosMacId
+      userStore.iosMacId,
+      (boundInfo.value as Record<string, any> | null)?.deviceId,
+      (ring.deviceInfo.value as Record<string, any> | null)?.deviceId,
+      (userStore.deviceInfo as Record<string, any> | null)?.deviceId
     ].find((value) => normalizeDeviceInfoDisplayText(value) !== DEVICE_INFO_EMPTY_TEXT) || '';
   try {
     userStore.updateIsUnbinding(true);
@@ -729,7 +890,12 @@ const confirmBind = async () => {
       // 本机运行态可能已被清空（页面重进、进程恢复），但后端仍记着绑定关系。
       // 解绑以服务端绑定为准，再取一次绑定信息，避免用户卡在"未获取到设备号"。
       const confirmed = await getBindInfo({ refresh: true }).catch(() => null);
-      mac = getBoundRingIdentity(confirmed) || '';
+      mac =
+        [
+          getBoundRingIdentity(confirmed),
+          getDeviceIdentityCacheMacFromDevice(confirmed),
+          (confirmed as Record<string, any> | null)?.deviceId
+        ].find((value) => normalizeDeviceInfoDisplayText(value) !== DEVICE_INFO_EMPTY_TEXT) || '';
       if (mac) {
         boundInfo.value = normalizeBoundInfoCommunicationDevice(confirmed || null);
         appendRingDiagnosticLog('DEVICE BINDING', 'unbind-mac-recovered', { mac });
@@ -1053,7 +1219,7 @@ onShow(async () => {
 
 onUnload(() => {
   devicePageActive=false;boundReadEpoch++;deviceRefreshEpoch++;
-  if (isFindingRing.value) {
+  if (isFindingRing.value || findRingBusy.value) {
     void stopFindRingRedLight({ silent: true, reason: 'page-unload' });
     return;
   }
@@ -1142,8 +1308,6 @@ const openSyncOverview=()=>uni.navigateTo({url:'/pagesA/mines/v2Center?section=s
         </view>
       </view>
     </view>
-
-    <uv-modal ref="modalPopup" :showCancelButton="true" align="center" :content="content" @confirm.stop="confirmBind"></uv-modal>
 
     <view v-if="isV13" class="v2-device-operations"><button @tap="openSyncOverview">{{ t('历史同步记录与状态') }} ›</button><button class="operations-link" :disabled="isBusy" @tap="openFirmware">{{ t('查看固件与更新状态') }} ›</button><text>{{ t('解除绑定须再次确认，不删除账号已有记录。') }}</text></view>
 
