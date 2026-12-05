@@ -134,5 +134,45 @@ check(
 );
 await adapter.stopScan();
 
+// ---- 6. iOS 上 name 为空时仍能认出真戒指 ----------------------------------
+// CoreBluetooth 对部分外设不给 localName。L19 广播体是 11 FF + 6 字节小端 MAC，
+// 这类设备必须保留；没有该广播格式的无名设备仍要挡掉。
+const unnamedL19 = {
+  deviceId: 'ios-l19',
+  name: '',
+  localName: '',
+  advertisData: new Uint8Array([0x11, 0xff, 0x15, 0x03, 0x00, 0xd2, 0x05, 0xb0]),
+  RSSI: -45
+};
+const unnamedJunk = {
+  deviceId: 'ios-junk',
+  name: '',
+  localName: '',
+  advertisData: new Uint8Array([0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff]),
+  RSSI: -70
+};
+await adapter.startScan({ includeUnknown: true, allowDuplicatesKey: true, preserveDevices: false, timeoutMs: 30000 });
+deviceFoundCallback({ devices: [unnamedL19, unnamedJunk] });
+await sleep(400);
+const unnamedIds = state.devices.value.map((device) => device.deviceId);
+check('iOS 无名 L19 广播保留', unnamedIds.includes('ios-l19'), JSON.stringify(unnamedIds));
+check('iOS 无名杂项仍然挡掉', !unnamedIds.includes('ios-junk'), JSON.stringify(unnamedIds));
+await adapter.stopScan();
+
+// ---- 7. 绑定扫描按后端 MAC 匹配（名字为空也能重连） ------------------------
+await adapter.startScan({
+  includeUnknown: false,
+  allowDuplicatesKey: true,
+  preserveDevices: false,
+  diagnosticBoundMac: 'B0:05:D2:00:03:15',
+  timeoutMs: 30000
+});
+deviceFoundCallback({ devices: [unnamedL19, unnamedJunk] });
+await sleep(400);
+const boundScanIds = state.devices.value.map((device) => device.deviceId);
+check('绑定 MAC 匹配的无名设备保留', boundScanIds.includes('ios-l19'), JSON.stringify(boundScanIds));
+check('绑定扫描不会放行无关无名设备', !boundScanIds.includes('ios-junk'), JSON.stringify(boundScanIds));
+await adapter.stopScan();
+
 console.log(failures.length === 0 ? '\nALL PASS' : `\n${failures.length} FAILED: ${failures.join(', ')}`);
 process.exit(failures.length === 0 ? 0 : 1);
