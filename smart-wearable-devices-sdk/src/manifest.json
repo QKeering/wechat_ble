@@ -2,8 +2,8 @@
     "name" : "qkeer-ring",
     "appid" : "__UNI__31A4F95",
     "description" : "qkeer ring app",
-    "versionName" : "1.0.2",
-    "versionCode" : "13",
+    "versionName" : "1.0.3",
+    "versionCode" : "14",
     "transformPx" : false,
     "vueVersion" : "3",
     "mp-weixin" : {
