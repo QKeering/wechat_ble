@@ -12708,7 +12708,7 @@ onPullDownRefresh(async () => {
             <text class="home-sleep-data-warning__body">{{ t('戒指在醒来后仍持续记录睡眠，时长和评分暂不展示。') }}</text>
           </view>
           <template v-else>
-          <view>
+          <view class="sleep-summary">
             <view class="sleep-detail mb-30">
               <text class="fs-72">{{ getSleepDurationHours(sleepDurationMinutes) }}</text>
               <text class="fs-24">{{ t('小时') }}</text>
@@ -12721,7 +12721,7 @@ onPullDownRefresh(async () => {
             </view>
             <view class="lineProgressStyle mb-10 ml-10">
               <ProgressBar
-                gradient="linear-gradient(270deg, #07a6f1 0%, #6cd6ad 25%, #e6c478 50%, #f99446 75%, #fe4451 100%);"
+                gradient="linear-gradient(270deg, #07a6f1 0%, #6cd6ad 25%, #e6c478 50%, #f99446 75%, #fe4451 100%)"
                 :percentage="sleepScoreNumber ?? 0"
                 :custom-container-style="{ width: '100%', height: '16rpx' }"
               />
@@ -13217,6 +13217,13 @@ onPullDownRefresh(async () => {
 }
 .lineProgressStyle {
   width: 100%;
+}
+// 左侧文字/进度条占满除右侧圆环外的剩余宽度；不显式给 flex 时，
+// App 端 flex 布局会把宽度压到 0，进度条整条看不见。
+.sleep-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-right: 16rpx;
 }
 
 // 生理期周期详情卡片

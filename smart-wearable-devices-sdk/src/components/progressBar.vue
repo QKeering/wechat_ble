@@ -8,7 +8,7 @@
         class="progress-bg"
         :style="{
           borderRadius: `${borderRadiusValue}rpx`,
-          background: gradient
+          background: resolvedGradient
         }"
       ></view>
       <view
@@ -73,6 +73,14 @@ const props = defineProps({
 const safePercentage = computed(() => {
   return Math.min(Math.max(props.percentage, 0), 100);
 });
+
+// App（iOS WebView）不接受带尾分号的 background 值，整条背景声明会被丢弃，
+// 只留下滑块圆点。这里统一去掉尾分号，并校验是否为合法渐变。
+const resolvedGradient = computed(() => {
+  const raw = String(props.gradient || '').trim().replace(/;+$/, '');
+  if (!raw) return '#2e70fc';
+  return /^(?:linear|radial|conic)-gradient\(/i.test(raw) ? raw : '#2e70fc';
+});
 </script>
 
 <style lang="scss" scoped>
@@ -90,6 +98,9 @@ const safePercentage = computed(() => {
 .progress-bg {
   width: 100%;
   height: 100%;
+  min-height: 12rpx;
+  /* 兜底：gradient 为空或 App 端不接受内联渐变时，至少还能看到一条实色进度条。 */
+  background: #2e70fc;
   border-radius: 999rpx;
 }
 

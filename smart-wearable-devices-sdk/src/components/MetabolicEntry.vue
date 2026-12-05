@@ -3,13 +3,18 @@ defineProps<{classic?:boolean}>();
 import { onMounted } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { useMetabolicObservation } from '@/composables/useMetabolicObservation';
+import { METABOLIC_OBSERVATION_ENABLED } from '@/features/health';
+
 const { accessible, load } = useMetabolicObservation(false);
-onMounted(load);
-onShow(load);
+const loadIfEnabled = () => {
+  if (METABOLIC_OBSERVATION_ENABLED) void load();
+};
+onMounted(loadIfEnabled);
+onShow(loadIfEnabled);
 const open = () => uni.navigateTo({ url: '/pagesA/healths/metabolic/index' });
 </script>
 <template>
-  <view v-if="accessible" class="metabolic-entry" :class="{classic}" role="button" @tap="open">
+  <view v-if="METABOLIC_OBSERVATION_ENABLED && accessible" class="metabolic-entry" :class="{classic}" role="button" @tap="open">
     <view class="entry-line"><text class="entry-title">代谢观察</text><uv-icon name="arrow-right" color="#586A7D" size="16" /></view>
     <text class="entry-copy">血脂、血糖、尿酸与血压参考</text>
     <text class="entry-note">5项独立查看 · 含PPG血管年龄</text>

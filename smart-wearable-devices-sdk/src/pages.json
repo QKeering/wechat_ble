@@ -482,9 +482,9 @@
   "tabBar": {
     "custom": false,
     // #ifdef APP-PLUS
-    // App 端底部 tabBar 高度，默认 50px 偏挤；仅 App 生效（H5 与小程序保持原样）。
-    // 原生 tabBar 的页面高度会自动扣除该值，页面无需额外改 padding。
-    "height": "64px",
+    // 原生 tabBar 由系统绘制：高度交回系统默认值，避免自定义高度让标签
+    // 与分隔线/底部安全区重叠；同时静态去掉分隔线，避免文字下方多出横线。
+    "borderStyle": "white",
     // #endif
     "color": "#A0A0A0",
     "selectedColor": "#2E70FC",

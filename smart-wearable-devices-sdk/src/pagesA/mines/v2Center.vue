@@ -22,6 +22,7 @@ import { diaryEntryDate } from '@/appearance/diaryDate';
 import { onLoad,onShow,onBackPress } from '@dcloudio/uni-app';
 import V13Header from '@/appearance/V13Header.vue';
 import V2SmallPlan from '@/appearance/V2SmallPlan.vue';
+import { METABOLIC_OBSERVATION_ENABLED } from '@/features/health';
 import type { SmallPlan } from '@/api/smallPlans';
 const editingReviewPlan=ref<SmallPlan|null>(null);
 import { getBindInfo } from '@/common/api/device';
@@ -79,7 +80,7 @@ const permissionText=(key:string)=>permission.value==null?'尚未读取':permiss
 <button class="privacy-group" :aria-expanded="mediaPermissionsOpen" @tap="toggleMediaPermissions"><text>相机与录音权限</text><uv-icon :name="mediaPermissionsOpen?'arrow-up':'arrow-right'" size="13" color="#225b83"/></button>
 <view v-if="mediaPermissionsOpen" class="permission-details"><view class="row"><text>相机权限</text><text>{{permissionText('scope.camera')}}</text></view><view class="row"><text>录音权限</text><text>{{permissionText('scope.record')}}</text></view><text class="copy">相机关闭仍可查看已有记录；录音关闭不影响已开放小轻的文字输入。</text><button class="primary" :disabled="settingsBusy||!wechatPermissionsSupported" @tap="managePermissions">{{settingsBusy?'正在读取权限设置…':'管理微信权限 →'}}</button></view>
 <button :aria-expanded="privacyExpanded" @tap="privacyExpanded=!privacyExpanded">{{privacyExpanded?'收起撤回说明':'撤回后会怎样？'}} {{privacyExpanded?'⌃':'⌄'}}</button>
-<view v-if="privacyExpanded"><text class="copy">系统权限、服务用途授权分别管理。撤回资料使用、删除记录和注销账号分别处理。范围变更后，后续解释须重新核对；历史回答仍保留生成时的依据。</text><button @tap="go('/pagesA/healths/metabolic/consent')">查看代谢用途与撤回 ›</button><button @tap="go('/pagesA/mines/profile')">核对个人资料 ›</button><text class="copy">查看权限不会自动申请或开启录音，也不代表同意模型训练。</text></view>
+<view v-if="privacyExpanded"><text class="copy">系统权限、服务用途授权分别管理。撤回资料使用、删除记录和注销账号分别处理。范围变更后，后续解释须重新核对；历史回答仍保留生成时的依据。</text><button v-if="METABOLIC_OBSERVATION_ENABLED" @tap="go('/pagesA/healths/metabolic/consent')">查看代谢用途与撤回 ›</button><button @tap="go('/pagesA/mines/profile')">核对个人资料 ›</button><text class="copy">查看权限不会自动申请或开启录音，也不代表同意模型训练。</text></view>
 <button @tap="go('/pagesA/mines/v2Center?section=alternatives')">权限关闭时的替代方式 ›</button><button class="primary" @tap="go('/pagesA/mines/v2Center?section=messages')">查看消息与服务连接 →</button></template>
 <template v-else-if="section==='wechat'||section==='association'"><V2WechatConnection :association="section==='association'"/></template><template v-else-if="section==='messages'"><V2MessageConnections/></template>
 <template v-else-if="section==='reports'"><V2ReportRecords ref="reportPanel" @title="reportTitle=$event"/><button @tap="body">先看已有身体记录 ›</button></template>
