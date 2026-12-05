@@ -1750,11 +1750,7 @@ export const createRwRingAdapter = (state: RingBleState, runtime?: RingBleRuntim
         }
         let settled = false;
         const startedAt = Date.now();
-        const timeoutMs = setupGuard
-          ? setupGuard.timeoutMs
-          : allowNotifyDelivery
-            ? RW_IOS_COMMAND_WRITE_TIMEOUT_MS
-            : RW_COMMAND_WRITE_TIMEOUT_MS;
+        const timeoutMs = setupGuard ? setupGuard.timeoutMs : allowNotifyDelivery ? RW_IOS_COMMAND_WRITE_TIMEOUT_MS : RW_COMMAND_WRITE_TIMEOUT_MS;
         let notifyResolver: (() => void) | null = null;
         const clearNotifyResolver = () => {
           if (notifyResolver && activeRwWriteNotifyResolver === notifyResolver) activeRwWriteNotifyResolver = null;

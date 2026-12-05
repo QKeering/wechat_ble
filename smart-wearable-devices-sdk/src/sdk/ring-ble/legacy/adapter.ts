@@ -2512,8 +2512,7 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
             const commandByte = bytes.length >= 3 ? bytes[2] : -1;
             const subcommandByte = bytes.length >= 4 ? bytes[3] : -1;
             // 删除全部本地数据 / 恢复出厂不是幂等命令，宁可报失败也不能假设已送达。
-            const isNonIdempotentCommand =
-              (commandByte === 0x36 && subcommandByte === 0x03) || (commandByte === 0x37 && subcommandByte === 0x02);
+            const isNonIdempotentCommand = (commandByte === 0x36 && subcommandByte === 0x03) || (commandByte === 0x37 && subcommandByte === 0x02);
             // iOS App 的写回调可能完全不派发：幂等命令改由设备 notify 结算。
             const allowNotifyDelivery = isIosAppPlusPlatform() && !isNonIdempotentCommand;
             const writeTimeoutMs = allowNotifyDelivery ? IOS_LEGACY_COMMAND_WRITE_TIMEOUT_MS : LEGACY_COMMAND_WRITE_TIMEOUT_MS;
