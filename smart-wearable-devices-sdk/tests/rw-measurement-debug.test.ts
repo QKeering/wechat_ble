@@ -19,18 +19,35 @@ assert.equal(
   true
 );
 assert.equal(rwWearProbeCalled, false);
-assert.equal(
-  await ensureRingWornBeforeMeasurement(async () => ({ supported: true, state: 'worn' }), { protocol: 'legacy' }),
-  true
-);
+assert.equal(await ensureRingWornBeforeMeasurement(async () => ({ supported: true, state: 'worn' }), { protocol: 'legacy' }), true);
 console.log('RW foreground metrics bypass LastData wear preflight; legacy wear preflight remains required: PASS');
 
-const target = { deviceId: 'rw-ios-device', mac: '46:00:00:00:12:D9', name: 'SY15-A', connected: true, notifyEnabled: true,
-  namedRw: true, declaredProtocol: 'rw', boundProtocol: 'legacy', resolvedProtocol: 'rw', adapterProtocol: 'rw', compatAdapterProtocol: 'legacy' };
+const target = {
+  deviceId: 'rw-ios-device',
+  mac: '46:00:00:00:12:D9',
+  name: 'SY15-A',
+  connected: true,
+  notifyEnabled: true,
+  namedRw: true,
+  declaredProtocol: 'rw',
+  boundProtocol: 'legacy',
+  resolvedProtocol: 'rw',
+  adapterProtocol: 'rw',
+  compatAdapterProtocol: 'legacy'
+};
 const control = (enabled: boolean) => buildRwControlHealthDataCommand(0x09, enabled);
 const packet = (value: Uint8Array, deviceId = target.deviceId) => ({ deviceId, serviceId: 'a00a', characteristicId: 'b002', value });
-const reading = (value = 97, overrides = {}) => ({ deviceId: target.deviceId, protocol: 'rw', type: 'rw_health_data',
-  key: 0x024e, receivedAt: Date.now(), flag: 0x10, name: 'blood_oxygen', value, ...overrides });
+const reading = (value = 97, overrides = {}) => ({
+  deviceId: target.deviceId,
+  protocol: 'rw',
+  type: 'rw_health_data',
+  key: 0x024e,
+  receivedAt: Date.now(),
+  flag: 0x10,
+  name: 'blood_oxygen',
+  value,
+  ...overrides
+});
 
 assert.equal(describeRwDebugFrame(control(true)).family, 'rw-key');
 assert.equal(describeRwDebugFrame(control(false)).action, 0);
@@ -40,11 +57,23 @@ assert.equal(describeRwDebugFrame(new Uint8Array([0xab, 0x11, 0, 16, 0, 0, 5])).
 const now = Date.now();
 assert.equal(getRwDebugSample('blood_oxygen', reading(), target, now - 1), 97);
 for (const overrides of [
-  { deviceId: 'other-device' }, { receivedAt: now - 60000 }, { protocol: 'legacy' },
-  { type: 'rw_health_data_control_ack' }, { type: 'rw_health_data_ack' }, { key: 0x0503 },
-  { records: [{ value: 97 }] }, { value: 0 }, { key: 0x0509, flag: 0 }, { value: 101 }
-]) assert.equal(getRwDebugSample('blood_oxygen', reading(97, overrides), target, now - 1), null);
-for (const [metric, value] of [['heart_rate', 76], ['hrv', 42], ['temperature', 36.4]] as const) {
+  { deviceId: 'other-device' },
+  { receivedAt: now - 60000 },
+  { protocol: 'legacy' },
+  { type: 'rw_health_data_control_ack' },
+  { type: 'rw_health_data_ack' },
+  { key: 0x0503 },
+  { records: [{ value: 97 }] },
+  { value: 0 },
+  { key: 0x0509, flag: 0 },
+  { value: 101 }
+])
+  assert.equal(getRwDebugSample('blood_oxygen', reading(97, overrides), target, now - 1), null);
+for (const [metric, value] of [
+  ['heart_rate', 76],
+  ['hrv', 42],
+  ['temperature', 36.4]
+] as const) {
   assert.equal(getRwDebugSample(metric, { ...reading(value), key: RW_DEBUG_METRICS[metric].keys[0], name: metric }, target, now - 1), value);
 }
 console.log('Wire protocol, metric matching, old/other-device/history/ACK rejection: PASS');
@@ -57,13 +86,24 @@ const harness = (options: { actualProtocol?: string; hang?: boolean; failStop?: 
   const events: any[] = [];
   const deps: RwDebugDependencies = {
     snapshot: () => ({ ...target, adapterProtocol: options.actualProtocol || 'rw' }),
-    acquire: () => { assert(!locked); locked = true; return () => { locked = false; }; },
-    capture: handlers => { capture = handlers; return () => { detached++; }; },
+    acquire: () => {
+      assert(!locked);
+      locked = true;
+      return () => {
+        locked = false;
+      };
+    },
+    capture: (handlers) => {
+      capture = handlers;
+      return () => {
+        detached++;
+      };
+    },
     existing: async () => {
       calls.push('existing');
       if (options.noOp) return;
       capture.tx(packet(options.legacy ? new Uint8Array([0, 1, 0x32, 0, 3]) : control(true)));
-      await new Promise(resolve => setTimeout(resolve, 2));
+      await new Promise((resolve) => setTimeout(resolve, 2));
       capture.tx(packet(control(false)));
     },
     control: async (_, enabled) => {
@@ -88,10 +128,21 @@ const harness = (options: { actualProtocol?: string; hang?: boolean; failStop?: 
       capture.rx(packet(new Uint8Array([0xab, 0x11, 0, 4, 0, 0, 5, 9, 0x10, 97])));
       if (options.valid) capture.parsed(reading());
     },
-    event: (event, detail) => events.push({ event, ...detail }), progress: () => {}
+    event: (event, detail) => events.push({ event, ...detail }),
+    progress: () => {}
   };
-  return { runner: createRwMeasurementDiagnostic(deps), calls, events, get locked() { return locked; }, get detached() { return detached; },
-    disconnect: () => capture.disconnected() };
+  return {
+    runner: createRwMeasurementDiagnostic(deps),
+    calls,
+    events,
+    get locked() {
+      return locked;
+    },
+    get detached() {
+      return detached;
+    },
+    disconnect: () => capture.disconnected()
+  };
 };
 // Keep reads apart even on Windows' coarser timer resolution.
 const timing = { durationMs: 80, readAt: [5, 35], commandMs: 30, drainMs: 1 };
@@ -156,7 +207,7 @@ assert.equal((await wrongWire.runner.run('blood_oxygen', 'existing', timing)).le
 console.log('Cancel/repeat, write timeout, stop failure, disconnect without reconnect: PASS');
 
 const page = readFileSync('src/pagesA/mines/bleCommandDebug.vue', 'utf8');
-assert(page.includes("const liveSdk = useRingBleStoreSdk()"));
+assert(page.includes('const liveSdk = useRingBleStoreSdk()'));
 assert(page.includes('adapterProtocol: liveSdk.adapter.protocol'));
 const captureSource = page.slice(page.indexOf('  capture: handlers => {'), page.indexOf('  existing: async metric => {'));
 assert(captureSource.includes('subscribeRwDiagnostics(liveSdk.adapter'));

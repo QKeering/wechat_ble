@@ -369,9 +369,7 @@ const getScannedAdvertisedMac = (device?: RingDeviceInfo | null) => {
   // That is not enough to prove the current platform `deviceId` belongs to the bound MAC.
   // For strict reconnect/binding we only trust a fresh scan record that contains raw
   // broadcast evidence, then use the MAC parsed from that record.
-  const rwDeviceIdMac = resolveRingProtocol(device || undefined) === 'rw'
-    ? normalizeFullBleMacText(device?.deviceId || device?.platformDeviceId)
-    : '';
+  const rwDeviceIdMac = resolveRingProtocol(device || undefined) === 'rw' ? normalizeFullBleMacText(device?.deviceId || device?.platformDeviceId) : '';
   if (!hasRawScanAdvertisEvidence(device) && !rwDeviceIdMac) return '';
   const rawMac = getRawScannedAdvertisedMac(device);
   if (rawMac) return rawMac;
@@ -393,13 +391,21 @@ const isStrictBoundScanCandidate = (target: RingDeviceInfo, candidate?: RingDevi
 
   const targetMacKey = normalizeFullBleMacKey(getBoundReconnectMac(target));
   if (resolveRingProtocol(target) === 'legacy' && resolveRingProtocol(candidate) === 'legacy') {
-    const restored = restoreCompactScanIdentityPair(candidate.deviceId, targetMacKey,
-      getExplicitMacFromDevice(candidate), getRawScannedAdvertisedMac(candidate), candidate.advertisHex,
-      Number(candidate.lastSeenAt || 0), Date.now(), SCAN_MATCH_CONTEXT_TTL_MS);
+    const restored = restoreCompactScanIdentityPair(
+      candidate.deviceId,
+      targetMacKey,
+      getExplicitMacFromDevice(candidate),
+      getRawScannedAdvertisedMac(candidate),
+      candidate.advertisHex,
+      Number(candidate.lastSeenAt || 0),
+      Date.now(),
+      SCAN_MATCH_CONTEXT_TTL_MS
+    );
     if (restored && !(candidate as Record<string, unknown>).__compactIdentityReported) {
       (candidate as Record<string, unknown>).__compactIdentityReported = true;
       appendRingDiagnosticLog('RW CONNECT', 'reconnect-compact-scan-identity-restored', {
-        deviceId: candidate.deviceId, boundMac: getBoundReconnectMac(target)
+        deviceId: candidate.deviceId,
+        boundMac: getBoundReconnectMac(target)
       });
     }
   }
@@ -475,9 +481,7 @@ const hasMatchingIdentityTail = (left: RingDeviceInfo, right: RingDeviceInfo) =>
 const hasConflictingProtocols = (left: RingDeviceInfo, right: RingDeviceInfo) => Boolean(left.protocol && right.protocol && left.protocol !== right.protocol);
 
 const canRecoverBoundRwScanProtocol = (target: RingDeviceInfo, candidate: RingDeviceInfo) =>
-  resolveRingProtocol(candidate) === 'rw' &&
-  [candidate.localName, candidate.bleName, candidate.name, candidate.deviceName]
-    .some((name) => canRestoreRwProtocolName(target, name));
+  resolveRingProtocol(candidate) === 'rw' && [candidate.localName, candidate.bleName, candidate.name, candidate.deviceName].some((name) => canRestoreRwProtocolName(target, name));
 
 const getStableSwitchingIdentityIds = (device: RingDeviceInfo) => {
   if (resolveRingProtocol(device) === 'rw') {
@@ -887,21 +891,12 @@ const writeRwBatteryLog = (event: string, details: Record<string, any>) => {
 
 // 180F/2A19 supplies a percentage only.  Keep listening for the RW-specific
 // reply so a standard Battery Service read cannot hide a charging-state frame.
-const isRwProprietaryBatteryPacket = (parsed: RingParsedData) =>
-  parsed.type === 'battery' && parsed.source !== 'standard_ble_battery_service';
+const isRwProprietaryBatteryPacket = (parsed: RingParsedData) => parsed.type === 'battery' && parsed.source !== 'standard_ble_battery_service';
 
 const cacheReceivedBatteryPacket = (parsed: RingParsedData, currentDevice: RingDeviceInfo) => {
   const battery = parsed.battery ?? parsed.batteryLevel ?? parsed.numericValue ?? parsed.value;
   if (battery == null || battery === '') return null;
-  const mac =
-    currentDevice.advertis?.macInfo ||
-    currentDevice.uniMacId ||
-    currentDevice.mac ||
-    currentDevice.deviceId ||
-    parsed.mac ||
-    parsed.uniMacId ||
-    parsed.deviceId ||
-    '';
+  const mac = currentDevice.advertis?.macInfo || currentDevice.uniMacId || currentDevice.mac || currentDevice.deviceId || parsed.mac || parsed.uniMacId || parsed.deviceId || '';
   if (!mac) return null;
 
   try {
@@ -1166,8 +1161,8 @@ export const useRingBleSdk = (options: UseRingBleSdkOptions = {}) => {
         return;
       }
       const parsedForCurrentRing = enrichParsedDataWithCurrentRing(currentDevice, parsed);
-      const isRwBatteryPacket = parsedForCurrentRing.protocol === 'rw' &&
-        (parsedForCurrentRing.type === 'battery' || parsedForCurrentRing.battery != null || parsedForCurrentRing.batteryLevel != null);
+      const isRwBatteryPacket =
+        parsedForCurrentRing.protocol === 'rw' && (parsedForCurrentRing.type === 'battery' || parsedForCurrentRing.battery != null || parsedForCurrentRing.batteryLevel != null);
       if (isRwBatteryPacket) {
         const cached = cacheReceivedBatteryPacket(parsedForCurrentRing, currentDevice);
         writeRwBatteryLog('packet-received', {
@@ -1485,10 +1480,7 @@ export const useRingBleSdk = (options: UseRingBleSdkOptions = {}) => {
     const stableIdentity = getRingDeviceStableIdentity(device) || device.deviceId;
     if (!stableIdentity) return;
     const now = Date.now();
-    if (
-      rwReadyBatteryReadKey === stableIdentity &&
-      now - rwReadyBatteryReadAt < RW_READY_BATTERY_READ_DEDUP_MS
-    ) {
+    if (rwReadyBatteryReadKey === stableIdentity && now - rwReadyBatteryReadAt < RW_READY_BATTERY_READ_DEDUP_MS) {
       writeRwBatteryLog('read-skip', {
         reason,
         skipReason: rwReadyBatteryReadPromise ? 'in-flight' : 'dedup',
@@ -1500,91 +1492,91 @@ export const useRingBleSdk = (options: UseRingBleSdkOptions = {}) => {
 
     cancelRwReadyBatteryRead();
     const scheduleAttempt = (delayMs: number, attemptReason: string) => {
-      rwReadyBatteryReadTimer = setTimeout(() => {
-        rwReadyBatteryReadTimer = null;
-        const current = deviceInfo.value;
-        if (
-          resolveRingProtocol(current) !== 'rw' ||
-          !isCommunicationReadyDevice(current) ||
-          current.deviceId !== device.deviceId ||
-          getRingDeviceStableIdentity(current) !== stableIdentity
-        ) {
-          writeRwBatteryLog('read-skip', {
-            reason: attemptReason,
-            skipReason: 'device-changed',
-            mac: stableIdentity,
-            current: summarizeRingDeviceForStoreLog(current)
-          });
-          return;
-        }
-
-        const exclusive = getLegacyBleHistoryExclusiveSnapshot(current);
-        if (exclusive.active) {
-          writeRwBatteryLog('read-wait-history', {
-            reason: attemptReason,
-            mac: stableIdentity,
-            exclusive
-          });
-          cancelRwReadyBatteryIdleWait = onLegacyBleCommandSessionIdle(() => {
-            cancelRwReadyBatteryIdleWait?.();
-            cancelRwReadyBatteryIdleWait = null;
-            // RW history can begin a short continuation immediately after the
-            // first receive lease is released. Give that continuation time to
-            // claim the lease before sending the automatic battery probe.
-            scheduleAttempt(RW_READY_BATTERY_HISTORY_IDLE_GRACE_MS, `${attemptReason}:history-idle`);
-          }, current);
-          // The history session may complete between the snapshot and listener registration.
-          if (!getLegacyBleHistoryExclusiveSnapshot(current).active) {
-            cancelRwReadyBatteryIdleWait?.();
-            cancelRwReadyBatteryIdleWait = null;
-            scheduleAttempt(RW_READY_BATTERY_HISTORY_IDLE_GRACE_MS, `${attemptReason}:history-idle-race`);
+      rwReadyBatteryReadTimer = setTimeout(
+        () => {
+          rwReadyBatteryReadTimer = null;
+          const current = deviceInfo.value;
+          if (
+            resolveRingProtocol(current) !== 'rw' ||
+            !isCommunicationReadyDevice(current) ||
+            current.deviceId !== device.deviceId ||
+            getRingDeviceStableIdentity(current) !== stableIdentity
+          ) {
+            writeRwBatteryLog('read-skip', {
+              reason: attemptReason,
+              skipReason: 'device-changed',
+              mac: stableIdentity,
+              current: summarizeRingDeviceForStoreLog(current)
+            });
+            return;
           }
-          return;
-        }
 
-        rwReadyBatteryReadKey = stableIdentity;
-        rwReadyBatteryReadAt = Date.now();
-        const targetAdapter = adapter;
-        const readTask = (async () => {
-          const pendingBattery = targetAdapter.waitForParsedData(
-            isRwProprietaryBatteryPacket,
-            RW_READY_BATTERY_READ_TIMEOUT_MS
-          );
-          pendingBattery.catch(() => undefined);
-          writeRwBatteryLog('read-start', {
-            reason: attemptReason,
-            mac: stableIdentity,
-            deviceId: current.deviceId,
-            timeoutMs: RW_READY_BATTERY_READ_TIMEOUT_MS
-          });
-          await targetAdapter.sendBatteryCommand();
-          const parsed = await pendingBattery;
-          writeRwBatteryLog('read-result', {
-            reason: attemptReason,
-            mac: stableIdentity,
-            battery: parsed.battery ?? parsed.batteryLevel ?? parsed.numericValue ?? parsed.value,
-            status: parsed.status,
-            chargingStatus: parsed.chargingStatus,
-            chargingStatusText: parsed.chargingStatusText,
-            rawBattery: parsed.batteryRawValue,
-            source: parsed.source,
-            type: parsed.type
-          });
-        })()
-          .catch((error) => {
-            writeRwBatteryLog('read-failed', {
+          const exclusive = getLegacyBleHistoryExclusiveSnapshot(current);
+          if (exclusive.active) {
+            writeRwBatteryLog('read-wait-history', {
               reason: attemptReason,
               mac: stableIdentity,
-              message: error instanceof Error ? error.message : String((error as any)?.errMsg || error)
+              exclusive
             });
-          })
-          .finally(() => {
-            if (rwReadyBatteryReadPromise === readTask) {
-              rwReadyBatteryReadPromise = null;
+            cancelRwReadyBatteryIdleWait = onLegacyBleCommandSessionIdle(() => {
+              cancelRwReadyBatteryIdleWait?.();
+              cancelRwReadyBatteryIdleWait = null;
+              // RW history can begin a short continuation immediately after the
+              // first receive lease is released. Give that continuation time to
+              // claim the lease before sending the automatic battery probe.
+              scheduleAttempt(RW_READY_BATTERY_HISTORY_IDLE_GRACE_MS, `${attemptReason}:history-idle`);
+            }, current);
+            // The history session may complete between the snapshot and listener registration.
+            if (!getLegacyBleHistoryExclusiveSnapshot(current).active) {
+              cancelRwReadyBatteryIdleWait?.();
+              cancelRwReadyBatteryIdleWait = null;
+              scheduleAttempt(RW_READY_BATTERY_HISTORY_IDLE_GRACE_MS, `${attemptReason}:history-idle-race`);
             }
-          });
-        rwReadyBatteryReadPromise = readTask;
-      }, Math.max(0, delayMs));
+            return;
+          }
+
+          rwReadyBatteryReadKey = stableIdentity;
+          rwReadyBatteryReadAt = Date.now();
+          const targetAdapter = adapter;
+          const readTask = (async () => {
+            const pendingBattery = targetAdapter.waitForParsedData(isRwProprietaryBatteryPacket, RW_READY_BATTERY_READ_TIMEOUT_MS);
+            pendingBattery.catch(() => undefined);
+            writeRwBatteryLog('read-start', {
+              reason: attemptReason,
+              mac: stableIdentity,
+              deviceId: current.deviceId,
+              timeoutMs: RW_READY_BATTERY_READ_TIMEOUT_MS
+            });
+            await targetAdapter.sendBatteryCommand();
+            const parsed = await pendingBattery;
+            writeRwBatteryLog('read-result', {
+              reason: attemptReason,
+              mac: stableIdentity,
+              battery: parsed.battery ?? parsed.batteryLevel ?? parsed.numericValue ?? parsed.value,
+              status: parsed.status,
+              chargingStatus: parsed.chargingStatus,
+              chargingStatusText: parsed.chargingStatusText,
+              rawBattery: parsed.batteryRawValue,
+              source: parsed.source,
+              type: parsed.type
+            });
+          })()
+            .catch((error) => {
+              writeRwBatteryLog('read-failed', {
+                reason: attemptReason,
+                mac: stableIdentity,
+                message: error instanceof Error ? error.message : String((error as any)?.errMsg || error)
+              });
+            })
+            .finally(() => {
+              if (rwReadyBatteryReadPromise === readTask) {
+                rwReadyBatteryReadPromise = null;
+              }
+            });
+          rwReadyBatteryReadPromise = readTask;
+        },
+        Math.max(0, delayMs)
+      );
     };
 
     scheduleAttempt(RW_READY_BATTERY_READ_DELAY_MS, reason);
@@ -1711,25 +1703,35 @@ export const useRingBleSdk = (options: UseRingBleSdkOptions = {}) => {
         protocol
       } as RingDeviceInfo;
       const sourceScanMac = getScannedAdvertisedMac(sourceDevice);
-      const sourceIsStrictScanMatch = payload.fromScan
-        ? isStrictBoundScanCandidate(strictTarget, sourceDevice)
-        : isFreshStrictBoundRuntimeScanDevice(strictTarget, sourceDevice);
+      const sourceIsStrictScanMatch = payload.fromScan ? isStrictBoundScanCandidate(strictTarget, sourceDevice) : isFreshStrictBoundRuntimeScanDevice(strictTarget, sourceDevice);
       const fallbackMac = getRawScannedAdvertisedMac(sourceDevice);
       const scanAge = Date.now() - Number(sourceDevice?.lastSeenAt || 0);
-      const scanIdentityFallback = !sourceIsStrictScanMatch && payload.allowScanIdentityFallback === true &&
-        payload.fromScan === true && protocol === 'legacy' && sourceDevice?.deviceId === payload.deviceId &&
-        scanAge >= 0 && scanAge <= SCAN_MATCH_CONTEXT_TTL_MS &&
+      const scanIdentityFallback =
+        !sourceIsStrictScanMatch &&
+        payload.allowScanIdentityFallback === true &&
+        payload.fromScan === true &&
+        protocol === 'legacy' &&
+        sourceDevice?.deviceId === payload.deviceId &&
+        scanAge >= 0 &&
+        scanAge <= SCAN_MATCH_CONTEXT_TTL_MS &&
         Boolean(fallbackMac && normalizeFullBleMacKey(fallbackMac) === normalizeFullBleMacKey(payload.deviceId)) &&
         !hasConflictingProtocols(strictTarget, sourceDevice);
       if (scanIdentityFallback) rememberScanIdentityPair(payload.deviceId, strictTargetMac);
-      if (scanIdentityFallback) appendRingDiagnosticLog('RW CONNECT', 'connect-scan-identity-fallback', {
-        deviceId: payload.deviceId, targetMac: strictTargetMac, rawMac: fallbackMac, scanAge
-      });
+      if (scanIdentityFallback)
+        appendRingDiagnosticLog('RW CONNECT', 'connect-scan-identity-fallback', {
+          deviceId: payload.deviceId,
+          targetMac: strictTargetMac,
+          rawMac: fallbackMac,
+          scanAge
+        });
       if (!sourceIsStrictScanMatch && !scanIdentityFallback) {
         // Compact, explicitly uploaded evidence: store-only logs do not reach backend.
         appendRingDiagnosticLog('RW CONNECT', 'connect-block-no-scan-mac-match', {
-          diagnosticVersion: 'identity-gate-v1', deviceId: payload.deviceId,
-          targetMac: strictTargetMac, protocol, fromScan: Boolean(payload.fromScan),
+          diagnosticVersion: 'identity-gate-v1',
+          deviceId: payload.deviceId,
+          targetMac: strictTargetMac,
+          protocol,
+          fromScan: Boolean(payload.fromScan),
           sourceId: sourceDevice?.deviceId || '',
           rawMac: getRawScannedAdvertisedMac(sourceDevice),
           scanMac: sourceScanMac,
@@ -2047,8 +2049,8 @@ export const useRingBleSdk = (options: UseRingBleSdkOptions = {}) => {
     cancelLegacyDisconnectIdleWait = null;
     expirePendingConnectionAttempt();
     const disconnectToken = connectionLifecycleToken;
-    const result = await disconnectLegacyRing(adapter, runtime, currentDeviceId,()=>connectionLifecycleToken===disconnectToken);
-    if(connectionLifecycleToken===disconnectToken) resetRingRuntimeState(bridgeTarget);
+    const result = await disconnectLegacyRing(adapter, runtime, currentDeviceId, () => connectionLifecycleToken === disconnectToken);
+    if (connectionLifecycleToken === disconnectToken) resetRingRuntimeState(bridgeTarget);
     return result;
   };
 
@@ -2361,7 +2363,8 @@ export const useRingBleSdk = (options: UseRingBleSdkOptions = {}) => {
     });
     appendRingDiagnosticLog('RW CONNECT', 'connection-cancel-before-disconnect', {
       ...bleConnectionTraceContext('sdk.cancelPendingConnection'),
-      deviceId: pendingDeviceId, connectInFlightKey,
+      deviceId: pendingDeviceId,
+      connectInFlightKey,
       elapsedMs: connectInFlightStartedAt ? Date.now() - connectInFlightStartedAt : 0,
       lifecycleToken: connectionLifecycleToken,
       ready: isCommunicationReadyDevice(deviceInfo.value)

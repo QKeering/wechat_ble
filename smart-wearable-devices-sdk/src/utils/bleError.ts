@@ -43,7 +43,9 @@ const getBleReasonCode = (error: unknown) => {
 };
 
 export const isBluetoothSystemPermissionError = (error: unknown) =>
-  /(?:openBluetoothAdapter|Bluetooth|蓝牙).*(?:system\s*permission|permission\s*denied)|system\s*permission|unauthori[sz]ed|not\s*authori[sz]ed|CBManagerStateUnauthorized/i.test(pickErrorMessage(error));
+  /(?:openBluetoothAdapter|Bluetooth|蓝牙).*(?:system\s*permission|permission\s*denied)|system\s*permission|unauthori[sz]ed|not\s*authori[sz]ed|CBManagerStateUnauthorized/i.test(
+    pickErrorMessage(error)
+  );
 
 /**
  * App 端（iOS/Android）蓝牙权限属于本应用，提示文案不能沿用“微信”口径。
@@ -130,9 +132,7 @@ export const formatBleErrorMessage = (error: unknown, fallback = '设备暂时�
   const localizedFallback = localizeFallback(fallback);
   if (!message) return localizedFallback;
   if (isBluetoothSystemPermissionError(error)) {
-    return isAppPlusPlatform()
-      ? '蓝牙权限未开启，请在系统设置中允许本应用使用蓝牙'
-      : '微信蓝牙权限未开启，请在手机设置中允许微信使用蓝牙';
+    return isAppPlusPlatform() ? '蓝牙权限未开启，请在系统设置中允许本应用使用蓝牙' : '微信蓝牙权限未开启，请在手机设置中允许微信使用蓝牙';
   }
 
   const reasonCode = getBleReasonCode(error) || message.toUpperCase();

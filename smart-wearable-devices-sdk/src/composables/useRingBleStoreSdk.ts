@@ -16,13 +16,8 @@ let defaultStoreSdk: ReturnType<typeof createRingBleStoreSdk> | null = null;
 const enrichLocalDataRecord = (record: Record<string, any>, parsed: RingParsedData, device: RingDeviceInfo, extra: Record<string, any> = {}) => {
   const protocol = record.protocol || parsed.protocol || resolveRingProtocol(device);
   const stableMac =
-    getStableDeviceMacFromSource(device as Record<string, any>) ||
-    getStableDeviceMacFromSource(parsed as Record<string, any>) ||
-    getStableDeviceMacFromSource(record);
-  const stableIdentity =
-    protocol === 'rw'
-      ? stableMac || getRwStableRecordIdentity(record, parsed, device)
-      : stableMac || record.uniMacId || parsed.uniMacId || device.uniMacId;
+    getStableDeviceMacFromSource(device as Record<string, any>) || getStableDeviceMacFromSource(parsed as Record<string, any>) || getStableDeviceMacFromSource(record);
+  const stableIdentity = protocol === 'rw' ? stableMac || getRwStableRecordIdentity(record, parsed, device) : stableMac || record.uniMacId || parsed.uniMacId || device.uniMacId;
   const sourceAdvertis = record.advertis || parsed.advertis || device.advertis;
   return {
     ...record,

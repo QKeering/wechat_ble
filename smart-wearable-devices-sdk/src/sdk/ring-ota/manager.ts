@@ -92,9 +92,7 @@ export default class RingOTAManager {
     const ios = isIosOtaPlatform();
     const defaultChunkSize = ios ? IOS_OTA_MAX_WRITE_PAYLOAD_BYTES : DEFAULT_OPTIONS.chunkSize;
     const requestedChunkSize = options.chunkSize ?? defaultChunkSize;
-    const effectiveChunkSize = ios
-      ? Math.min(requestedChunkSize, IOS_OTA_MAX_WRITE_PAYLOAD_BYTES)
-      : requestedChunkSize;
+    const effectiveChunkSize = ios ? Math.min(requestedChunkSize, IOS_OTA_MAX_WRITE_PAYLOAD_BYTES) : requestedChunkSize;
     this.options = { ...DEFAULT_OPTIONS, ...options, chunkSize: effectiveChunkSize };
   }
 

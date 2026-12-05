@@ -525,7 +525,7 @@ export const autoReconnectLegacyRing = async (adapter: LegacyRingAdapter, runtim
   return false;
 };
 
-export const disconnectLegacyRing = async (adapter: LegacyRingAdapter, runtime?: RingBleRuntime, deviceId?: string, isCurrent?:()=>boolean) => {
+export const disconnectLegacyRing = async (adapter: LegacyRingAdapter, runtime?: RingBleRuntime, deviceId?: string, isCurrent?: () => boolean) => {
   const result = await adapter.disconnect(deviceId);
   if (isCurrent && !isCurrent()) return result;
   const outcome = result as { deferred?: boolean; errCode?: number; errMsg?: string } | undefined;
@@ -722,11 +722,7 @@ const isRwHistoryUploadSuccessful = (uploadResult: unknown) => {
   return true;
 };
 
-export const syncLegacyHistory = async (
-  adapter: LegacyRingAdapter,
-  runtime?: RingBleRuntime,
-  options: SyncLegacyHistoryOptions = {}
-): Promise<SyncLegacyHistoryResult> => {
+export const syncLegacyHistory = async (adapter: LegacyRingAdapter, runtime?: RingBleRuntime, options: SyncLegacyHistoryOptions = {}): Promise<SyncLegacyHistoryResult> => {
   const sinceTimestamp = options.sinceTimestamp;
   const timeoutMs = options.timeoutMs ?? 20000;
   const deleteAfterUpload = options.deleteAfterUpload ?? false;
