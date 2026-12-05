@@ -29,6 +29,8 @@ smart-wearable-devices-next/rw-debug*.html
 smart-wearable-devices-next/rw-q-*.json
 smart-wearable-devices-next/rw-sync-result.json
 smart-wearable-devices-next/rw-upload-result.json
+smart-wearable-devices-sdk/rw-debug*.json
+smart-wearable-devices-sdk/rw-debug*.html
 
 # OS / editor
 .DS_Store
