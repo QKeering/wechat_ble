@@ -771,6 +771,9 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
   let dataListenerDeviceName = '';
   let dataListenerNormalizedIdentityLogged = false;
   let dataListenerGeneration = 0;
+  // iOS 的 writeBLECharacteristicValue 回调可能永远不派发（设备实际已收到并回包）。
+  // 记录最近一次 notify 时间，写超时时用“写完确实收到了设备回包”证明命令已送达。
+  let legacyLastNotifyAt = 0;
   let pendingDataListenerClear: PendingLegacyDataListenerClear | null = null;
   // cleanup 撞上历史会话时，连接状态监听器要等会话结束再注销，不能无限期留着。
   let cancelCleanupIdleWait: (() => void) | null = null;
@@ -2288,6 +2291,11 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
         // phones expose both flags but reject an explicit ordinary `write`
         // with errCode 10007, so prefer the mode proven to work on-device.
         discoveredCommandWriteType = supportsWriteNoResponse ? 'writeNoResponse' : 'write';
+        // iOS App 的 BLE 模块在 writeNoResponse 下经常不派发 success 回调：
+        // 命令实际已送达（设备照常回包），JS 却按 2500ms 超时判失败，
+        // 导致佩戴预检、历史读取等全部报“未收到回包”。有响应写由系统保证回调，
+        // iOS 优先使用；特征值不支持时 sendBytes 仍会按 10007 回退。
+        if (isIosAppPlusPlatform()) discoveredCommandWriteType = 'write';
         discoveredCommandProperties = { ...(characteristic.properties || {}) };
       }
 
@@ -2317,7 +2325,7 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
       serviceId,
       cmdCharId,
       writeType: legacyCommandWriteType,
-      writeTypeStrategy: 'direct-notify-prefer-write-no-response',
+      writeTypeStrategy: isIosAppPlusPlatform() ? 'ios-app-prefer-write-with-response' : 'direct-notify-prefer-write-no-response',
       properties: discoveredCommandProperties
     });
     setupDataListener(deviceInfo);
@@ -2455,7 +2463,7 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
     const queueGeneration = legacyCommandWriteQueueGeneration;
     const queuedAt = Date.now();
     const frame = summarizeLegacyBleFrame(bytes, label);
-    const useL19PlatformDefaultHistoryWrite = Boolean(isL19HistoryDevice() && bytes.length >= 3 && bytes[2] === 0x36);
+    const useL19PlatformDefaultHistoryWrite = !isIosAppPlusPlatform() && Boolean(isL19HistoryDevice() && bytes.length >= 3 && bytes[2] === 0x36);
     const run = legacyCommandWriteQueue
       .catch(() => undefined)
       .then(async () => {
@@ -2499,17 +2507,30 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
             const writeTimeout = setTimeout(() => {
               if (settled) return;
               settled = true;
+              const commandByte = bytes.length >= 3 ? bytes[2] : -1;
+              const subcommandByte = bytes.length >= 4 ? bytes[3] : -1;
+              // 删除全部本地数据 / 恢复出厂不是幂等命令，宁可报失败也不能假设已送达。
+              const isNonIdempotentCommand = (commandByte === 0x36 && subcommandByte === 0x03) || (commandByte === 0x37 && subcommandByte === 0x02);
+              const notifyProvesDelivery = isIosAppPlusPlatform() && !isNonIdempotentCommand && legacyLastNotifyAt >= startedAt;
               const error = new Error(`Legacy BLE command write timeout after ${LEGACY_COMMAND_WRITE_TIMEOUT_MS}ms.`);
               appendRingDiagnosticLog('L19 BLE', 'legacy-command-write-timeout', {
                 queueSeq,
                 elapsedMs: Date.now() - startedAt,
                 timeoutMs: LEGACY_COMMAND_WRITE_TIMEOUT_MS,
+                writeType: loggedWriteType,
                 deviceId,
                 serviceId,
                 characteristicId: cmdCharId,
                 ...frame,
+                notifyProvesDelivery,
                 error: formatLegacyBleError(error)
               });
+              if (notifyProvesDelivery) {
+                // iOS 已知缺陷：writeBLECharacteristicValue 不回调，但设备已回包。
+                // 后续 waiter 仍会按命令语义校验回包，这里只放行到“命令已成功送达”。
+                resolve(undefined);
+                return;
+              }
               reject(error);
             }, LEGACY_COMMAND_WRITE_TIMEOUT_MS);
 
@@ -2929,6 +2950,7 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
       }
 
       const notifyBytes = coerceLegacyNotificationBytes(result.value);
+      legacyLastNotifyAt = Date.now();
       runtime?.onRawNotification?.({
         protocol: 'legacy',
         deviceId: dataListenerDeviceId,
