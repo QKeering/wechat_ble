@@ -714,7 +714,7 @@ const confirmBind = async () => {
   busyText.value = t('解绑中');
   // 取不到真实设备号时 deviceMacText 会给出占位符（'-'/'未连接' 等），必须跳过：
   // 否则请求会带着 mac='-' 发给后端，归一化后为空，直接报"设备 MAC 不能为空"。
-  const mac =
+  let mac =
     [
       getBoundRingIdentity(boundInfo.value),
       getDeviceIdentityCacheMacFromDevice(boundInfo.value),
@@ -725,12 +725,35 @@ const confirmBind = async () => {
   try {
     userStore.updateIsUnbinding(true);
     appendRingDiagnosticLog('DEVICE BINDING', 'unbind-start', { mac });
+    if (!mac) {
+      // 本机运行态可能已被清空（页面重进、进程恢复），但后端仍记着绑定关系。
+      // 解绑以服务端绑定为准，再取一次绑定信息，避免用户卡在"未获取到设备号"。
+      const confirmed = await getBindInfo({ refresh: true }).catch(() => null);
+      mac = getBoundRingIdentity(confirmed) || '';
+      if (mac) {
+        boundInfo.value = normalizeBoundInfoCommunicationDevice(confirmed || null);
+        appendRingDiagnosticLog('DEVICE BINDING', 'unbind-mac-recovered', { mac });
+      }
+    }
     if (!mac) throw new Error(t('未获取到戒指设备号，请重新连接戒指后重试'));
     await prepareDeviceUnbind(()=>controller.disconnect(),()=>controller.stopScan(),reason=>appendRingDiagnosticLog('DEVICE BINDING','unbind-ble-cleanup',{mac,reason}));
     if(!devicePageActive||actionOwner!==devicePageOwner())return;
     await unbind({ mac });
     if(!devicePageActive||actionOwner!==devicePageOwner())return;
-    await clearFrontendRingBindingState(userStore, ringStore);
+    // 后端解绑成功后，本机清理即使失败也不能再报"解绑失败"：绑定关系已经解除，
+    // 把本地残留留着反而会让下次进入页面继续显示旧状态。清理失败只记日志。
+    try {
+      await clearFrontendRingBindingState(userStore, ringStore);
+    } catch (cleanupError) {
+      appendRingDiagnosticLog('DEVICE BINDING', 'unbind-local-cleanup-failed', {
+        mac,
+        message: formatBleErrorMessage(cleanupError, '本地绑定状态清理失败')
+      });
+      userStore.updateDeviceInfo({});
+      userStore.updateIsConnected(false);
+      userStore.updateReconnectingStatus('0');
+      ringStore.setBoundDevice(null);
+    }
     if(!devicePageActive||actionOwner!==devicePageOwner())return;
     boundInfo.value = null;
     singleReadResults.value = {};
