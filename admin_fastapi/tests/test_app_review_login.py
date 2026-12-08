@@ -88,3 +88,23 @@ class ReviewLoginTests(unittest.TestCase):
         with patch.object(auth, "record_login"):
             auth.login_by_phone(self.db, self.redis, REVIEW_PHONE, REVIEW_CODE, None)
         self.assertEqual(self.redis.get(auth.PHONE_CODE_KEY + REVIEW_PHONE), "135790")
+
+    def test_review_login_locks_after_repeated_failures(self):
+        for _ in range(auth.REVIEW_LOGIN_MAX_FAILS):
+            with self.assertRaises(auth.AppAuthError):
+                auth.login_by_phone(self.db, self.redis, REVIEW_PHONE, "000000", None)
+        with self.assertRaises(auth.AppAuthError) as caught:
+            auth.login_by_phone(self.db, self.redis, REVIEW_PHONE, REVIEW_CODE, None)
+        self.assertIn("尝试次数过多", str(caught.exception))
+
+    def test_successful_review_login_clears_failure_counter(self):
+        with self.assertRaises(auth.AppAuthError):
+            auth.login_by_phone(self.db, self.redis, REVIEW_PHONE, "000000", None)
+        with patch.object(auth, "record_login"):
+            auth.login_by_phone(self.db, self.redis, REVIEW_PHONE, REVIEW_CODE, None)
+        self.assertIsNone(self.redis.get(auth.REVIEW_LOGIN_FAIL_KEY + REVIEW_PHONE))
+
+    def test_normal_phone_failures_do_not_touch_review_counter(self):
+        with self.assertRaises(auth.AppAuthError):
+            auth.login_by_phone(self.db, self.redis, "13900000001", "000000", None)
+        self.assertIsNone(self.redis.get(auth.REVIEW_LOGIN_FAIL_KEY + "13900000001"))

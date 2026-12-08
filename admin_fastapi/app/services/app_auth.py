@@ -20,6 +20,9 @@ from app.services.crud import camelize_dict, clean_payload, get_table
 
 LOGIN_TOKEN_KEY = "qkeer:login_tokens:"
 PHONE_CODE_KEY = "qkeer:app_phone_code:"
+REVIEW_LOGIN_FAIL_KEY = "qkeer:app_review_login_fails:"
+REVIEW_LOGIN_MAX_FAILS = 20
+REVIEW_LOGIN_FAIL_TTL_SECONDS = 15 * 60
 DEVICE_LINK_SERVICE_KEY = "qkeer:device_link_service:"
 DEVICE_NAME_KEY = "qkeer:device_name:"
 DEVICE_BLE_NAME_KEY = "qkeer:device_ble_name:"
@@ -337,15 +340,47 @@ def is_review_login(phone: str | None, code: str | None) -> bool:
     Fails closed unless APP_REVIEW_LOGIN_ENABLED, phone and code are all set.
     The code is never logged.
     """
+    if not is_review_login_phone(phone):
+        return False
+    expected_code = str(settings.app_review_login_code or "").strip()
+    if not expected_code:
+        return False
+    return constant_time_equals(str(code or "").strip(), expected_code)
+
+
+def is_review_login_phone(phone: str | None) -> bool:
     if not settings.app_review_login_enabled:
         return False
     expected_phone = str(settings.app_review_login_phone or "").strip()
-    expected_code = str(settings.app_review_login_code or "").strip()
-    if not expected_phone or not expected_code:
+    if not expected_phone:
         return False
-    return constant_time_equals(str(phone or "").strip(), expected_phone) and constant_time_equals(
-        str(code or "").strip(), expected_code
-    )
+    return constant_time_equals(str(phone or "").strip(), expected_phone)
+
+
+def _review_fail_key(phone: str) -> str:
+    return f"{REVIEW_LOGIN_FAIL_KEY}{phone}"
+
+
+def _review_fail_count(redis: Redis, phone: str) -> int:
+    raw = redis.get(_review_fail_key(phone))
+    if raw is None:
+        return 0
+    return int(raw.decode("utf-8") if isinstance(raw, bytes) else raw)
+
+
+def review_login_locked(redis: Redis, phone: str) -> bool:
+    return _review_fail_count(redis, phone) >= REVIEW_LOGIN_MAX_FAILS
+
+
+def record_review_login_failure(redis: Redis, phone: str) -> None:
+    # The fixed review code never expires, so cap wrong attempts to keep the
+    # 6-digit code from being brute-forced while it is enabled.
+    count = _review_fail_count(redis, phone) + 1
+    redis.setex(_review_fail_key(phone), REVIEW_LOGIN_FAIL_TTL_SECONDS, str(count))
+
+
+def clear_review_login_failures(redis: Redis, phone: str) -> None:
+    redis.delete(_review_fail_key(phone))
 
 
 def login_by_phone(db: Session, redis: Redis | None, phone: str, code: str | None, open_id: str | None, ip: str | None = None) -> str:
@@ -353,14 +388,22 @@ def login_by_phone(db: Session, redis: Redis | None, phone: str, code: str | Non
     code = str(code or "").strip()
     if redis is None:
         raise AppAuthError("验证码服务不可用")
+    review_phone = is_review_login_phone(phone)
+    if review_phone and review_login_locked(redis, phone):
+        raise AppAuthError("尝试次数过多，请稍后再试")
     if is_review_login(phone, code):
+        clear_review_login_failures(redis, phone)
         logging.getLogger(__name__).info("app review login used")
     else:
         cached = redis.get(f"{PHONE_CODE_KEY}{phone}")
         if cached is None:
+            if review_phone:
+                record_review_login_failure(redis, phone)
             raise AppAuthError("验证码已失效")
         expected = cached.decode("utf-8") if isinstance(cached, bytes) else str(cached)
         if not constant_time_equals(code, expected):
+            if review_phone:
+                record_review_login_failure(redis, phone)
             raise AppAuthError("验证码错误")
         redis.delete(f"{PHONE_CODE_KEY}{phone}")
     user = user_by_phone(db, phone)
