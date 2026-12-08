@@ -24,10 +24,13 @@ export const getPhoneCode = (params, config = {}) => uni.$uv.http.post('/app/log
  */
 export const privacyPolicy = (params, config = {}) => {
   // #ifdef APP-PLUS
-  return uni.$uv.http.get('/app/login/privacyPolicy', { ...params, scope: 'app' }, config);
+  return uni.$uv.http.get('/app/login/privacyPolicy', {
+    ...config,
+    params: { ...(params || {}), scope: 'app' }
+  });
   // #endif
   // #ifndef APP-PLUS
-  return uni.$uv.http.get('/app/login/privacyPolicy', params, config);
+  return uni.$uv.http.get('/app/login/privacyPolicy', { ...config, params: params || {} });
   // #endif
 };
 /**
@@ -37,9 +40,12 @@ export const privacyPolicy = (params, config = {}) => {
  */
 export const userAgreement = (params, config = {}) => {
   // #ifdef APP-PLUS
-  return uni.$uv.http.get('/app/login/userAgreement', { ...params, scope: 'app' }, config);
+  return uni.$uv.http.get('/app/login/userAgreement', {
+    ...config,
+    params: { ...(params || {}), scope: 'app' }
+  });
   // #endif
   // #ifndef APP-PLUS
-  return uni.$uv.http.get('/app/login/userAgreement', params, config);
+  return uni.$uv.http.get('/app/login/userAgreement', { ...config, params: params || {} });
   // #endif
 };
