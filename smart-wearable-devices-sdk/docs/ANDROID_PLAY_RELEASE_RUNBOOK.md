@@ -40,24 +40,26 @@
      versionCode，被 Play 拒绝。
    - 起始值为 `1.0.3 / 10000`，与 iOS 的号段（当前 `1.0.3 / 14`）彻底分开。
 
-## 3. 隐私政策与账号删除页（当前阻塞项）
+## 3. 隐私政策与账号删除页
 
-Google Play 后台必填两个公开 URL：
+Google Play 后台必填两个公开 URL，后端已在 `master` 实现（2026-12-08）：
 
-1. **隐私政策 URL**：必须是无登录、可直接阅读的页面。
-   - 目前 `https://sh.qkeering.com/privacy` 返回的是管理后台 SPA 首页
-     （标题「轻刻智能AI穿戴管理系统」），**不是隐私政策，不能提交**。
-   - `https://sh.qkeering.com/app/privacy` 返回迁移占位 JSON，也不能用。
-   - 建议在管理后台前端 `public/` 下新增纯静态页（部署后即
-     `https://sh.qkeering.com/privacy-policy.html`），或由 nginx/后端提供
-     `text/html` 页面。内容需覆盖：手机号登录、设备与蓝牙信息、心率/血氧/
-     体温/睡眠等活动与健康数据、上传与保存、共享/委托处理、保存期限、
-     用户权利、注销方式、联系方式、政策更新。
-2. **账号删除 URL**：页面说明如何在 App 内注销（我的 → 个人信息 → 注销账号，
-   二次确认），以及无法登录时的邮件/客服申请方式、处理时限和删除范围。
+1. **隐私政策 URL**：`https://sh.qkeering.com/app/privacy-policy`
+   （`GET /app/privacy-policy`，无需登录，中英文）。
+   - 内容优先读取 `sys_configuration.APP_STORE_PRIVACY`，未配置时使用内置的
+     App/小程序通用政策；与小程序 `APP_SYSTEM_PRIVACY` 分开维护。
+2. **账号删除 URL**：`https://sh.qkeering.com/app/account-deletion`
+   （`GET /app/account-deletion`，无需登录，中英文），说明 App 内注销路径
+   （我的 → 个人信息 → 注销账号）、无法登录时的申请方式、15 个工作日处理
+   时限与删除范围。
 
-需要产品方提供：**运营方法定名称、注册地址、联系邮箱（或可公开的客服渠道）**。
-这些信息不能由代码推断，缺失时不要提交审核。
+部署前需运营方提供并在后端 `.env` 配置：**运营方法定名称、联系邮箱**
+（`APP_PUBLIC_OPERATOR_NAME`、`APP_PUBLIC_CONTACT_EMAIL`）；隐私政策正文可在
+管理后台 `sys_configuration.APP_STORE_PRIVACY` 覆盖。未配置邮箱时页面回退到
+「App 内在线反馈」，不建议这样提交审核。
+
+审核专用账号（固定验证码）与上述页面的运维说明见
+`admin_fastapi/docs/APP_STORE_REVIEW_AND_DELETION_20261208.md`。
 
 ## 4. 权限与 Play 政策
 
