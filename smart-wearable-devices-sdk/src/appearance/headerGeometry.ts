@@ -11,10 +11,13 @@ type GeometryApi = {
   getMenuButtonBoundingClientRect?: () => CapsuleGeometry;
 };
 
-const number = (value: unknown): number | undefined =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+const number = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined);
 const read = <T>(getter?: () => T): T | undefined => {
-  try { return getter?.(); } catch { return undefined; }
+  try {
+    return getter?.();
+  } catch {
+    return undefined;
+  }
 };
 
 /** All coordinates are physical CSS px, never rpx. Read APIs independently:
@@ -37,11 +40,13 @@ export function readHeaderGeometry(api: GeometryApi) {
     // Keep at least 8px above the capsule when reported status height is stale.
     validCapsule ? Math.max(0, top - 8) : 0
   );
-  const lineHeight = validCapsule
-    ? Math.max(44, (top + height / 2 - statusHeight) * 2)
-    : 52;
+  const lineHeight = validCapsule ? Math.max(44, (top + height / 2 - statusHeight) * 2) : 52;
   const width = number(window?.windowWidth) ?? number(system?.windowWidth);
   const left = number(capsule?.left);
-  const capsuleInset = width && left && left < width ? width - left + 12 : 105;
+  // 微信胶囊按钮只存在于小程序；App 端 getMenuButtonBoundingClientRect 不存在，
+  // 若仍按 105px 兜底，会让每个 V13 页头右侧白空一块、长标题提前换行。
+  const uniPlatform = `${(system as { uniPlatform?: string } | undefined)?.uniPlatform || ''}`;
+  const isAppRuntime = uniPlatform === 'app-plus' || uniPlatform === 'app';
+  const capsuleInset = isAppRuntime ? 0 : width && left && left < width ? width - left + 12 : 105;
   return { statusHeight, lineHeight, capsuleInset };
 }

@@ -1370,7 +1370,8 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
   const isLegacyRingAdvertisPayload = (device: any) => {
     const hex = getAdvertisHex(device?.advertisData);
     // L19 广播示例：11FF150300D205B0（最后 6 字节是本机 MAC 的小端序）。
-    return hex.length >= 16 && hex.startsWith('11FF');
+    // 只认这种固定 8 字节结构，避免安卓上把其它以 11FF 开头的广播也放进列表。
+    return hex.length === 16 && hex.startsWith('11FF');
   };
 
   const isResolvedRingScanDevice = (device: any, name: string, protocol: string) => {
@@ -2304,7 +2305,7 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
         discoveredCommandProperties = { ...(characteristic.properties || {}) };
       }
 
-      if (!dataCharId && properties.notify) {
+      if (!dataCharId && (properties.notify || properties.indicate)) {
         dataCharId = characteristic.uuid;
       }
 
@@ -2622,9 +2623,8 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
             }
           });
 
-        if (useL19PlatformDefaultHistoryWrite) return writeOnce(null);
-        return writeOnce(legacyCommandWriteType).catch((error) => {
-          if (!isWritePropertyUnsupportedError(error)) throw error;
+        const retryWithWriteType = (error: unknown, fromWriteType: string) => {
+          if (!isWritePropertyUnsupportedError(error)) return Promise.reject(error);
           // App 端的 properties 可能没有 writeNoResponse 字段，选出的写模式会被
           // 设备以 10007 拒绝；该失败发生在本地，数据未发出，可以安全地换一种模式重试。
           const fallbackWriteType = legacyCommandWriteType === 'write' ? 'writeNoResponse' : 'write';
@@ -2633,13 +2633,20 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
             deviceId,
             serviceId,
             characteristicId: cmdCharId,
-            fromWriteType: legacyCommandWriteType,
+            fromWriteType,
             toWriteType: fallbackWriteType,
             ...frame,
             error: formatLegacyBleError(error)
           });
           return writeOnce(fallbackWriteType);
-        });
+        };
+
+        if (useL19PlatformDefaultHistoryWrite) {
+          // 平台默认写模式在部分 Android 基座上会选到有回复写，而 L19 命令特征只支持
+          // 无回复写，平台以 10007 直接拒绝（数据未发出）。此时改用显式写模式重试一次。
+          return writeOnce(null).catch((error) => retryWithWriteType(error, 'platform-default'));
+        }
+        return writeOnce(legacyCommandWriteType).catch((error) => retryWithWriteType(error, legacyCommandWriteType));
       });
 
     legacyCommandWriteQueue = run.catch(() => undefined);

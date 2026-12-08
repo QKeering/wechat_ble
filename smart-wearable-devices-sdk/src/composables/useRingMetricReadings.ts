@@ -230,15 +230,14 @@ export const getSubmitDeviceMac = (store: RingStoreLike, isIOS: boolean) => {
   const currentStableMac = store.deviceInfo?.mac || store.deviceInfo?.advertis?.macInfo;
   const rwStableMac = currentStableMac || (isColonSeparatedBleMac(store.deviceInfo?.uniMacId) ? store.deviceInfo?.uniMacId : '');
   const stableMac = currentStableMac || store.normalMac;
-  if (resolveRingProtocol(store.deviceInfo as RingDeviceInfo) === 'rw') return rwStableMac || '';
+  const fullMac = (value: unknown) => /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/i.test(String(value || '').trim());
+  if (resolveRingProtocol(store.deviceInfo as RingDeviceInfo) === 'rw') {
+    // Android 的 deviceId 就是 MAC；iOS 是随机 UUID，不能当业务 MAC 上传。
+    return rwStableMac || (!isIOS && fullMac(store.deviceInfo?.deviceId) ? String(store.deviceInfo?.deviceId).trim().toUpperCase() : '');
+  }
   // HarmonyOS also exposes rotating communication IDs. Business submissions use
   // the advertised/bound identity, regardless of the phone OS; BLE keeps deviceId.
-  const fullMac = (value: unknown) => /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/i.test(String(value || '').trim());
-  const currentIdentity = [
-    store.deviceInfo?.advertis?.macInfo,
-    store.deviceInfo?.uniMacId,
-    store.deviceInfo?.mac
-  ].find(fullMac);
+  const currentIdentity = [store.deviceInfo?.advertis?.macInfo, store.deviceInfo?.uniMacId, store.deviceInfo?.mac].find(fullMac);
   if (currentIdentity) return String(currentIdentity).trim().toUpperCase();
   if (fullMac(store.normalMac)) return String(store.normalMac).trim().toUpperCase();
   if (isIOS) return stableMac || store.iosMacId || store.deviceInfo?.uniMacId || '';

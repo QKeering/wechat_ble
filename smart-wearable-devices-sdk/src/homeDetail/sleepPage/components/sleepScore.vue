@@ -193,7 +193,7 @@ const progressStyle = computed(() => {
 .factors-header { position: relative; display: flex; align-items: center; justify-content: center; height: 116rpx; font-size: 38rpx; font-weight: 700; color: #15171c; }
 .factors-close { position: absolute; right: 28rpx; width: 64rpx; height: 64rpx; border-radius: 50%; background: #f5f5f5; text-align: center; line-height: 60rpx; font-size: 50rpx; font-weight: 400; }
 .factors-scroll { height: 72vh; }
-.factors-body { padding: 20rpx 36rpx calc(40rpx + env(safe-area-inset-bottom)); }
+.factors-body { padding: 20rpx 36rpx 40rpx; padding: 20rpx 36rpx calc(40rpx + env(safe-area-inset-bottom)); }
 .factors-heading text{float:right;font-size:30rpx;color:#2e70fc}.sleep-factor{padding-bottom:22rpx;border-bottom:1rpx solid #edf1f5}
 .factors-heading { font-size: 36rpx; font-weight: 700; margin: 4rpx 0 48rpx; }
 .sleep-factor { margin-bottom: 48rpx; }

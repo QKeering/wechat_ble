@@ -137,6 +137,9 @@ function pathCapPx(): number {
 
 const canvasCtx = ref<CanvasRenderingContext2D | null>(null);
 const canvasNode = ref<any>(null);
+let canvasDisposed = false;
+let canvasRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let initialLayoutTimer: ReturnType<typeof setTimeout> | null = null;
 // App-vue 的 canvas 是 webview 画布，createSelectorQuery 拿不到 node，
 // 只能退回 uni.createCanvasContext；旧版 CanvasContext 的属性赋值不生效，
 // 且必须显式 draw() 才会提交到画布。
@@ -380,39 +383,72 @@ watch(
   { deep: true }
 );
 
+/**
+ * app-vue 可能查得到元素尺寸却拿不到 node 实例；部分安卓 WebView 甚至
+ * 连尺寸都查不到。只要 `createCanvasContext` 存在就退回旧版 CanvasContext，
+ * 模板上同时声明了 id / canvas-id，后者正是旧 API 需要的东西。
+ */
+function fallbackToLegacyCanvas(reason: string): boolean {
+  const legacyFactory = (uni as unknown as {
+    createCanvasContext?: (canvasId: string, componentInstance?: unknown) => unknown;
+  }).createCanvasContext;
+  if (typeof legacyFactory !== 'function') return false;
+  try {
+    const legacyCtx = legacyFactory.call(uni, mainCanvasId, instance?.proxy);
+    if (!legacyCtx) return false;
+    usesLegacyCanvasContext.value = true;
+    canvasCtx.value = legacyCtx as CanvasRenderingContext2D;
+    canvasNode.value = null;
+    appendRingDiagnosticLog('PERIOD PAGE', 'wheel-canvas-legacy-context', {
+      reason,
+      canvasId: mainCanvasId,
+      layoutSizePx: layoutSizePx.value
+    });
+    return true;
+  } catch (error) {
+    appendRingDiagnosticLog('PERIOD PAGE', 'wheel-canvas-legacy-context-failed', {
+      reason,
+      canvasId: mainCanvasId,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return false;
+  }
+}
+
 function initCanvas(retries = CANVAS_INIT_MAX_RETRIES): Promise<void> {
   return new Promise((resolve) => {
+    if (canvasDisposed) {
+      resolve();
+      return;
+    }
     const L = layoutSizePx.value;
     const q = uni.createSelectorQuery().in(instance?.proxy as any);
     (q.select(`#${mainCanvasId}`) as any)
       .fields({ node: true, size: true })
       .exec((res: any[]) => {
+        if (canvasDisposed) {
+          resolve();
+          return;
+        }
         const canvas = res?.[0]?.node;
         const couldGetRect = Boolean(res?.[0]?.width || res?.[0]?.height);
         if (!canvas || typeof canvas.getContext !== 'function') {
-          if (couldGetRect) {
-            // app-vue 等平台能查到元素尺寸却拿不到 node 实例（日志
-            // wheel-canvas-node-missing + couldGetRect=true 即此情况），
-            // 继续重试永远不会成功，直接退回旧版 CanvasContext。模板上
-            // 同时声明了 id / canvas-id，createCanvasContext 依赖后者。
-            const legacyFactory = (uni as unknown as {
-              createCanvasContext?: (canvasId: string, componentInstance?: unknown) => unknown;
-            }).createCanvasContext;
-            const legacyCtx = typeof legacyFactory === 'function' ? legacyFactory(mainCanvasId, instance?.proxy) : null;
-            if (legacyCtx) {
-              usesLegacyCanvasContext.value = true;
-              canvasCtx.value = legacyCtx as CanvasRenderingContext2D;
-              canvasNode.value = null;
-              appendRingDiagnosticLog('PERIOD PAGE', 'wheel-canvas-legacy-context', {
-                canvasId: mainCanvasId,
-                layoutSizePx: layoutSizePx.value
-              });
-              resolve();
-              return;
-            }
+          // 查到尺寸却没有 node 时重试永远不会成功，直接退回旧版 CanvasContext。
+          if (couldGetRect && fallbackToLegacyCanvas('node-missing')) {
+            resolve();
+            return;
           }
           if (retries > 0) {
-            setTimeout(() => initCanvas(retries - 1).then(resolve), 80);
+            canvasRetryTimer = setTimeout(() => {
+              canvasRetryTimer = null;
+              if (canvasDisposed) {
+                resolve();
+                return;
+              }
+              initCanvas(retries - 1).then(resolve);
+            }, 80);
+          } else if (fallbackToLegacyCanvas('node-missing-retries-exhausted')) {
+            resolve();
           } else {
             // 拿不到 node 就等于圆环一根线都画不出来（drawAll 在 canvasCtx 为 null 时直接
             // return），而这里原来完全静默 —— 症状是「图表不见了但没有任何报错」。记一条，
@@ -429,16 +465,42 @@ function initCanvas(retries = CANVAS_INIT_MAX_RETRIES): Promise<void> {
           return;
         }
         usesLegacyCanvasContext.value = false;
-        const ctx = canvas.getContext('2d');
+        let ctx: CanvasRenderingContext2D | null = null;
+        try {
+          ctx = canvas.getContext('2d') as CanvasRenderingContext2D | null;
+        } catch (error) {
+          appendRingDiagnosticLog('PERIOD PAGE', 'wheel-canvas-get-context-failed', {
+            canvasId: mainCanvasId,
+            error: error instanceof Error ? error.message : String(error)
+          });
+        }
         if (!ctx) {
           appendRingDiagnosticLog('PERIOD PAGE', 'wheel-canvas-context-missing', { canvasId: mainCanvasId });
+          if (fallbackToLegacyCanvas('context-missing')) {
+            resolve();
+            return;
+          }
           resolve();
           return;
         }
-        const dpr = uni.getSystemInfoSync().pixelRatio || 1;
-        canvas.width = L * dpr;
-        canvas.height = L * dpr;
-        ctx.scale(dpr, dpr);
+        try {
+          const dpr = uni.getSystemInfoSync().pixelRatio || 1;
+          canvas.width = Math.round(L * dpr);
+          canvas.height = Math.round(L * dpr);
+          ctx.scale(dpr, dpr);
+        } catch (error) {
+          appendRingDiagnosticLog('PERIOD PAGE', 'wheel-canvas-prepare-failed', {
+            canvasId: mainCanvasId,
+            error: error instanceof Error ? error.message : String(error)
+          });
+          if (fallbackToLegacyCanvas('prepare-failed')) {
+            resolve();
+            return;
+          }
+          canvasCtx.value = null;
+          resolve();
+          return;
+        }
         canvasCtx.value = ctx as CanvasRenderingContext2D;
         canvasNode.value = canvas;
         // 只记第一次：这几行能确认 App 端的 node 取法确实走通了（`fields({node:true})` 是否
@@ -447,7 +509,7 @@ function initCanvas(retries = CANVAS_INIT_MAX_RETRIES): Promise<void> {
           hasLoggedCanvasReady = true;
           appendRingDiagnosticLog('PERIOD PAGE', 'wheel-canvas-ready', {
             layoutSizePx: layoutSizePx.value,
-            dpr
+            dpr: uni.getSystemInfoSync().pixelRatio || 1
           });
         }
         resolve();
@@ -474,8 +536,10 @@ function measureWheel(): Promise<void> {
 }
 
 function handleLayoutChange() {
+  if (canvasDisposed) return;
   canvasCtx.value = null;
   measureWheel().then(() => {
+    if (canvasDisposed) return;
     nextTick(() => {
       initCanvas().then(() => {
         initRing();
@@ -487,12 +551,24 @@ function handleLayoutChange() {
 
 onMounted(() => {
   nextTick(() => {
-    setTimeout(() => handleLayoutChange(), 50);
+    initialLayoutTimer = setTimeout(() => {
+      initialLayoutTimer = null;
+      handleLayoutChange();
+    }, 50);
   });
   uni.onWindowResize?.(handleLayoutChange);
 });
 
 onUnmounted(() => {
+  canvasDisposed = true;
+  if (canvasRetryTimer) {
+    clearTimeout(canvasRetryTimer);
+    canvasRetryTimer = null;
+  }
+  if (initialLayoutTimer) {
+    clearTimeout(initialLayoutTimer);
+    initialLayoutTimer = null;
+  }
   canvasCtx.value = null;
   canvasNode.value = null;
   uni.offWindowResize?.(handleLayoutChange);

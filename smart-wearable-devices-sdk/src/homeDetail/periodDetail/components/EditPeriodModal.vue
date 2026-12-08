@@ -1,5 +1,5 @@
 <template>
-  <uv-popup ref="popup1" v-model:show="visible" mode="bottom" :close-on-click-modal="true" @close="onClose">
+  <uv-popup ref="popup1" v-model:show="visible" mode="bottom" :close-on-click-overlay="true" @close="onClose">
     <view class="edit-period-modal">
       <!-- 模态框头部 -->
       <view class="modal-header">
@@ -175,6 +175,13 @@ const openModal = (data?: { startDate: string; cycleDays: number; periodDays: nu
 const onClose = () => {
    popup1.value?.close();
 };
+
+/** 供页面在 Android 物理返回键时先关弹窗。 */
+const closeModal = () => {
+  onClose();
+};
+
+const isModalOpen = () => visible.value;
 
 // 取消
 const onCancel = () => {
@@ -406,7 +413,9 @@ const increasePeriodDays = () => {
 
 // 暴露方法给父组件
 defineExpose({
-  openModal
+  openModal,
+  closeModal,
+  isModalOpen
 });
 </script>
 
@@ -417,7 +426,9 @@ defineExpose({
   padding: 28rpx 24rpx;
   box-sizing: border-box;
   max-height: 75vh;
-  overflow-y: hidden;
+  /* 安卓小屏/大字体下内容会超过 75vh；必须允许内部滚动，否则“保存修改”会被裁掉。 */
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 /* 头部 */
@@ -618,6 +629,11 @@ defineExpose({
   display: flex;
   gap: 16rpx;
   margin-top: 28rpx;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding: 16rpx 0 calc(16rpx + env(safe-area-inset-bottom));
+  background: #ffffff;
 }
 
 .footer-btn {

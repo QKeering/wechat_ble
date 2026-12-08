@@ -8,7 +8,10 @@ const openV13Body = () => uni.switchTab({ url: '/pages/health/health' });
 const openV13Mine = () => uni.switchTab({ url: '/pages/mine/mine' });
 import { ref, nextTick, onMounted, computed, watch } from 'vue';
 import { useI18n } from '@/i18n';
-import { onLoad, onShow, onReady, onHide, onPageScroll, onUnload, onPullDownRefresh } from '@dcloudio/uni-app';
+import { onLoad, onShow, onReady, onHide, onPageScroll, onUnload, onPullDownRefresh, onBackPress } from '@dcloudio/uni-app';
+const v13TodayRef = ref<any>(null);
+// Android 物理返回键：先让「今日」子面板退回主面板，而不是直接退出 Tab。
+onBackPress(() => v13TodayRef.value?.handleBack?.() === true);
 import { useUserStore } from '@/stores/user';
 import { useRingStore } from '@/stores';
 import { useRingBLE } from '@/composables/useRingBLE';
@@ -12541,7 +12544,7 @@ onPullDownRefresh(async () => {
 
 <template>
   <page-meta :page-style="fixedPageStyle"></page-meta>
-  <V13Today :page-scroll-top="scrollTop" id="v13-today" v-if="isV13" :connected="bluetoothStatus.isConnected" :battery="displayBatteryValue" :sleep-minutes="sleepDurationMinutes" :sleep-score="sleepScoreNumber" :goal-minutes="getSleepGoalMinutes(homeGoalInfo)" :date="getAwarenessSelectedDateString()" :status="bluetoothStatus.syncingText || bluetoothStatus.statusText || (bluetoothStatus.isConnected ? t('已连接') : t('未连接'))" :suspicious="hasSuspiciousRwSleepData" :show-cycle="isFemaleCycleSupported" @cycle="openPeriodPage(showStartGirlCard ? '/homeDetail/periodQuestionnaire/periodQuestionnaire' : '/homeDetail/periodDetail/periodDetail')" @sleep="openHomeDetail('sleep')" @body="openV13Body" @connect="openV13Mine" />
+  <V13Today ref="v13TodayRef" :page-scroll-top="scrollTop" id="v13-today" v-if="isV13" :connected="bluetoothStatus.isConnected" :battery="displayBatteryValue" :sleep-minutes="sleepDurationMinutes" :sleep-score="sleepScoreNumber" :goal-minutes="getSleepGoalMinutes(homeGoalInfo)" :date="getAwarenessSelectedDateString()" :status="bluetoothStatus.syncingText || bluetoothStatus.statusText || (bluetoothStatus.isConnected ? t('已连接') : t('未连接'))" :suspicious="hasSuspiciousRwSleepData" :show-cycle="isFemaleCycleSupported" @cycle="openPeriodPage(showStartGirlCard ? '/homeDetail/periodQuestionnaire/periodQuestionnaire' : '/homeDetail/periodDetail/periodDetail')" @sleep="openHomeDetail('sleep')" @body="openV13Body" @connect="openV13Mine" />
   <view v-else style="position: relative">
     <uv-navbar placeholder leftIcon="" :title="t('首页')" :bgColor="scrollTop > 0 ? '#f1f3f6' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
     <view style="position: absolute; top: 0; left: 0; width: 100%">

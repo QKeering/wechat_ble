@@ -430,28 +430,46 @@ const isIosAppPlusHost = () => {
     return false;
   }
 };
+const isWriteTypeUnsupportedError = (error) =>
+  Number(error?.errCode) === 10007 || /10007|write.*not\s*(supported|permitted)|not\s*permit/i.test(`${error?.errMsg || error?.message || ''}`);
+
 const sendCommand = (deviceId, data) => {
-  return withOtaTimeout(
+  const writeOnce = (writeType) =>
     new Promise((resolve, reject) => {
+      const options = {
+        deviceId,
+        serviceId: SERVICE_UUID,
+        characteristicId: UUID_CMD,
+        value: new Uint8Array(data).buffer,
+        success: () => resolve(),
+        fail: (err) => reject(err)
+      };
+      if (writeType) options.writeType = writeType;
       try {
-        uni.writeBLECharacteristicValue({
-          deviceId,
-          serviceId: SERVICE_UUID,
-          characteristicId: UUID_CMD,
-          value: new Uint8Array(data).buffer,
-          success: () => resolve(),
-          fail: (err) => {
-            console.warn('[BLE] 发送命令失败:', err);
-            reject(new Error(t('进入升级模式命令发送失败：{reason}', { reason: err.errMsg || err.errCode || 'unknown' })));
-          }
-        });
+        uni.writeBLECharacteristicValue(options);
       } catch (error) {
-        reject(new Error(t('进入升级模式命令发送失败：{reason}', { reason: error?.message || String(error) })));
+        reject(error);
         return;
       }
       // iOS App 的写回调可能完全不派发，但设备通常已收到并切到 BOOT；
       // 是否真的进入升级模式由后续 BOOT 设备扫描确认，这里不能空等超时。
       if (isIosAppPlusHost()) resolve();
+    });
+
+  return withOtaTimeout(
+    writeOnce().catch((error) => {
+      if (!isWriteTypeUnsupportedError(error)) {
+        throw new Error(t('进入升级模式命令发送失败：{reason}', { reason: error?.errMsg || error?.errCode || error?.message || 'unknown' }));
+      }
+      // 命令特征只支持无回复写时，平台默认写会被本地以 10007 拒绝；数据尚未发出，可安全重试。
+      console.warn('[BLE] 写入模式不被支持，改用 writeNoResponse 重试:', error);
+      return writeOnce('writeNoResponse').catch((fallbackError) => {
+        throw new Error(
+          t('进入升级模式命令发送失败：{reason}', {
+            reason: fallbackError?.errMsg || fallbackError?.errCode || fallbackError?.message || 'unknown'
+          })
+        );
+      });
     }),
     OTA_BLE_CALL_TIMEOUT_MS,
     t('进入升级模式命令发送超时')
@@ -632,8 +650,39 @@ const scanAndConnect = ({
     // 每次重试都用新的扫描超时；旧的定时器只会由它自己触发或被 fail 清掉。
     let scanTimeout = null;
     let scanRetryTimeout = null;
+    let scanPollTimeout = null;
     // 每轮扫描一个代际号：上一轮迟到的失败回调不能清掉新一轮的 watchdog/handler。
     let scanInvocation = 0;
+
+    const clearScanPoll = () => {
+      if (scanPollTimeout) {
+        clearTimeout(scanPollTimeout);
+        scanPollTimeout = null;
+      }
+    };
+
+    /** 部分 Android 基座不派发广播事件，用整表轮询兜底（与 legacy adapter 一致）。 */
+    const pollScannedDevices = (invocation) => {
+      if (invocation !== scanInvocation || found) return;
+      try {
+        uni.getBluetoothDevices({
+          success: (res) => {
+            if (invocation !== scanInvocation || found) return;
+            if (Array.isArray(res?.devices) && res.devices.length) {
+              handleOtaDeviceFound({ devices: res.devices });
+            }
+          },
+          complete: () => {
+            if (invocation !== scanInvocation || found) return;
+            scanPollTimeout = setTimeout(() => pollScannedDevices(invocation), 1500);
+          }
+        });
+      } catch {
+        if (invocation === scanInvocation && !found) {
+          scanPollTimeout = setTimeout(() => pollScannedDevices(invocation), 1500);
+        }
+      }
+    };
 
     const handleOtaDeviceFound = (res) => {
       if (found) return;
@@ -648,6 +697,7 @@ const scanAndConnect = ({
           found = true;
           if (scanTimeout) clearTimeout(scanTimeout);
           scanTimeout = null;
+          clearScanPoll();
           clearOtaScanDeviceFoundHandler();
           uni.stopBluetoothDevicesDiscovery();
 
@@ -684,7 +734,7 @@ const scanAndConnect = ({
     const startScan = () => {
       const invocation = ++scanInvocation;
       clearOtaScanDeviceFoundHandler();
-      uni.stopBluetoothDevicesDiscovery();
+      clearScanPoll();
 
       // 监听必须在 start 之前注册：App 端 startBluetoothDevicesDiscovery 存在
       // 「success/fail 都不回」的静默情况，此时 native 其实已经在扫描，
@@ -694,6 +744,7 @@ const scanAndConnect = ({
 
       scanTimeout = setTimeout(() => {
         if (invocation !== scanInvocation || found) return;
+        clearScanPoll();
         clearOtaScanDeviceFoundHandler();
         uni.stopBluetoothDevicesDiscovery();
 
@@ -716,24 +767,48 @@ const scanAndConnect = ({
         }
       }, timeoutMs);
 
-      uni.startBluetoothDevicesDiscovery({
-        allowDuplicatesKey: true,
-        powerLevel: 'high',
-        success: () => {
-          console.log(`[BLE] 扫描 ${mode} 设备...`, targetMac ? `目标: ${targetMac}` : '');
-        },
-        fail: (err) => {
-          console.error('[BLE] 扫描失败:', err);
-          // 上一轮扫描的失败回调可能在新一轮开始后才迟到，不能清掉新一轮的状态。
-          if (invocation !== scanInvocation) return;
-          if (scanTimeout) clearTimeout(scanTimeout);
-          scanTimeout = null;
-          if (scanRetryTimeout) clearTimeout(scanRetryTimeout);
-          scanRetryTimeout = null;
-          clearOtaScanDeviceFoundHandler();
-          rejectOnFail ? reject(new Error(t('蓝牙扫描失败'))) : resolve(null);
-        }
-      });
+      // Android 的 stop 是异步的，紧接着 start 可能返回 already start 而让整轮失败；
+      // 等 stop 回调后再启动，并用一次性守卫防止 complete 与兜底定时器重复启动。
+      let startRequested = false;
+      const startDiscovery = () => {
+        if (startRequested || invocation !== scanInvocation || found) return;
+        startRequested = true;
+        uni.startBluetoothDevicesDiscovery({
+          allowDuplicatesKey: true,
+          powerLevel: 'high',
+          success: () => {
+            console.log(`[BLE] 扫描 ${mode} 设备...`, targetMac ? `目标: ${targetMac}` : '');
+            scanPollTimeout = setTimeout(() => pollScannedDevices(invocation), 1500);
+          },
+          fail: (err) => {
+            // 上一轮扫描的失败回调可能在新一轮开始后才迟到，不能清掉新一轮的状态。
+            if (invocation !== scanInvocation) return;
+            if (/already\s*start/i.test(`${err?.errMsg || ''}`)) {
+              // 系统已经在扫描，沿用这轮监听即可。
+              scanPollTimeout = setTimeout(() => pollScannedDevices(invocation), 1500);
+              return;
+            }
+            console.error('[BLE] 扫描失败:', err);
+            if (scanTimeout) clearTimeout(scanTimeout);
+            scanTimeout = null;
+            if (scanRetryTimeout) clearTimeout(scanRetryTimeout);
+            scanRetryTimeout = null;
+            clearScanPoll();
+            clearOtaScanDeviceFoundHandler();
+            rejectOnFail ? reject(new Error(t('蓝牙扫描失败'))) : resolve(null);
+          }
+        });
+      };
+
+      try {
+        uni.stopBluetoothDevicesDiscovery({
+          complete: () => setTimeout(startDiscovery, 80)
+        });
+      } catch {
+        // stop 调用异常时仍要继续尝试启动扫描
+      }
+      // complete 在部分基座不回调，兜底继续启动（守卫保证只启动一次）。
+      setTimeout(startDiscovery, 600);
     };
 
     startScan();
@@ -789,6 +864,7 @@ const startOtaProcess = async () => {
   const isAlreadyInBootMode = isOtaBootDeviceName(currentDeviceName);
   // 微信 BLE API 使用平台 deviceId；BOOT 扫描匹配必须使用戒指真实 MAC。
   // 鸿蒙/iOS 的 platform deviceId 可能是随机地址，绝不能用于 MAC +1。
+  const isFullBleMac = (value) => /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/i.test(String(value || '').trim());
   const canonicalDeviceMac = pickText(
     currentDevice.uniMacId,
     currentDevice.mac,
@@ -798,14 +874,17 @@ const startOtaProcess = async () => {
     bindInfo.value?.canonicalDeviceMac,
     currentDeviceId
   );
+  // uniMacId 有时是后端序列号而不是 MAC；直接拿去 +1 会扫不到 BOOT 设备。
+  const validCanonicalDeviceMac = isFullBleMac(canonicalDeviceMac) ? String(canonicalDeviceMac).trim().toUpperCase() : '';
   const boundCanonicalMac = pickText(
     bindInfo.value?.uniMacId,
     bindInfo.value?.mac,
     bindInfo.value?.canonicalDeviceMac
   );
+  const validBoundCanonicalMac = isFullBleMac(boundCanonicalMac) ? String(boundCanonicalMac).trim().toUpperCase() : '';
   const originalAppMac = isAlreadyInBootMode
-    ? boundCanonicalMac || calculateAppMac(canonicalDeviceMac)
-    : canonicalDeviceMac;
+    ? validBoundCanonicalMac || (validCanonicalDeviceMac ? calculateAppMac(validCanonicalDeviceMac) : '')
+    : validCanonicalDeviceMac;
 
   console.log('[OTA] 设备:', currentDeviceName, currentDeviceId, '| 模式:', isAlreadyInBootMode ? 'BOOT' : 'APP');
 
@@ -831,7 +910,7 @@ const startOtaProcess = async () => {
   Object.assign(otaState.value, { isUpgrading: true, error: false, success: false, progress: 0 });
   appendRingDiagnosticLog('RING OTA', 'ota-process-start', {
     platformDeviceId: currentDeviceId,
-    canonicalDeviceMac,
+    canonicalDeviceMac: validCanonicalDeviceMac,
     currentDeviceName,
     recoveryMode: isBootRecoveryMode.value,
     targetVersion: otaBaseInfo.value?.versionCode || '',
@@ -878,6 +957,9 @@ const startOtaProcess = async () => {
       bootDeviceId = currentDeviceId;
       otaState.value.progress = 15;
     } else if (currentDeviceId) {
+      if (!originalAppMac) {
+        throw new Error(t('未获取到戒指设备号，请重新连接戒指后重试'));
+      }
       const targetBootMac = calculateBootMac(originalAppMac);
       console.log('[OTA] 切换到 BOOT 模式, 目标:', targetBootMac);
       try {
@@ -1029,7 +1111,7 @@ const startOtaProcess = async () => {
     console.error('[OTA] 失败:', err);
     appendRingDiagnosticLog('RING OTA', 'ota-process-failed', {
       platformDeviceId: currentDeviceId,
-      canonicalDeviceMac,
+      canonicalDeviceMac: validCanonicalDeviceMac,
       progress: otaState.value.progress,
       statusText: otaState.value.statusText,
       error: err?.message || String(err)

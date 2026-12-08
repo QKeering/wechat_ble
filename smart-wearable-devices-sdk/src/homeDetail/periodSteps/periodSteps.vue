@@ -4,7 +4,7 @@ import { useI18n } from '@/i18n';
 import { useAppearance } from "@/appearance/useAppearance";
 const {isV13}=useAppearance();
 import { ref, computed } from 'vue';
-import { onLoad , onShow} from '@dcloudio/uni-app';
+import { onLoad , onShow, onBackPress } from '@dcloudio/uni-app';
 import { addGirlHealth } from '@/common/api/homeDetail';
 import { formatBleErrorMessage } from '@/utils/bleError';
 import { useUserStore } from '@/stores/user';
@@ -294,6 +294,15 @@ const goBack = () => {
     uni.navigateBack();
   }
 };
+
+// Android 物理返回键：先回退问卷步骤，不要在第二步之后直接退出丢数据。
+onBackPress(() => {
+  if (currentStep.value > 1) {
+    currentStep.value--;
+    return true;
+  }
+  return false;
+});
 
 const closePage = () => {
   uni.navigateBack({ delta: 10 });
@@ -844,6 +853,7 @@ onLoad(async () => {
 .left-btn-wrap {
   position: fixed;
   left: 50rpx;
+  bottom: 70rpx;
   bottom: calc(70rpx + env(safe-area-inset-bottom));
 
   .next-btn {
@@ -866,6 +876,7 @@ onLoad(async () => {
 .next-btn-wrap {
   position: fixed;
   right: 50rpx;
+  bottom: 70rpx;
   bottom: calc(70rpx + env(safe-area-inset-bottom));
 
   .next-btn {
@@ -895,6 +906,7 @@ onLoad(async () => {
   position: absolute;
   top: 30rpx;
   right: 50rpx;
+  bottom: 220rpx;
   bottom: calc(220rpx + env(safe-area-inset-bottom));
   left: 50rpx;
   display: flex;
@@ -966,6 +978,7 @@ onLoad(async () => {
   left: 0;
   right: 0;
   bottom: 0;
+  padding: 24rpx 40rpx 60rpx;
   padding: 24rpx 40rpx calc(60rpx + env(safe-area-inset-bottom));
   background: #f5f0ee;
   display: flex;

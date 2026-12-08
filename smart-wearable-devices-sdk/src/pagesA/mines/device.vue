@@ -7,7 +7,7 @@ const { isV13 } = useAppearancePage();
 import {useDisplayPreferences} from '@/appearance/displayPreferences';
 const {displayStyle,motionClass}=useDisplayPreferences();
 import { computed, ref, watch } from 'vue';
-import { onShow, onUnload } from '@dcloudio/uni-app';
+import { onShow, onHide, onUnload } from '@dcloudio/uni-app';
 import { useI18n, usePageTitle } from '@/i18n';
 import { getBindInfo, unbind } from '@/common/api/device';
 import { useRingBusinessController } from '@/composables/useRingBusinessController';
@@ -607,6 +607,7 @@ const offerScanFindRing = (reason: string) => {
     confirmText: t('扫描查找'),
     cancelText: t('取消'),
     success: (result) => {
+      // navigateTo 会触发本页 onHide，由 onHide 统一结束 30 秒查找窗口。
       if (result.confirm) goConnect();
     }
   });
@@ -859,7 +860,13 @@ const confirmBind = async () => {
     // 历史同步期间解绑原来会被直接挡回；最多等 2.5 秒，仍不空闲就强制释放会话，
     // 避免后台冻结导致的存量会话永久挡住解绑。
     const idle = await waitForLegacyBleCommandSessionIdle(resolveUnbindIdentity(), 2500);
-    if (!devicePageActive || actionOwner !== devicePageOwner()) return;
+    if (!devicePageActive || actionOwner !== devicePageOwner()) {
+      // 提前返回会绕过下面的 finally；这里显式复位，避免账号切换/页面销毁后
+      // unbinding 标记残留，挡住后续自动重连。
+      unbinding.value = false;
+      userStore.updateIsUnbinding(false);
+      return;
+    }
     if (!idle) {
       releaseLegacyBleCommandSessions(resolveUnbindIdentity(), 'unbind-forced');
       appendRingDiagnosticLog('DEVICE BINDING', 'unbind-history-force-released', {
@@ -1215,6 +1222,13 @@ onShow(async () => {
   appendDeviceDiagnosticLog('page-show-ready', {
     snapshot: getDevicePageSnapshot()
   });
+});
+
+onHide(() => {
+  // 离开设备页（跳扫描/切后台）时结束查找，避免 30 秒播放窗口继续占用命令通道。
+  if (isFindingRing.value || findRingBusy.value) {
+    void stopFindRingRedLight({ silent: true, reason: 'page-hide' });
+  }
 });
 
 onUnload(() => {

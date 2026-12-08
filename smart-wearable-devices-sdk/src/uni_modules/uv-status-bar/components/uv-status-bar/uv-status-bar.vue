@@ -31,10 +31,11 @@
 				const style = {}
 				// 状态栏高度，由于某些安卓和微信开发工具无法识别css的顶部状态栏变量，所以使用js获取的方式
 				const sysInfo = this.$uv.sys()
-				const statusBarHeight = sysInfo.statusBarHeight
+				const statusBarHeight = Math.max(24, sysInfo.statusBarHeight
 					|| (sysInfo.safeArea && sysInfo.safeArea.top)
 					|| (sysInfo.safeAreaInsets && sysInfo.safeAreaInsets.top)
 					|| 0
+				)
 				style.height = this.$uv.addUnit(statusBarHeight, 'px')
 				if(this.bgColor){
 					if (this.bgColor.indexOf("gradient") > -1) {// 渐变色

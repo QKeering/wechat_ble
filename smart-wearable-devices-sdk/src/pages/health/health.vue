@@ -17,11 +17,20 @@ const closeV13HabitReport = () => {
   uni.showTabBar({ animation: false, fail: () => {} });
   nextTick(() => uni.pageScrollTo({ scrollTop: v13ReportOriginScroll, duration: 0 }));
 };
+
+// Android 物理返回键：报告是全屏子视图，先关报告而不是直接退出健康 Tab。
+onBackPress(() => {
+  if (showHabitReport.value) {
+    closeV13HabitReport();
+    return true;
+  }
+  return false;
+});
 const v13Body = ref<any>(null);
 onShow(() => { if (isV13.value && showHabitReport.value) uni.hideTabBar({ animation: false, fail: () => {} }); });
 onHide(() => { if (showHabitReport.value) uni.showTabBar({ animation: false, fail: () => {} }); });
 import { ref, onMounted, computed, nextTick, watch } from 'vue';
-import { onLoad, onPageScroll, onShow, onHide, onPullDownRefresh } from '@dcloudio/uni-app';
+import { onLoad, onPageScroll, onShow, onHide, onPullDownRefresh, onBackPress } from '@dcloudio/uni-app';
 import { useHealthSummarySnapshot } from '@/appearance/useHealthSummarySnapshot';
 import { getHealthSummary } from '@/common/api/heatlthSummary';
 import type { HabitAnalysisData } from '@/types/api/healthSummary';

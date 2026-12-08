@@ -248,13 +248,6 @@
           }
         },
         {
-          "path": "bleCommandDebug",
-          "style": {
-            "navigationBarTitleText": "BLE命令测试",
-            "navigationBarBackgroundColor": "#f1f3f6"
-          }
-        },
-        {
           "path": "ppgCollection",
           "style": {
             "navigationBarTitleText": "生物年龄检测",

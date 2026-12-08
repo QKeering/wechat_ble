@@ -71,15 +71,7 @@ const RING_HISTORY_SUBMIT_DEDUPE_FIELDS = [
   'rrIntervals'
 ];
 
-const HISTORY_SOURCE_TYPES = new Set([
-  'local_data',
-  'qkeer_v2_health_list',
-  'qkeer_v2_last_data',
-  'qkeer_v2_step_list',
-  'qkeer_v2_sleep_list',
-  'rw_upload_file',
-  'rw_file_list'
-]);
+const HISTORY_SOURCE_TYPES = new Set(['local_data', 'qkeer_v2_health_list', 'qkeer_v2_last_data', 'qkeer_v2_step_list', 'qkeer_v2_sleep_list', 'rw_upload_file', 'rw_file_list']);
 
 const getNumber = (...values: unknown[]) => {
   for (const value of values) {
@@ -114,16 +106,7 @@ const getRecordNumber = (record: RingHistoryRecord, aliases: string[]) => getNum
 
 const STATUS_ONLY_BYTES = new Set([0x11, 0x31]);
 const HEART_RATE_ALIASES = ['heartRate', 'heart_rate', 'heartrate', 'hr', 'heartRateValue', 'heart_rate_value'];
-const HRV_ALIASES = [
-  'hrv',
-  'hrvValue',
-  'hrv_value',
-  'heartRateVariability',
-  'heart_rate_variability',
-  'heartRateVariabilityValue',
-  'heart_rate_variability_value',
-  'rmssd'
-];
+const HRV_ALIASES = ['hrv', 'hrvValue', 'hrv_value', 'heartRateVariability', 'heart_rate_variability', 'heartRateVariabilityValue', 'heart_rate_variability_value', 'rmssd'];
 const BLOOD_OXYGEN_ALIASES = [
   'spo2',
   'spO2',
@@ -173,30 +156,8 @@ const TEMPERATURE_ALIASES = [
   'skin_temp'
 ];
 const BLOOD_SUGAR_ALIASES = ['bloodSugar', 'blood_sugar', 'bloodSugarValue', 'blood_sugar_value', 'glucose', 'sugar'];
-const SYSTOLIC_ALIASES = [
-  'systolic',
-  'systolicValue',
-  'systolic_value',
-  'sbp',
-  'sp',
-  'high',
-  'highPressure',
-  'high_pressure',
-  'bloodPressureHigh',
-  'blood_pressure_high'
-];
-const DIASTOLIC_ALIASES = [
-  'diastolic',
-  'diastolicValue',
-  'diastolic_value',
-  'dbp',
-  'dp',
-  'low',
-  'lowPressure',
-  'low_pressure',
-  'bloodPressureLow',
-  'blood_pressure_low'
-];
+const SYSTOLIC_ALIASES = ['systolic', 'systolicValue', 'systolic_value', 'sbp', 'sp', 'high', 'highPressure', 'high_pressure', 'bloodPressureHigh', 'blood_pressure_high'];
+const DIASTOLIC_ALIASES = ['diastolic', 'diastolicValue', 'diastolic_value', 'dbp', 'dp', 'low', 'lowPressure', 'low_pressure', 'bloodPressureLow', 'blood_pressure_low'];
 const L19_SLEEP_STATE_ALIASES = ['sleepState', 'sleep_state', 'sleepStage', 'sleep_stage', 'state', 'stage'];
 const RW_SLEEP_STATUS_ALIASES = ['sleepStatus', 'sleep_status', 'status'];
 const SLEEP_TYPE_ALIASES = ['sleepType', 'sleep_type'];
@@ -261,12 +222,7 @@ const normalizeStepCountNumber = (value: unknown) => {
 const normalizeTemperatureNumber = (value: unknown) => {
   const numeric = getNumber(value);
   if (numeric == null || STATUS_ONLY_BYTES.has(numeric)) return undefined;
-  const celsius =
-    numeric >= 3000 && numeric <= 4500
-      ? numeric / 100
-      : numeric >= 250 && numeric <= 450
-        ? numeric / 10
-        : numeric;
+  const celsius = numeric >= 3000 && numeric <= 4500 ? numeric / 100 : numeric >= 250 && numeric <= 450 ? numeric / 10 : numeric;
   if (celsius < 25 || celsius > 45) return undefined;
   return Number(celsius.toFixed(2));
 };
@@ -288,7 +244,10 @@ const normalizeL19SleepStateValue = (value: unknown) => {
   if (value == null || value === '') return undefined;
   const numeric = getNumber(value);
   if (numeric != null && numeric >= 1 && numeric <= 5) return numeric;
-  const text = String(value).trim().toLowerCase().replace(/[\s_-]/g, '');
+  const text = String(value)
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]/g, '');
   return L19_SLEEP_STATE_TEXT[text];
 };
 
@@ -299,7 +258,10 @@ const normalizeRwSleepStatusToL19State = (value: unknown) => {
   if (numeric === 2) return 4;
   if (numeric === 3) return 1;
   if (numeric === 4) return 2;
-  const text = String(value).trim().toLowerCase().replace(/[\s_-]/g, '');
+  const text = String(value)
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]/g, '');
   return L19_SLEEP_STATE_TEXT[text];
 };
 
@@ -313,7 +275,10 @@ const normalizeLegacySleepTypeToL19State = (value: unknown) => {
   if (numeric === 3) return 4;
   if (numeric === 4) return 2;
   if (numeric === 5 || numeric === 0) return undefined;
-  const text = String(value).trim().toLowerCase().replace(/[\s_-]/g, '');
+  const text = String(value)
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]/g, '');
   return L19_SLEEP_STATE_TEXT[text];
 };
 
@@ -352,12 +317,12 @@ const UNSAFE_STEP_SOURCE_TYPES = new Set([
   'qkeer_v2_last_data'
 ]);
 
-const RW_CURRENT_DAY_CUMULATIVE_STEP_SOURCE_TYPES = new Set([
-  'ab_activity_current_day_relative_hour'
-]);
+const RW_CURRENT_DAY_CUMULATIVE_STEP_SOURCE_TYPES = new Set(['ab_activity_current_day_relative_hour']);
 
 const getLowerRecordText = (record: RingHistoryRecord, aliases: string[]) =>
-  String(getRecordValue(record, aliases) || '').trim().toLowerCase();
+  String(getRecordValue(record, aliases) || '')
+    .trim()
+    .toLowerCase();
 
 const isRwHistoryRecord = (record: RingHistoryRecord) => {
   const protocol = getLowerRecordText(record, ['protocol', 'deviceProtocol', 'device_protocol']);
@@ -417,14 +382,10 @@ const getBloodPressureValueParts = (value: unknown) => {
 };
 
 const getBloodPressureParts = (record: RingHistoryRecord) => {
-  const direct = getBloodPressureValueParts(
-    getRecordValue(record, ['bloodPressure', 'blood_pressure', 'bloodPressureValue', 'blood_pressure_value', 'bp', 'bpValue', 'bp_value'])
-  );
+  const direct = getBloodPressureValueParts(getRecordValue(record, ['bloodPressure', 'blood_pressure', 'bloodPressureValue', 'blood_pressure_value', 'bp', 'bpValue', 'bp_value']));
   if (direct.systolic != null || direct.diastolic != null) return direct;
   if (!isTypedHistoryRecord(record, [/blood[_-]?pressure/, /(^|[_\-.])bp($|[_\-.])/])) return {};
-  return getBloodPressureValueParts(
-    getRecordValue(record, ['value', 'val', 'measurement', 'measureValue', 'data']) ?? record.metrics?.data
-  );
+  return getBloodPressureValueParts(getRecordValue(record, ['value', 'val', 'measurement', 'measureValue', 'data']) ?? record.metrics?.data);
 };
 
 const getTypedSleepState = (record: RingHistoryRecord) => {
@@ -463,7 +424,14 @@ export const countRingHistoryRecordMetrics = (records: Array<Record<string, any>
 
   records.forEach((record) => {
     const typeText = getRecordTypeText(record);
-    const typedValue = getTypedHistoryNumber(record, [/heart[_-]?rate|(^|[_\-.])hr($|[_\-.])/, /hrv/, /blood[_-]?oxygen|spo2|oxygen/, /stress|fatigue/, /temperature|temp/, /step|sport|activity/]);
+    const typedValue = getTypedHistoryNumber(record, [
+      /heart[_-]?rate|(^|[_\-.])hr($|[_\-.])/,
+      /hrv/,
+      /blood[_-]?oxygen|spo2|oxygen/,
+      /stress|fatigue/,
+      /temperature|temp/,
+      /step|sport|activity/
+    ]);
     if (
       getHistoryStepCountValue(record) != null ||
       getRwCurrentDayCumulativeStepCountValue(record) != null ||
@@ -477,28 +445,18 @@ export const countRingHistoryRecordMetrics = (records: Array<Record<string, any>
     if (normalizeHrvNumber(getRecordValue(record, HRV_ALIASES)) != null || (/hrv|rmssd/.test(typeText) && typedValue != null)) {
       counters.hrv += 1;
     }
-    if (
-      normalizeBloodOxygenNumber(getRecordValue(record, BLOOD_OXYGEN_ALIASES)) != null ||
-      (/blood[_-]?oxygen|spo2|oxygen/.test(typeText) && typedValue != null)
-    ) {
+    if (normalizeBloodOxygenNumber(getRecordValue(record, BLOOD_OXYGEN_ALIASES)) != null || (/blood[_-]?oxygen|spo2|oxygen/.test(typeText) && typedValue != null)) {
       counters.spo2 += 1;
     }
     if (normalizeStressNumber(getRecordValue(record, STRESS_ALIASES)) != null || (/stress|fatigue|(^|[_\-.])pressure($|[_\-.])/.test(typeText) && typedValue != null)) {
       counters.stress += 1;
     }
-    if (
-      normalizeTemperatureNumber(getRecordValue(record, TEMPERATURE_ALIASES)) != null ||
-      (/temperature|temp|body[_-]?temp|skin[_-]?temp/.test(typeText) && typedValue != null)
-    ) {
+    if (normalizeTemperatureNumber(getRecordValue(record, TEMPERATURE_ALIASES)) != null || (/temperature|temp|body[_-]?temp|skin[_-]?temp/.test(typeText) && typedValue != null)) {
       counters.temperature += 1;
     }
     if (normalizeBloodSugarNumber(getRecordValue(record, BLOOD_SUGAR_ALIASES)) != null) counters.bloodSugar += 1;
     const bloodPressure = getBloodPressureParts(record);
-    if (
-      normalizeBloodPressurePart(getRecordValue(record, SYSTOLIC_ALIASES), 50, 260) != null ||
-      bloodPressure.systolic != null ||
-      bloodPressure.diastolic != null
-    ) {
+    if (normalizeBloodPressurePart(getRecordValue(record, SYSTOLIC_ALIASES), 50, 260) != null || bloodPressure.systolic != null || bloodPressure.diastolic != null) {
       counters.bloodPressure += 1;
     }
     if (getSleepStateValue(record) != null || getSleepDurationMinutes(record) != null) {
@@ -521,27 +479,29 @@ const normalizeSleepDurationMinutes = (value: unknown) => {
 };
 
 const getSleepDurationMinutes = (record: RingHistoryRecord) =>
-  normalizeSleepDurationMinutes(getRecordNumber(record, [
-    'sleepDuration',
-    'sleep_duration',
-    'sleepDurationMinutes',
-    'sleep_duration_minutes',
-    'durationMinutes',
-    'duration_minutes',
-    'sleepMinutes',
-    'sleep_minutes',
-    'totalSleepTime',
-    'total_sleep_time',
-    'totalSleepMinutes',
-    'total_sleep_minutes',
-    'totalMinutes',
-    'total_minutes',
-    'minutes',
-    'duration',
-    'sleepLen',
-    'sleep_len',
-    'len'
-  ]));
+  normalizeSleepDurationMinutes(
+    getRecordNumber(record, [
+      'sleepDuration',
+      'sleep_duration',
+      'sleepDurationMinutes',
+      'sleep_duration_minutes',
+      'durationMinutes',
+      'duration_minutes',
+      'sleepMinutes',
+      'sleep_minutes',
+      'totalSleepTime',
+      'total_sleep_time',
+      'totalSleepMinutes',
+      'total_sleep_minutes',
+      'totalMinutes',
+      'total_minutes',
+      'minutes',
+      'duration',
+      'sleepLen',
+      'sleep_len',
+      'len'
+    ])
+  );
 
 const normalizeUnixTimestamp = (value: number | undefined) => {
   if (!value || value <= 0) return undefined;
@@ -549,10 +509,7 @@ const normalizeUnixTimestamp = (value: number | undefined) => {
 };
 
 const getRingHistoryRecordStartUnixTime = (record: RingHistoryRecord) =>
-  normalizeUnixTimestamp(
-    getRecordNumber(record, ['unixTime', 'timestamp', 'startTimestamp', 'recordTimestamp']) ??
-      parseRecordTime(getRecordValue(record, ['recordTime']))
-  );
+  normalizeUnixTimestamp(getRecordNumber(record, ['unixTime', 'timestamp', 'startTimestamp', 'recordTimestamp']) ?? parseRecordTime(getRecordValue(record, ['recordTime'])));
 
 const getSleepEndUnixTime = (record: RingHistoryRecord) => {
   const explicitEndTime =
@@ -565,19 +522,7 @@ const getSleepEndUnixTime = (record: RingHistoryRecord) => {
       'finish_timestamp',
       'sleepEndTimestamp',
       'sleep_end_timestamp'
-    ]) ??
-    parseRecordTime(
-      getRecordValue(record, [
-        'endTime',
-        'end_time',
-        'stopTime',
-        'stop_time',
-        'finishTime',
-        'finish_time',
-        'sleepEndTime',
-        'sleep_end_time'
-      ])
-    );
+    ]) ?? parseRecordTime(getRecordValue(record, ['endTime', 'end_time', 'stopTime', 'stop_time', 'finishTime', 'finish_time', 'sleepEndTime', 'sleep_end_time']));
   const normalizedEndTime = normalizeUnixTimestamp(explicitEndTime);
   if (normalizedEndTime) return normalizedEndTime;
 
@@ -589,17 +534,7 @@ const getSleepEndUnixTime = (record: RingHistoryRecord) => {
 
 const isSleepHistoryRecord = (record: RingHistoryRecord) =>
   getTypedSleepState(record) != null ||
-  getRecordValue(record, [
-    'sleepType',
-    'sleep_type',
-    'sleepState',
-    'sleep_state',
-    'sleepStatus',
-    'sleep_status',
-    'sleepStage',
-    'sleep_stage',
-    'stage'
-  ]) != null ||
+  getRecordValue(record, ['sleepType', 'sleep_type', 'sleepState', 'sleep_state', 'sleepStatus', 'sleep_status', 'sleepStage', 'sleep_stage', 'stage']) != null ||
   getSleepDurationMinutes(record) != null ||
   isTypedHistoryRecord(record, [/sleep/]);
 
@@ -646,9 +581,7 @@ const parseRecordTime = (value: unknown) => {
 const formatUnixTime = (unixTime: number) => {
   const date = new Date(unixTime * 1000);
   const pad = (value: number) => String(value).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(
-    date.getMinutes()
-  )}:${pad(date.getSeconds())}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 };
 
 export const formatRingHistoryRecordTime = (record: RingHistoryRecord) => {
@@ -689,10 +622,12 @@ const resolveSleepDateRef = (explicitDateRef: unknown, startTime?: string, endTi
   return startDate || endDate;
 };
 
-const getRingHistorySubmitDedupeKey = (record: RingHistorySubmitRecord) =>
-  JSON.stringify(RING_HISTORY_SUBMIT_DEDUPE_FIELDS.map((field) => [field, record[field] ?? null]));
+const getRingHistorySubmitDedupeKey = (record: RingHistorySubmitRecord) => JSON.stringify(RING_HISTORY_SUBMIT_DEDUPE_FIELDS.map((field) => [field, record[field] ?? null]));
 
-const normalizeUploadedRecordDeviceKey = (deviceMac: string | undefined) => String(deviceMac || '').trim().toUpperCase();
+const normalizeUploadedRecordDeviceKey = (deviceMac: string | undefined) =>
+  String(deviceMac || '')
+    .trim()
+    .toUpperCase();
 
 // Reading and JSON-parsing the uploaded-key ledger for every stability poll
 // can pause the mini-program main thread when a device has accumulated many
@@ -745,9 +680,7 @@ const writeUploadedRingHistoryRecordKeys = (deviceMac: string, keys: string[]) =
   try {
     const stored = uni.getStorageSync(RING_HISTORY_UPLOADED_RECORD_KEYS_STORAGE_KEY);
     const payload =
-      stored && typeof stored === 'object'
-        ? (stored as { devices?: Record<string, { keys?: string[]; updatedAt?: number }>; deviceMac?: string; keys?: string[] })
-        : {};
+      stored && typeof stored === 'object' ? (stored as { devices?: Record<string, { keys?: string[]; updatedAt?: number }>; deviceMac?: string; keys?: string[] }) : {};
     const devices = { ...(payload.devices || {}) };
     const legacyDeviceKey = normalizeUploadedRecordDeviceKey(payload.deviceMac);
     if (legacyDeviceKey && Array.isArray(payload.keys) && !devices[legacyDeviceKey]) {
@@ -800,11 +733,7 @@ const writeUploadedRingHistoryRecordKeysAsync = async (deviceMac: string, keys: 
         updatedAt: Date.now()
       };
     }
-    const merged = new Set<string>(
-      Array.isArray(devices[deviceKey]?.keys)
-        ? devices[deviceKey].keys!.filter(Boolean).map((item) => String(item))
-        : []
-    );
+    const merged = new Set<string>(Array.isArray(devices[deviceKey]?.keys) ? devices[deviceKey].keys!.filter(Boolean).map((item) => String(item)) : []);
     const cached = uploadedRingHistoryRecordKeysMemoryCache.get(deviceKey);
     cached?.forEach((key) => merged.add(key));
     keys.filter(Boolean).forEach((key) => merged.add(String(key)));
@@ -836,10 +765,7 @@ const filterAlreadyUploadedRingHistoryRecords = (records: RingHistorySubmitRecor
   return { submitRecords, alreadyUploadedRecords };
 };
 
-export const filterUploadedRingHistorySubmitRecordsForDevice = (
-  deviceMac: string,
-  records: RingHistorySubmitRecord[]
-) => {
+export const filterUploadedRingHistorySubmitRecordsForDevice = (deviceMac: string, records: RingHistorySubmitRecord[]) => {
   const uploadedKeys = readUploadedRingHistoryRecordKeys(deviceMac);
   const result = filterAlreadyUploadedRingHistoryRecords(records, uploadedKeys);
   return {
@@ -848,15 +774,17 @@ export const filterUploadedRingHistorySubmitRecordsForDevice = (
   };
 };
 
-export const markUploadedRingHistorySubmitRecordsForDevice = (
-  deviceMac: string,
-  records: RingHistorySubmitRecord[]
-) => writeUploadedRingHistoryRecordKeys(deviceMac, records.map((record) => getRingHistorySubmitDedupeKey(record)));
+export const markUploadedRingHistorySubmitRecordsForDevice = (deviceMac: string, records: RingHistorySubmitRecord[]) =>
+  writeUploadedRingHistoryRecordKeys(
+    deviceMac,
+    records.map((record) => getRingHistorySubmitDedupeKey(record))
+  );
 
-export const markUploadedRingHistorySubmitRecordsForDeviceAsync = (
-  deviceMac: string,
-  records: RingHistorySubmitRecord[]
-) => writeUploadedRingHistoryRecordKeysAsync(deviceMac, records.map((record) => getRingHistorySubmitDedupeKey(record)));
+export const markUploadedRingHistorySubmitRecordsForDeviceAsync = (deviceMac: string, records: RingHistorySubmitRecord[]) =>
+  writeUploadedRingHistoryRecordKeysAsync(
+    deviceMac,
+    records.map((record) => getRingHistorySubmitDedupeKey(record))
+  );
 
 const isRingHistorySubmitResponseSuccessful = (response: unknown) => {
   const payload = (response as any)?.data ?? response;
@@ -884,8 +812,7 @@ type SleepSegmentDraft = {
   end: number;
 };
 
-const clampSleepSampleSeconds = (value: number) =>
-  Math.min(SLEEP_MAX_SAMPLE_SECONDS, Math.max(SLEEP_MIN_SAMPLE_SECONDS, Math.floor(value)));
+const clampSleepSampleSeconds = (value: number) => Math.min(SLEEP_MAX_SAMPLE_SECONDS, Math.max(SLEEP_MIN_SAMPLE_SECONDS, Math.floor(value)));
 
 const getSleepTimelineSampleSeconds = (points: Array<{ time: number }>) => {
   const gaps = points
@@ -955,9 +882,7 @@ const clipSleepSegmentToMainSleepWindow = (segment: SleepSegmentDraft) => {
     });
 };
 
-export const buildRingHistorySleepSegmentRecords = (
-  records: RingHistorySubmitRecord[] = []
-): RingHistorySubmitRecord[] => {
+export const buildRingHistorySleepSegmentRecords = (records: RingHistorySubmitRecord[] = []): RingHistorySubmitRecord[] => {
   const points = records
     .map((record) => {
       const time = parseRecordTime(record.recordTime);
@@ -977,12 +902,7 @@ export const buildRingHistorySleepSegmentRecords = (
       const explicitEnd = parseRecordTime(point.record.endTime) || (durationMinutes ? point.time + durationMinutes * 60 : undefined);
       const next = points[index + 1];
       const nextGap = next ? next.time - point.time : 0;
-      const end =
-        explicitEnd && explicitEnd > point.time
-          ? explicitEnd
-          : next && nextGap > 0 && nextGap <= SLEEP_MAX_POINT_GAP_SECONDS
-            ? next.time
-            : point.time + sampleSeconds;
+      const end = explicitEnd && explicitEnd > point.time ? explicitEnd : next && nextGap > 0 && nextGap <= SLEEP_MAX_POINT_GAP_SECONDS ? next.time : point.time + sampleSeconds;
       return {
         state: point.state,
         start: point.time,
@@ -1075,12 +995,7 @@ export const isRingHistoryReadComplete = (receivedData: RingHistoryRecord[] = []
       if (Array.isArray(item.selectedFiles) && item.selectedFiles.length === 0) return true;
       return Array.isArray(item.files) && item.files.length === 0;
     }
-    if (
-      item.type === 'qkeer_v2_health_list' ||
-      item.type === 'qkeer_v2_last_data' ||
-      item.type === 'qkeer_v2_step_list' ||
-      item.type === 'qkeer_v2_sleep_list'
-    ) {
+    if (item.type === 'qkeer_v2_health_list' || item.type === 'qkeer_v2_last_data' || item.type === 'qkeer_v2_step_list' || item.type === 'qkeer_v2_sleep_list') {
       return Array.isArray(item.records);
     }
     return false;
@@ -1105,33 +1020,22 @@ const isRingHistorySleepSubmitRecord = (record: RingHistorySubmitRecord) => {
   const sourceType = String((record as Record<string, any>)?.sourceType || '').toLowerCase();
   if (sourceType === 'l19_sleep_segment' || sourceType.startsWith('rw_sleep')) return true;
   return Boolean(
-    record.sleepState != null ||
-      record.sleepType != null ||
-      record.sleepDuration != null ||
-      (record as Record<string, any>).sleepTime != null ||
-      record.startTime ||
-      record.endTime
+    record.sleepState != null || record.sleepType != null || record.sleepDuration != null || (record as Record<string, any>).sleepTime != null || record.startTime || record.endTime
   );
 };
 
 const isRingHistoryVitalRawRecord = (record: RingHistoryRecord) => {
   const typeText = getRecordTypeText(record);
   return Boolean(
-    normalizeHeartRateNumber(
-      getRecordValue(record, HEART_RATE_ALIASES) ??
-        getTypedHistoryNumber(record, [/heart[_-]?rate|(^|[_\-.])hr($|[_\-.])/, /heart_rate_raw/])
-    ) != null ||
-      normalizeHrvNumber(getRecordNumber(record, HRV_ALIASES) ?? getTypedHistoryNumber(record, [/hrv|rmssd/])) != null ||
-      normalizeBloodOxygenNumber(getRecordValue(record, BLOOD_OXYGEN_ALIASES)) != null ||
-      normalizeBloodOxygenNumber(
-        getTypedHistoryNumber(record, [/blood[_-]?oxygen|spo2|oxygen|(^|[_\-.])bo($|[_\-.])/, /blood_oxygen_raw/])
-      ) != null ||
-      /heart[_-]?rate|(^|[_\-.])hr($|[_\-.])|hrv|rmssd|blood[_-]?oxygen|spo2|oxygen/.test(typeText)
+    normalizeHeartRateNumber(getRecordValue(record, HEART_RATE_ALIASES) ?? getTypedHistoryNumber(record, [/heart[_-]?rate|(^|[_\-.])hr($|[_\-.])/, /heart_rate_raw/])) != null ||
+    normalizeHrvNumber(getRecordNumber(record, HRV_ALIASES) ?? getTypedHistoryNumber(record, [/hrv|rmssd/])) != null ||
+    normalizeBloodOxygenNumber(getRecordValue(record, BLOOD_OXYGEN_ALIASES)) != null ||
+    normalizeBloodOxygenNumber(getTypedHistoryNumber(record, [/blood[_-]?oxygen|spo2|oxygen|(^|[_\-.])bo($|[_\-.])/, /blood_oxygen_raw/])) != null ||
+    /heart[_-]?rate|(^|[_\-.])hr($|[_\-.])|hrv|rmssd|blood[_-]?oxygen|spo2|oxygen/.test(typeText)
   );
 };
 
-const isRingHistoryVitalSubmitRecord = (record: RingHistorySubmitRecord) =>
-  record.heartRate != null || record.hrv != null || record.spo2 != null;
+const isRingHistoryVitalSubmitRecord = (record: RingHistorySubmitRecord) => record.heartRate != null || record.hrv != null || record.spo2 != null;
 
 const getRingHistoryRawRecordBackfillSinceTimestamp = (record: RingHistoryRecord, lastReadTimestamp = 0) => {
   if (!lastReadTimestamp) return 0;
@@ -1165,9 +1069,7 @@ export const buildRingHistorySubmitRecords = (records: RingHistoryRecord[] = [],
       const sleepState = getSleepStateValue(record);
       const sleepDuration = getSleepDurationMinutes(record);
       const hasSleepPayload = sleepState != null || sleepDuration != null || isSleepHistoryRecord(record);
-      const rawTemperature =
-        getRecordNumber(record, TEMPERATURE_ALIASES) ??
-        getTypedHistoryNumber(record, [/temperature|temp|body[_-]?temp/]);
+      const rawTemperature = getRecordNumber(record, TEMPERATURE_ALIASES) ?? getTypedHistoryNumber(record, [/temperature|temp|body[_-]?temp/]);
       const sleepStartTime = hasSleepPayload
         ? getRingHistoryRecordTimeByAliases(record, [
             'startTime',
@@ -1199,11 +1101,7 @@ export const buildRingHistorySubmitRecords = (records: RingHistoryRecord[] = [],
           ])
         : undefined;
       const sleepDateRef = hasSleepPayload
-        ? resolveSleepDateRef(
-            getRecordValue(record, ['dateRef', 'date_ref', 'recordDate', 'record_date', 'day', 'date']),
-            sleepStartTime,
-            sleepEndTime
-          )
+        ? resolveSleepDateRef(getRecordValue(record, ['dateRef', 'date_ref', 'recordDate', 'record_date', 'day', 'date']), sleepStartTime, sleepEndTime)
         : undefined;
       const stepCount = getHistoryStepCountValue(record);
       const rawStepCount = getRwCurrentDayCumulativeStepCountValue(record);
@@ -1222,26 +1120,16 @@ export const buildRingHistorySubmitRecords = (records: RingHistoryRecord[] = [],
             }
           : {}),
         heartRate: normalizeHeartRateNumber(
-          getRecordValue(record, HEART_RATE_ALIASES) ??
-            getTypedHistoryNumber(record, [/heart[_-]?rate|(^|[_\-.])hr($|[_\-.])/, /heart_rate_raw/])
+          getRecordValue(record, HEART_RATE_ALIASES) ?? getTypedHistoryNumber(record, [/heart[_-]?rate|(^|[_\-.])hr($|[_\-.])/, /heart_rate_raw/])
         ),
-        hrv: normalizeHrvNumber(
-          getRecordNumber(record, HRV_ALIASES) ?? getTypedHistoryNumber(record, [/hrv|rmssd/])
-        ),
+        hrv: normalizeHrvNumber(getRecordNumber(record, HRV_ALIASES) ?? getTypedHistoryNumber(record, [/hrv|rmssd/])),
         spo2:
           normalizeBloodOxygenNumber(getRecordValue(record, BLOOD_OXYGEN_ALIASES)) ??
           normalizeBloodOxygenNumber(getTypedHistoryNumber(record, [/blood[_-]?oxygen|spo2|oxygen|(^|[_\-.])bo($|[_\-.])/, /blood_oxygen_raw/])),
-        stress: normalizeStressNumber(
-          getRecordNumber(record, STRESS_ALIASES) ?? getTypedHistoryNumber(record, [/stress|fatigue|(^|[_\-.])pressure($|[_\-.])/])
-        ),
-        bloodSugar: normalizeBloodSugarNumber(
-          getRecordValue(record, BLOOD_SUGAR_ALIASES) ??
-            getTypedHistoryNumber(record, [/blood[_-]?sugar|glucose|(^|[_\-.])bs($|[_\-.])/])
-        ),
-        systolic:
-          normalizeBloodPressurePart(getRecordNumber(record, SYSTOLIC_ALIASES), 50, 260) ?? bloodPressure.systolic,
-        diastolic:
-          normalizeBloodPressurePart(getRecordNumber(record, DIASTOLIC_ALIASES), 30, 180) ?? bloodPressure.diastolic,
+        stress: normalizeStressNumber(getRecordNumber(record, STRESS_ALIASES) ?? getTypedHistoryNumber(record, [/stress|fatigue|(^|[_\-.])pressure($|[_\-.])/])),
+        bloodSugar: normalizeBloodSugarNumber(getRecordValue(record, BLOOD_SUGAR_ALIASES) ?? getTypedHistoryNumber(record, [/blood[_-]?sugar|glucose|(^|[_\-.])bs($|[_\-.])/])),
+        systolic: normalizeBloodPressurePart(getRecordNumber(record, SYSTOLIC_ALIASES), 50, 260) ?? bloodPressure.systolic,
+        diastolic: normalizeBloodPressurePart(getRecordNumber(record, DIASTOLIC_ALIASES), 30, 180) ?? bloodPressure.diastolic,
         temperature: normalizeTemperatureNumber(rawTemperature) ?? getRwFallbackTemperature(record, rawTemperature),
         sleepState,
         sleepDuration,
@@ -1271,9 +1159,7 @@ export const buildRingHistorySubmitRecords = (records: RingHistoryRecord[] = [],
     })
     .filter((record) => Object.keys(record).some((key) => key !== 'recordTime') && record.recordTime);
 
-  const directSubmitRecords = submitRecords.filter((record) =>
-    shouldSubmitRingHistoryRecordAfterWindow(record, lastReadTimestamp)
-  );
+  const directSubmitRecords = submitRecords.filter((record) => shouldSubmitRingHistoryRecordAfterWindow(record, lastReadTimestamp));
   const sleepSegmentRecords = buildRingHistorySleepSegmentRecords(submitRecords).filter((record) =>
     shouldSubmitRingHistoryRecordAfterSince(record, getSleepSegmentBackfillSinceTimestamp(lastReadTimestamp))
   );
@@ -1375,10 +1261,7 @@ export const getRingSubmitDeviceMac = (userStore: any, isIOS: boolean, ...device
   const stableMac = getLegacyStableSubmitMac(allDeviceSources, userStore, isIOS);
   if (stableMac) return stableMac;
 
-  return (
-    (!isIOS ? (isColonSeparatedBleMac(info.deviceId) ? info.deviceId : '') || info.deviceId : '') ||
-    ''
-  );
+  return (!isIOS ? (isColonSeparatedBleMac(info.deviceId) ? info.deviceId : '') || info.deviceId : '') || '';
 };
 
 const getLegacyStableSubmitMac = (sources: Array<Record<string, any>>, userStore: any, isIOS: boolean) => {
@@ -1388,7 +1271,9 @@ const getLegacyStableSubmitMac = (sources: Array<Record<string, any>>, userStore
   }
   for (const source of sources) {
     const isRwSource = isRwSubmitDeviceSource(source);
-    const deviceId = String(source?.deviceId || source?.platformDeviceId || '').trim().toUpperCase();
+    const deviceId = String(source?.deviceId || source?.platformDeviceId || '')
+      .trim()
+      .toUpperCase();
     const sourceMac = String(source?.mac || '').trim();
     const sourceMacIsPlatformId = Boolean(isIOS && sourceMac && sourceMac.toUpperCase() === deviceId);
     candidates.push(
@@ -1396,9 +1281,7 @@ const getLegacyStableSubmitMac = (sources: Array<Record<string, any>>, userStore
       source?.normalMac,
       source?.advertis?.macInfo,
       sourceMacIsPlatformId ? '' : sourceMac,
-      isColonSeparatedBleMac(source?.uniMacId) && (!isIOS || String(source.uniMacId).trim().toUpperCase() !== deviceId)
-        ? source?.uniMacId
-        : '',
+      isColonSeparatedBleMac(source?.uniMacId) && (!isIOS || String(source.uniMacId).trim().toUpperCase() !== deviceId) ? source?.uniMacId : '',
       !isIOS && !isRwSource && isColonSeparatedBleMac(source?.deviceId) ? source?.deviceId : ''
     );
   }
@@ -1410,7 +1293,9 @@ const getLegacyStableSubmitMac = (sources: Array<Record<string, any>>, userStore
 
 const getRwStableSubmitMac = (device: Record<string, any> | null | undefined, isIOS: boolean) => {
   if (!device) return '';
-  const deviceId = String(device.deviceId || device.platformDeviceId || '').trim().toUpperCase();
+  const deviceId = String(device.deviceId || device.platformDeviceId || '')
+    .trim()
+    .toUpperCase();
   const sourceMac = String(device.mac || '').trim();
   const uniMacId = String(device.uniMacId || '').trim();
   const candidates = [
@@ -1418,7 +1303,10 @@ const getRwStableSubmitMac = (device: Record<string, any> | null | undefined, is
     device.deviceMac,
     device.normalMac,
     sourceMac && (!isIOS || sourceMac.toUpperCase() !== deviceId) ? sourceMac : '',
-    isColonSeparatedBleMac(uniMacId) && (!isIOS || uniMacId.toUpperCase() !== deviceId) ? uniMacId : ''
+    isColonSeparatedBleMac(uniMacId) && (!isIOS || uniMacId.toUpperCase() !== deviceId) ? uniMacId : '',
+    // Android 的 BLE deviceId 通常就是真实 MAC；冷启动恢复态可能只有 deviceId，
+    // 没有 mac/uniMacId/advertis.macInfo，这里补上兜底，避免历史上传被跳过。
+    !isIOS && isColonSeparatedBleMac(deviceId) ? deviceId : ''
   ];
   return candidates.map((value) => String(value || '').trim()).find(Boolean) || '';
 };

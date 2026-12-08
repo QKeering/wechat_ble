@@ -12,6 +12,7 @@ const { isV13 } = useAppearancePage();
 import { computed, ref, watch } from 'vue'
 import { useUserStore } from '@/stores/user'
 import { onLoad, onPullDownRefresh, onShow, onUnload } from '@dcloudio/uni-app'
+import { openPermissionSettings } from '@/utils/permissionSettings';
 import {
   acceptFamilyInvite,
   getFamilyDashboard,
@@ -293,6 +294,23 @@ const scanInviteCode = () => {
       }
       inviteCode.value = code
       loadInvitePreview(code)
+    },
+    fail: (error) => {
+      const errMsg = String((error as { errMsg?: string } | undefined)?.errMsg || '');
+      if (/cancel/i.test(errMsg)) return;
+      if (/auth\s*den(y|ied)/i.test(errMsg)) {
+        // Android/iOS App 首次拒绝相机权限后，再点扫码不会弹系统框，必须引导去设置。
+        uni.showModal({
+          title: '提示',
+          content: '相机权限被拒绝，无法使用扫码功能',
+          confirmText: '去设置',
+          success: (result) => {
+            if (result.confirm) openPermissionSettings();
+          }
+        });
+        return;
+      }
+      uni.showToast({ title: '扫码失败，请重试', icon: 'none' });
     },
   })
 }

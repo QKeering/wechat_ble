@@ -47,6 +47,16 @@ const isIosAppPlusOtaPlatform = () => {
   }
 };
 
+const isAppPlusOtaPlatform = () => {
+  try {
+    const info = uni.getSystemInfoSync() as { uniPlatform?: string };
+    const platform = `${info.uniPlatform || ''}`;
+    return platform === 'app-plus' || platform === 'app';
+  } catch {
+    return false;
+  }
+};
+
 type BleCharacteristicValueCallback = Parameters<typeof uni.onBLECharacteristicValueChange>[0];
 
 // App 端可能没有该 off* API，裸调用会抛错并打断 OTA 的清理流程。
@@ -60,6 +70,8 @@ const OTA_MTU_CALL_TIMEOUT_MS = 5000;
 const OTA_DISCOVER_TIMEOUT_MS = 5000;
 const OTA_NOTIFY_CALL_TIMEOUT_MS = 5000;
 const OTA_WRITE_CALL_TIMEOUT_MS = 8000;
+// 部分 Android ROM/基座在 MTU 协商后仍按较小值截断；无回复写的安全下限是 ATT 默认 23 - 3。
+const OTA_MIN_SAFE_WRITE_PAYLOAD_BYTES = 20;
 
 const withOtaTimeout = <T>(task: Promise<T>, timeoutMs: number, label: string): Promise<T> => {
   return new Promise<T>((resolve, reject) => {
@@ -97,6 +109,8 @@ export default class RingOTAManager {
   private expectedResponse = '';
   private responseTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly options: Required<RingOtaOptions>;
+  /** 实际可写入的分片大小：MTU 协商结果可能小于默认 237 字节。 */
+  private effectiveChunkSize: number;
 
   constructor(options: RingOtaOptions = {}) {
     const ios = isIosOtaPlatform();
@@ -104,6 +118,7 @@ export default class RingOTAManager {
     const requestedChunkSize = options.chunkSize ?? defaultChunkSize;
     const effectiveChunkSize = ios ? Math.min(requestedChunkSize, IOS_OTA_MAX_WRITE_PAYLOAD_BYTES) : requestedChunkSize;
     this.options = { ...DEFAULT_OPTIONS, ...options, chunkSize: effectiveChunkSize };
+    this.effectiveChunkSize = effectiveChunkSize;
   }
 
   public async start(deviceId: string, hexString: string, onProgress: RingOtaProgressCallback = () => {}): Promise<void> {
@@ -116,11 +131,7 @@ export default class RingOTAManager {
         throw new Error('Firmware parse failed: no valid partition');
       }
 
-      try {
-        await withOtaTimeout(Promise.resolve(uni.setBLEMTU({ deviceId: this.deviceId, mtu: this.options.mtu })), OTA_MTU_CALL_TIMEOUT_MS, 'OTA set MTU');
-      } catch (error) {
-        console.warn('[RingOTA] set MTU failed, continue with default MTU.', error);
-      }
+      await this.negotiateMtu();
 
       onProgress(12, 'initializing ota channel');
       // 部分 App 基座要求先发现特征值才能 notify/写；失败不阻断（Android 可直接写）。
@@ -244,7 +255,7 @@ export default class RingOTAManager {
     let packetCount = 0;
 
     while (offset < data.length) {
-      const end = Math.min(offset + this.options.chunkSize, data.length);
+      const end = Math.min(offset + this.effectiveChunkSize, data.length);
       const chunk = data.slice(offset, end);
       const nextOffset = offset + chunk.length;
       const nextPacketCount = packetCount + 1;
@@ -269,6 +280,51 @@ export default class RingOTAManager {
       packetCount = nextPacketCount;
       if (responseWait) await responseWait;
     }
+  }
+
+  private async negotiateMtu(): Promise<void> {
+    let setOk = false;
+    try {
+      await withOtaTimeout(Promise.resolve(uni.setBLEMTU({ deviceId: this.deviceId, mtu: this.options.mtu })), OTA_MTU_CALL_TIMEOUT_MS, 'OTA set MTU');
+      setOk = true;
+    } catch (error) {
+      console.warn('[RingOTA] set MTU failed, trying to read actual MTU.', error);
+    }
+
+    let negotiatedMtu = 0;
+    try {
+      negotiatedMtu = await withOtaTimeout(
+        new Promise<number>((resolve, reject) => {
+          const getBLEMTU = (uni as unknown as { getBLEMTU?: (options: Record<string, unknown>) => void }).getBLEMTU;
+          if (typeof getBLEMTU !== 'function') {
+            reject(new Error('getBLEMTU is not supported on this platform'));
+            return;
+          }
+          getBLEMTU({
+            deviceId: this.deviceId,
+            success: (result: { mtu?: number }) => resolve(Number(result?.mtu)),
+            fail: (error: { errMsg?: string }) => reject(new Error(error?.errMsg || 'get MTU failed'))
+          });
+        }),
+        OTA_MTU_CALL_TIMEOUT_MS,
+        'OTA get MTU'
+      );
+    } catch (error) {
+      console.warn('[RingOTA] get MTU failed, using platform default chunk size.', error);
+    }
+
+    if (Number.isFinite(negotiatedMtu) && negotiatedMtu > 3) {
+      this.effectiveChunkSize = Math.min(this.options.chunkSize, Math.max(OTA_MIN_SAFE_WRITE_PAYLOAD_BYTES, negotiatedMtu - 3));
+    } else if (!setOk && !isIosOtaPlatform()) {
+      // Android 上 setBLEMTU 失败且读不到实际 MTU 时，不能再按 237 字节发：
+      // 若链路仍是默认 23 字节 MTU，每个分片都会被截断或本地报错。
+      this.effectiveChunkSize = Math.min(this.options.chunkSize, OTA_MIN_SAFE_WRITE_PAYLOAD_BYTES);
+    }
+    console.info('[RingOTA] effective chunk size', {
+      chunkSize: this.effectiveChunkSize,
+      negotiatedMtu,
+      setOk
+    });
   }
 
   private discoverCharacteristics(): Promise<void> {
@@ -302,7 +358,14 @@ export default class RingOTAManager {
             this.notifyHandler = (res) => {
               if (res.deviceId !== this.deviceId) return;
 
-              const cleanHex = arrayBufferToHex(res.value as unknown as ArrayBuffer).toUpperCase();
+              const cleanHex = coerceNotificationHex(res.value).toUpperCase();
+              if (!cleanHex) {
+                console.warn('[RingOTA] unsupported notify value type.', {
+                  valueType: typeof res.value,
+                  isArrayBuffer: res.value instanceof ArrayBuffer
+                });
+                return;
+              }
               if (cleanHex.length >= 2 && !cleanHex.startsWith('00')) {
                 const descriptions: Record<string, string> = {
                   '66': 'CRC check failed',
@@ -367,6 +430,7 @@ export default class RingOTAManager {
 
   private writeCharacteristic(characteristicId: string, buffer: ArrayBuffer, noResponse = false): Promise<void> {
     const ios = isIosAppPlusOtaPlatform();
+    const appPlus = isAppPlusOtaPlatform();
     return withOtaTimeout(
       new Promise<void>((resolve, reject) => {
         let settled = false;
@@ -390,9 +454,10 @@ export default class RingOTAManager {
           finish(error instanceof Error ? error : new Error(String(error)));
           return;
         }
-        if (ios) {
-          // iOS App 的写回调可能完全不派发（设备实际已收到）。OTA 的正确性由
-          // 分组 ACK（0x87/0x85/0x83）兜底校验，这里先放行，避免每片空等 8 秒。
+        if (ios || (appPlus && noResponse)) {
+          // App 端（含部分 Android 基座）的 writeNoResponse 可能不派发写回调，设备实际
+          // 已收到。数据分片的正确性由分组 ACK（0x87/0x85/0x83）兜底校验，这里先放行，
+          // 避免每片空等 8 秒；有回复的命令写仍等待系统回调。
           finish();
         }
       }),
@@ -431,6 +496,44 @@ function concatBytes(left: Uint8Array, right: Uint8Array): Uint8Array {
 
 function arrayBufferToHex(buffer: ArrayBuffer): string {
   return Array.prototype.map.call(new Uint8Array(buffer), (byte: number) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * 不同 App 基座/平台会把 notify value 传成 ArrayBuffer、TypedArray、number[]
+ * 或 base64/hex 字符串；统一转成小写十六进制，避免 OTA 把真实 ACK 当设备错误。
+ */
+function coerceNotificationHex(value: unknown): string {
+  if (value instanceof ArrayBuffer) return arrayBufferToHex(value);
+  if (ArrayBuffer.isView(value)) {
+    const view = value as ArrayBufferView;
+    const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+    return Array.prototype.map.call(bytes, (byte: number) => byte.toString(16).padStart(2, '0')).join('');
+  }
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => Number(item))
+      .filter((item) => Number.isFinite(item))
+      .map((item) => item.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  if (typeof value === 'string') {
+    const text = value.trim();
+    if (!text) return '';
+    if (/^[0-9a-fA-F]+$/.test(text) && text.length % 2 === 0) return text.toLowerCase();
+    if (typeof atob === 'function') {
+      try {
+        const binary = atob(text);
+        let hex = '';
+        for (let index = 0; index < binary.length; index += 1) {
+          hex += binary.charCodeAt(index).toString(16).padStart(2, '0');
+        }
+        return hex;
+      } catch {
+        return '';
+      }
+    }
+  }
+  return '';
 }
 
 function sleep(ms: number): Promise<void> {

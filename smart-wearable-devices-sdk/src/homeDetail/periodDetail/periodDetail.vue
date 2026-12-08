@@ -97,7 +97,7 @@ import { useI18n } from '@/i18n';
 import { useAppearance } from "@/appearance/useAppearance";
 const {isV13}=useAppearance();
 import { computed, ref, watch } from 'vue';
-import { onLoad } from '@dcloudio/uni-app';
+import { onLoad, onBackPress } from '@dcloudio/uni-app';
 import { getGirlHealth, getHealthTempStats, getUserGirlHealthAll } from '@/common/api/homeDetail';
 import type { HealthTempStatItem, UserGirlHealthAllResponse } from '@/types/api/homeDetail';
 import { useUserStore } from '@/stores/user';
@@ -320,6 +320,15 @@ const editFormData = ref<{
 });
 
 const editModalRef = ref<any>(null);
+
+// Android 物理返回键：编辑弹窗打开时先关弹窗，而不是退出整个详情页。
+onBackPress(() => {
+  if (editModalRef.value?.isModalOpen?.()) {
+    editModalRef.value?.closeModal?.();
+    return true;
+  }
+  return false;
+});
 
 
 /** 一周 7 格：index 0=今天 -4 … index 4=今天 … index 6=今天 +2；实线/虚线后续接接口，当前写死 */

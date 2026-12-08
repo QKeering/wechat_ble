@@ -19,6 +19,29 @@ const openReference=()=>uni.navigateTo({url:`/pagesA/mines/v2Center?section=refe
 const openWeekReview=()=>uni.navigateTo({url:'/pagesA/mines/weekReview'});
 const referenceOpen=ref(false),feelingsOpen=ref(false),todayMoreOpen=ref(false),nextMode=ref<'choices'|'observe'>('choices');
 const panel = ref<'today' | 'explain' | 'next' | 'plan' | 'review'>('today');
+
+/** 供页面处理 Android 物理返回键：先退回今日主面板，而不是直接退出 Tab。 */
+const handleBack = () => {
+  if (panel.value !== 'today') {
+    panel.value = 'today';
+    return true;
+  }
+  if (referenceOpen.value) {
+    referenceOpen.value = false;
+    return true;
+  }
+  if (feelingsOpen.value) {
+    feelingsOpen.value = false;
+    return true;
+  }
+  if (todayMoreOpen.value) {
+    todayMoreOpen.value = false;
+    return true;
+  }
+  return false;
+};
+
+defineExpose({ handleBack });
 const panelPositions=new Map<string,number>();let panelRevision=0,resetPanelPosition=false;
 onUnmounted(()=>{panelRevision++;});
 watch(panel,async(next,previous)=>{if(next==='next')nextMode.value='choices';if(!resetPanelPosition)panelPositions.set(previous,Math.max(0,props.pageScrollTop||0));const id=++panelRevision;await nextTick();if(id===panelRevision)uni.pageScrollTo({scrollTop:panelPositions.get(next)||0,duration:0});});

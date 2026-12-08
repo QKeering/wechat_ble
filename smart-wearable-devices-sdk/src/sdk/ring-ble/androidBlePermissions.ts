@@ -16,10 +16,19 @@ import { appendRingDiagnosticLog } from '@/utils/ringDiagnosticLog';
  * 连一句提示都不会弹 —— 症状与「扫描功能整个坏掉」完全一样。
  */
 
-export const ANDROID_BLE_RUNTIME_PERMISSIONS = ['android.permission.BLUETOOTH_SCAN', 'android.permission.BLUETOOTH_CONNECT', 'android.permission.ACCESS_FINE_LOCATION'];
+/** Android 12（API 31）起改用 BLUETOOTH_SCAN / BLUETOOTH_CONNECT；之前版本只需定位权限。 */
+const ANDROID_12_API_LEVEL = 31;
+const ANDROID_PERMISSION_GRANTED = 0;
+/**
+ * 权限回调在部分机型上可能很晚才到（甚至用户读完说明才点允许）。这里不能用短超时
+ * 直接放行，否则扫描会在授权完成前启动，Android 12+ 会静默返回空列表。
+ */
+const ANDROID_PERMISSION_REQUEST_TIMEOUT_MS = 30000;
 
-/** 部分机型（尤其已授权）回调可能不触发，超时放行，避免卡住连接流程 */
-const ANDROID_PERMISSION_REQUEST_TIMEOUT_MS = 2000;
+const ANDROID_BLUETOOTH_PERMISSIONS = ['android.permission.BLUETOOTH_SCAN', 'android.permission.BLUETOOTH_CONNECT'];
+const ANDROID_LOCATION_PERMISSIONS = ['android.permission.ACCESS_FINE_LOCATION', 'android.permission.ACCESS_COARSE_LOCATION'];
+/** 兼容导出：旧调用方若需要完整数组，仍可拿到 Android 12+ 的集合。 */
+export const ANDROID_BLE_RUNTIME_PERMISSIONS = [...ANDROID_BLUETOOTH_PERMISSIONS, ...ANDROID_LOCATION_PERMISSIONS];
 
 const DIAGNOSTIC_SOURCE = 'ANDROID BLE';
 
@@ -32,6 +41,7 @@ interface AndroidPermissionRequestResult {
 type PlusAndroid = {
   requestPermissions?: (permissions: string[], success?: (result?: AndroidPermissionRequestResult) => void, error?: () => void) => void;
   invoke?: (...args: any[]) => any;
+  importClass?: (className: string) => any;
   runtimeMainActivity?: () => any;
 };
 
@@ -70,32 +80,82 @@ const inspectAndroidLocationService = (): AndroidLocationServiceState => {
   return 'unknown';
 };
 
+const resolveAndroidSdkInt = (): number => {
+  // #ifdef APP-PLUS
+  try {
+    const android = getPlusAndroid();
+    const version = android?.importClass?.('android.os.Build$VERSION');
+    const sdkInt = Number(version?.SDK_INT);
+    if (Number.isFinite(sdkInt) && sdkInt > 0) return sdkInt;
+  } catch {
+    // 反射失败时用系统版本号兜底
+  }
+  try {
+    // Android 12 = API 31；低版本只需定位权限，避免请求不存在的 BLUETOOTH_SCAN。
+    const osVersion = Number.parseInt(`${uni.getSystemInfoSync().osVersion || ''}`, 10);
+    if (Number.isFinite(osVersion) && osVersion > 0) {
+      return osVersion >= 12 ? ANDROID_12_API_LEVEL : 30;
+    }
+  } catch {
+    // 取不到版本号时按新版权限模型处理（manifest 已显式 targetSdkVersion 34）
+  }
+  // #endif
+  return ANDROID_12_API_LEVEL;
+};
+
+/** Android 12+ 才需要扫描/连接权限；旧版本用定位权限放行 BLE 扫描。 */
+const resolveRequiredPermissions = (sdkInt: number): string[] => {
+  if (sdkInt >= ANDROID_12_API_LEVEL) return [...ANDROID_BLUETOOTH_PERMISSIONS, ...ANDROID_LOCATION_PERMISSIONS];
+  return [...ANDROID_LOCATION_PERMISSIONS];
+};
+
+const isAndroidPermissionGranted = (permission: string): boolean => {
+  // #ifdef APP-PLUS
+  try {
+    const android = getPlusAndroid();
+    const activity = android?.runtimeMainActivity?.();
+    if (typeof android?.invoke === 'function' && activity) {
+      return android.invoke(activity, 'checkSelfPermission', permission) === ANDROID_PERMISSION_GRANTED;
+    }
+  } catch {
+    // 反射失败按未授予处理，交由 requestPermissions 再走一次
+  }
+  // #endif
+  return false;
+};
+
+const reportLocationServiceIfNeeded = () => {
+  const locationState = inspectAndroidLocationService();
+  appendRingDiagnosticLog(DIAGNOSTIC_SOURCE, 'android-location-service-state', { state: locationState });
+  if (locationState === 'disabled') {
+    uni.showToast({ title: '请打开手机定位服务，否则搜不到设备', icon: 'none', duration: 3000 });
+  }
+};
+
 /**
  * 权限被拒时 Android 12+ 会静默返回空扫描结果，用户看到的只是「搜索不到设备」，
  * 完全看不出原因；所以拒绝必须提示出来，否则故障不可见。
  *
  * @returns 权限是否齐全
  */
-const reportAndroidBlePermissionResult = (result?: AndroidPermissionRequestResult): boolean => {
+const reportAndroidBlePermissionResult = (result: AndroidPermissionRequestResult | undefined, required: string[]): boolean => {
   if (!result) return false;
   const granted = Array.isArray(result.granted) ? result.granted : [];
-  const missing = ANDROID_BLE_RUNTIME_PERMISSIONS.filter((item) => !granted.includes(item));
+  const missing = required.filter((item) => !granted.includes(item));
   if (!missing.length) {
     appendRingDiagnosticLog(DIAGNOSTIC_SOURCE, 'android-ble-permission-granted', { granted });
-    const locationState = inspectAndroidLocationService();
-    appendRingDiagnosticLog(DIAGNOSTIC_SOURCE, 'android-location-service-state', { state: locationState });
-    if (locationState === 'disabled') {
-      uni.showToast({ title: '请打开手机定位服务，否则搜不到设备', icon: 'none', duration: 3000 });
-    }
+    reportLocationServiceIfNeeded();
     return true;
   }
   const deniedAlways = Array.isArray(result.deniedAlways) ? result.deniedAlways : [];
   appendRingDiagnosticLog(DIAGNOSTIC_SOURCE, 'android-ble-permission-denied', { missing, deniedAlways });
-  uni.showToast({
-    title: deniedAlways.length ? '蓝牙权限已被永久拒绝，请在系统设置中开启后重试' : '需要蓝牙权限才能搜索设备，请允许后重试',
-    icon: 'none',
-    duration: 3000
-  });
+  const missingBluetooth = missing.some((item) => ANDROID_BLUETOOTH_PERMISSIONS.includes(item));
+  const message = deniedAlways.length
+    ? '蓝牙权限已被永久拒绝，请在系统设置中开启后重试'
+    : missingBluetooth
+      ? '需要蓝牙权限才能搜索设备，请允许后重试'
+      : '需要定位权限才能搜索蓝牙设备，请允许后重试';
+  uni.showToast({ title: message, icon: 'none', duration: 3000 });
   return false;
 };
 
@@ -109,6 +169,14 @@ export const ensureAndroidBleRuntimePermissions = (): Promise<void> => {
     // 无法确认平台时放行，交给 openBluetoothAdapter 报错
   }
   if (platform === 'android') {
+    const required = resolveRequiredPermissions(resolveAndroidSdkInt());
+    // 已授权时不要再等回调：部分机型对已授予的权限不触发 requestPermissions 回调。
+    if (required.every(isAndroidPermissionGranted)) {
+      appendRingDiagnosticLog(DIAGNOSTIC_SOURCE, 'android-ble-permission-already-granted', { required });
+      reportLocationServiceIfNeeded();
+      return Promise.resolve();
+    }
+
     const requestPermissions = getPlusAndroid()?.requestPermissions;
     if (typeof requestPermissions === 'function') {
       return new Promise<void>((resolve) => {
@@ -118,17 +186,34 @@ export const ensureAndroidBleRuntimePermissions = (): Promise<void> => {
           settled = true;
           resolve();
         };
-        // 授权回调可能晚于超时触发，因此提示与日志不参与 settled 判定。
+        // 超时只作为兜底：重新检查系统授权状态并提示，避免用户没点按钮时流程永久卡住。
+        const timeoutTimer = setTimeout(() => {
+          if (settled) return;
+          const grantedNow = required.filter(isAndroidPermissionGranted);
+          appendRingDiagnosticLog(DIAGNOSTIC_SOURCE, 'android-ble-permission-timeout', {
+            required,
+            granted: grantedNow,
+            elapsedMs: ANDROID_PERMISSION_REQUEST_TIMEOUT_MS
+          });
+          if (grantedNow.length === required.length) {
+            reportLocationServiceIfNeeded();
+          } else {
+            uni.showToast({ title: '需要蓝牙/定位权限才能搜索设备，请在系统设置中开启后重试', icon: 'none', duration: 3000 });
+          }
+          finish();
+        }, ANDROID_PERMISSION_REQUEST_TIMEOUT_MS);
+
         const handleResult = (result?: AndroidPermissionRequestResult) => {
-          reportAndroidBlePermissionResult(result);
+          reportAndroidBlePermissionResult(result, required);
+          clearTimeout(timeoutTimer);
           finish();
         };
         try {
-          requestPermissions(ANDROID_BLE_RUNTIME_PERMISSIONS, handleResult, () => handleResult());
+          requestPermissions(required, handleResult, () => handleResult());
         } catch {
+          clearTimeout(timeoutTimer);
           finish();
         }
-        setTimeout(finish, ANDROID_PERMISSION_REQUEST_TIMEOUT_MS);
       });
     }
   }

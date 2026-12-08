@@ -238,9 +238,20 @@ const chooseImage = () => {
     if (/cancel/i.test(message) && !/auth|privacy|permission/i.test(message)) return;
     const declaration = /not.*declared|privacy agreement/i.test(message) || detail?.errno === 112;
     const denied = /auth|permission|deny|denied|privacy/i.test(message);
+    // 该页面也会在 Android/iOS App 内打开，不能再引导用户去微信设置里找权限。
+    let isAppRuntime = false;
+    try {
+      const platform = `${uni.getSystemInfoSync().uniPlatform || ''}`;
+      isAppRuntime = platform === 'app-plus' || platform === 'app';
+    } catch {
+      // 取不到平台信息时按小程序文案处理
+    }
+    const deniedGuide = isAppRuntime
+      ? '请在系统设置中允许本应用使用相机和相册，再返回重试。'
+      : '请检查微信中的小程序权限，以及 iPhone「设置 → 微信」中的相机和照片权限，再返回重试。';
     const content = declaration
       ? '小程序拍照权限配置尚未完善，请反馈客服处理后重试。'
-      : denied ? '请检查微信中的小程序权限，以及 iPhone「设置 → 微信」中的相机和照片权限，再返回重试。'
+      : denied ? deniedGuide
       : '未能打开相机或相册，请重新尝试；若仍失败，请更新微信后再试。';
     recognitionMessage.value = content;
     uni.showModal({ title: '无法选择照片', content, showCancel: false });

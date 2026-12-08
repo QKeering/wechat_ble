@@ -111,10 +111,13 @@
 		computed: {
 			statusBarHeight() {
 				const info = this.$uv.sys()
-				return info.statusBarHeight
+				// 部分安卓基座/机型会返回 0 或 undefined；不留最小值会让标题压到状态栏。
+				return Math.max(24,
+					info.statusBarHeight
 					|| (info.safeArea && info.safeArea.top)
 					|| (info.safeAreaInsets && info.safeAreaInsets.top)
 					|| 0
+				)
 			},
 			getBgColor(){
 				const style = {};
