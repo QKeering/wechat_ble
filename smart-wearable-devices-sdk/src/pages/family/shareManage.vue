@@ -100,7 +100,7 @@ async function createInvite() {
   if(phone&&!/^1[0-9]{10}$/.test(phone)){uni.showToast({title:'请填写11位接收人手机号或留空',icon:'none'});return;}
   inviting.value = true;
   try{
-    const cap:any=await (uni as any).$uv.http.get('/app/family/invite/capabilities',{}, {custom:{toast:false,catch:true}});
+    const cap:any=await (uni as any).$uv.http.get('/app/family/invite/capabilities',{custom:{toast:false,catch:true}});
     if(id!==revision||session!==owner())return;
     if(cap?.scopeProtocol!=='family-scope-v1')throw Error('unsupported');
   }catch{if(id===revision){inviting.value=false;uni.showToast({title:'后台暂不支持自选范围，请更新后重试',icon:'none'});}return;}

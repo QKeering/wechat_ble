@@ -17,7 +17,7 @@ async function load() {
   if (!user.token) { message.value = '请登录后核对小轻服务资格'; return; }
   const id = revision, session = owner(); loading.value = true;
   try {
-    const value: any = await (uni as any).$uv.http.get('/h5/xiaoqing/v3/wechat-connection', {}, { custom: { toast: false, catch: true } });
+    const value: any = await (uni as any).$uv.http.get('/h5/xiaoqing/v3/wechat-connection', { custom: { toast: false, catch: true } });
     if (id !== revision || session !== owner()) return;
     if (!['configured', 'not_configured'].includes(value?.state)||value.accountAssociation!=='not_verified'||value.healthSharing!==false||value.subscription!=='not_requested'||value.delivery!=='unknown'||(value.state==='not_configured'&&(value.corpId!==''||value.url!==''))) throw Error('尚未获得明确连接状态');
     if (value.state === 'configured' && (typeof value.corpId!=='string'||typeof value.url!=='string'||!/^ww[a-zA-Z0-9]{8,64}$/.test(value.corpId) || !/^https:\/\/work\.weixin\.qq\.com\/kfid\/[a-zA-Z0-9_-]+$/.test(value.url))) throw Error('客服入口暂不可用');
