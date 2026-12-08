@@ -19,8 +19,17 @@ export const phoneLogin = (params, config = {}) => uni.$uv.http.post('/app/login
 export const getPhoneCode = (params, config = {}) => uni.$uv.http.post('/app/login/getPhoneCode', params, config);
 /**
  * 获取隐私政策
+ * App 端（APP-PLUS）使用商店公开的隐私政策（APP_STORE_PRIVACY），与 Play/App Store
+ * 上填写的隐私政策 URL 保持一致；小程序端继续使用 APP_SYSTEM_PRIVACY。
  */
-export const privacyPolicy = (params, config = {}) => uni.$uv.http.get('/app/login/privacyPolicy', params, config);
+export const privacyPolicy = (params, config = {}) => {
+  // #ifdef APP-PLUS
+  return uni.$uv.http.get('/app/login/privacyPolicy', { ...params, scope: 'app' }, config);
+  // #endif
+  // #ifndef APP-PLUS
+  return uni.$uv.http.get('/app/login/privacyPolicy', params, config);
+  // #endif
+};
 /**
  * 获取隐私政策
  */

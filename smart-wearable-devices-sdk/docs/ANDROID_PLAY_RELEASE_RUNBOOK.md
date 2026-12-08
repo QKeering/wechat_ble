@@ -48,6 +48,8 @@ Google Play 后台必填两个公开 URL，后端已在 `master` 实现（2026-1
    （`GET /app/privacy-policy`，无需登录，中英文）。
    - 内容优先读取 `sys_configuration.APP_STORE_PRIVACY`，未配置时使用内置的
      App/小程序通用政策；与小程序 `APP_SYSTEM_PRIVACY` 分开维护。
+   - App 登录页的《隐私政策》通过 `scope=app` 读取同一个 `APP_STORE_PRIVACY`，
+     与公开页保持一致；小程序端不带 scope。
 2. **账号删除 URL**：`https://sh.qkeering.com/app/account-deletion`
    （`GET /app/account-deletion`，无需登录，中英文），说明 App 内注销路径
    （我的 → 个人信息 → 注销账号）、无法登录时的申请方式、15 个工作日处理
@@ -59,7 +61,9 @@ Google Play 后台必填两个公开 URL，后端已在 `master` 实现（2026-1
 「App 内在线反馈」，不建议这样提交审核。
 
 审核专用账号（固定验证码）与上述页面的运维说明见
-`admin_fastapi/docs/APP_STORE_REVIEW_AND_DELETION_20261208.md`。
+`admin_fastapi/docs/APP_STORE_REVIEW_AND_DELETION_20261208.md`。注意固定码必须是
+**6 位数字**、手机号必须是 **`1[3-9]` 开头的 11 位大陆号码**（App 登录页会先做
+这两项校验），且必须使用专门号码。
 
 ## 4. 权限与 Play 政策
 
