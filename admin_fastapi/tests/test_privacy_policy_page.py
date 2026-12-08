@@ -48,6 +48,12 @@ class PrivacyPolicyPageTests(unittest.TestCase):
         self.assertNotIn("<script>alert(1)</script>", body)
         self.assertIn("&lt;script&gt;", body)
 
+    def test_contact_email_is_escaped_everywhere(self):
+        with patch.object(settings, "app_public_contact_email", 'x"<b>@example.com'):
+            body = privacy_policy_html()
+        self.assertNotIn("<b>", body)
+        self.assertIn("&lt;b&gt;", body)
+
     def test_links_to_account_deletion_page(self):
         body = privacy_policy_html()
         self.assertIn('href="/app/account-deletion"', body)

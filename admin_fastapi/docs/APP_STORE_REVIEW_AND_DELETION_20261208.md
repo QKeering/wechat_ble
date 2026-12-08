@@ -41,8 +41,8 @@ WHERE phone='审核手机号' AND del_flag=0;
 ```
 
 Play Console「App access」需要填写：手机号、固定验证码、登录步骤（手机号登录 →
-输入验证码 → 勾选用户协议），并说明戒指设备需要真机，审核可观看演示视频或跳过
-绑定体验其余功能。
+直接输入固定验证码，无需点击「获取验证码」→ 勾选用户协议），并说明戒指设备需要
+真机，审核可观看演示视频或跳过绑定体验其余功能。
 
 ## 2. 账号删除网页 URL
 
@@ -62,6 +62,9 @@ Play Console「App access」需要填写：手机号、固定验证码、登录�
 App 端登录页的《隐私政策》通过 `GET /app/login/privacyPolicy?scope=app` 读取
 同一个 `APP_STORE_PRIVACY`，与 Play 上的公开页保持一致；小程序端不带 `scope`
 参数，继续读 `APP_SYSTEM_PRIVACY`，互不影响。这两个键都可独立维护。
+
+《用户协议》同理：App 端带 `scope=app` 读取 `APP_STORE_USER_AGREEMENT`（默认文案
+已改为“App 及微信小程序”通用表述），小程序端继续读 `APP_SYSTEM_USER`。
 
 运营方信息通过环境变量配置（未配置时显示通用文案与 App 内在线反馈入口）：
 

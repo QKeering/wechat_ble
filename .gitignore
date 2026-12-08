@@ -12,6 +12,7 @@ venv/
 admin_fastapi/.env
 admin_fastapi/logs/
 admin_fastapi/uploads/
+admin_fastapi/*.db
 *.log
 
 # Node / frontend

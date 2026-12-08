@@ -68,12 +68,50 @@ def privacy_policy_source(scope: str | None) -> tuple[str, str]:
     return "APP_SYSTEM_PRIVACY", DEFAULT_PRIVACY_POLICY
 
 
+DEFAULT_USER_AGREEMENT = """
+<h2>QKeer智能指环用户协议</h2>
+<p>欢迎使用 QKeer智能指环小程序。请您在使用本服务前仔细阅读并理解本协议。</p>
+<h3>一、服务内容</h3>
+<p>本小程序为用户提供智能指环设备连接、健康数据同步、健康指标展示、趋势分析和相关辅助功能。</p>
+<h3>二、账号与使用规范</h3>
+<p>您应保证提交的信息真实、准确，并妥善保管账号及设备。您不得利用本服务从事违法违规或损害他人合法权益的行为。</p>
+<h3>三、健康数据说明</h3>
+<p>本服务展示的健康数据和评分仅用于日常健康管理参考，不作为医学诊断、治疗或用药依据。如您身体不适，请及时咨询专业医疗机构。</p>
+<h3>四、设备与网络</h3>
+<p>部分功能依赖蓝牙、网络连接和智能指环设备状态。因设备未连接、网络异常、系统权限限制等原因，可能导致部分功能暂时不可用。</p>
+<h3>五、协议变更</h3>
+<p>我们可能根据服务调整更新本协议。更新后继续使用本服务，即视为您已理解并接受更新内容。</p>
+"""
+
+
+DEFAULT_APP_USER_AGREEMENT = """
+<h2>QKeer 智能指环用户协议</h2>
+<p>欢迎使用 QKeer 智能指环 App 及微信小程序（以下统称“本服务”）。请您在使用本服务前仔细阅读并理解本协议。</p>
+<h3>一、服务内容</h3>
+<p>本服务为用户提供智能指环设备连接、健康数据同步、健康指标展示、趋势分析和相关辅助功能。</p>
+<h3>二、账号与使用规范</h3>
+<p>您应保证提交的信息真实、准确，并妥善保管账号及设备。您不得利用本服务从事违法违规或损害他人合法权益的行为。</p>
+<h3>三、健康数据说明</h3>
+<p>本服务展示的健康数据和评分仅用于日常健康管理参考，不作为医学诊断、治疗或用药依据。如您身体不适，请及时咨询专业医疗机构。</p>
+<h3>四、设备与网络</h3>
+<p>部分功能依赖蓝牙、网络连接和智能指环设备状态。因设备未连接、网络异常、系统权限限制等原因，可能导致部分功能暂时不可用。</p>
+<h3>五、协议变更</h3>
+<p>我们可能根据服务调整更新本协议。更新后继续使用本服务，即视为您已理解并接受更新内容。</p>
+"""
+
+
+def user_agreement_source(scope: str | None) -> tuple[str, str]:
+    if str(scope or "").strip().lower() == "app":
+        return "APP_STORE_USER_AGREEMENT", DEFAULT_APP_USER_AGREEMENT
+    return "APP_SYSTEM_USER", DEFAULT_USER_AGREEMENT
+
+
 def public_contact_text() -> tuple[str, str]:
-    """Return (html, plain text) contact channels for the public legal pages."""
+    """Return (html, escaped plain text) contact channels for public pages."""
     email = str(settings.app_public_contact_email or "").strip()
     if email:
         safe_email = html_escape(email)
-        return f'<a href="mailto:{safe_email}">{safe_email}</a>', email
+        return f'<a href="mailto:{safe_email}">{safe_email}</a>', safe_email
     return "App 内「我的 → 在线反馈」", "Me → Feedback in the app"
 
 

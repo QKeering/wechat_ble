@@ -1,3 +1,5 @@
+import logging
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -118,6 +120,17 @@ class Settings(BaseSettings):
 
     cors_origins: str = Field(default="*")
     upload_dir: str = "upload"
+
+    def model_post_init(self, __context) -> None:
+        # The app login page enforces these formats before calling the API, so a
+        # misconfigured review account would silently block reviewers.
+        if not self.app_review_login_enabled:
+            return
+        logger = logging.getLogger(__name__)
+        if not re.fullmatch(r"1[3-9]\d{9}", self.app_review_login_phone.strip()):
+            logger.warning("APP_REVIEW_LOGIN_PHONE must be a mainland 11-digit mobile number")
+        if not re.fullmatch(r"\d{6}", self.app_review_login_code.strip()):
+            logger.warning("APP_REVIEW_LOGIN_CODE must be exactly 6 digits")
 
     @property
     def cors_origin_list(self) -> list[str]:
