@@ -59,6 +59,26 @@ if (!abiFilters.includes('arm64-v8a')) {
 if (!versionName) fail('versionName 缺失');
 if (!Number.isInteger(versionCode) || versionCode <= 0) fail(`versionCode 必须是正整数，当前为 ${manifest.versionCode}`);
 
+const androidVersionPath = path.join(root, 'android-version.json');
+let androidVersion;
+try {
+  androidVersion = readJson(androidVersionPath);
+} catch (error) {
+  fail(`缺少或无法解析 android-version.json（Android 必须使用独立版本号，与 iOS 分开递增）: ${error.message}`);
+}
+const androidVersionName = `${androidVersion.versionName || ''}`;
+const androidVersionCode = Number(androidVersion.versionCode);
+if (!androidVersionName) fail('android-version.json 缺少 versionName');
+if (!Number.isInteger(androidVersionCode) || androidVersionCode <= 0) {
+  fail(`android-version.json 的 versionCode 必须是正整数，当前为 ${androidVersion.versionCode}`);
+}
+if (androidVersionCode <= versionCode) {
+  fail(
+    `android-version.json 的 versionCode (${androidVersionCode}) 必须大于 src/manifest.json 的 ${versionCode}，` +
+      '否则 Android 会在 iOS 用完的号段里递增，无法保证独立'
+  );
+}
+
 const requiredPermissions = [
   'android.permission.BLUETOOTH_SCAN',
   'android.permission.BLUETOOTH_CONNECT',
@@ -113,7 +133,8 @@ warn('16 KB page size（Google Play 对 targetSdk >= 35 的要求）无法在 JS
 console.log('Android / Google Play 发布预检');
 console.log(`  manifest: ${manifestPath}`);
 console.log(`  包名: ${android.package || '(缺失)'}`);
-console.log(`  versionName: ${versionName || '(缺失)'}, versionCode: ${manifest.versionCode || '(缺失)'}`);
+console.log(`  versionName: ${versionName || '(缺失)'}, versionCode: ${manifest.versionCode || '(缺失)'}（iOS 出包用）`);
+console.log(`  Android 出包版本: ${androidVersionName} (${androidVersionCode})`);
 console.log(`  targetSdkVersion: ${android.targetSdkVersion || '(缺失)'}, minSdkVersion: ${android.minSdkVersion || '(缺失)'}`);
 console.log(`  abiFilters: ${JSON.stringify(abiFilters)}`);
 console.log(`  权限数: ${permissions.length}`);

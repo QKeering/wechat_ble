@@ -26,10 +26,19 @@
    `qkeer-smartring.keystore`（别名 `qkeer-smartring`，密码在 `.keystore-password.txt`，
    两者都不入库；务必离线备份）。
 3. 上传密钥只用于上传 AAB，Play 会用应用签名密钥重新签名。
-4. `versionCode` 每次上传必须递增。**当前 iOS 与 Android 共用 `1.0.3 / 14`**；
-   一旦开始向 Play 上传，每次 iOS 上传也会消耗 versionCode，建议尽快确定
-   Android 独立递增策略（例如 CI/打包脚本在 Android 出包前临时写入更大的
-   versionCode），否则两边发布节奏会互相卡住。
+4. **Android 版本号与 iOS 完全分开**：
+   - Android 版本以 `smart-wearable-devices-sdk/android-version.json` 为准；
+     `src/manifest.json` 的 `versionName/versionCode` 只服务于 iOS 出包。
+   - `npm run build:app:android` 用 `android-version.json` 构建，并把版本写入
+     `dist/build/app/manifest.json` 的 `version`（HBuilderX 云打包读取它）；
+     构建成功后自动把 `versionCode` +1，保证每次 Play 上传不重复。
+   - 本地重复构建用 `npm run build:app:android -- --no-bump`，不消耗版本号。
+   - 改 Android 版本名称：`npm run android:version -- set-name 1.0.4`；
+     手动指定下一个版本号：`npm run android:version -- set-code 10100`；
+     查看当前值：`npm run android:version`。
+   - `android-version.json` 的改动要随发版提交，否则下次会重复使用同一个
+     versionCode，被 Play 拒绝。
+   - 起始值为 `1.0.3 / 10000`，与 iOS 的号段（当前 `1.0.3 / 14`）彻底分开。
 
 ## 3. 隐私政策与账号删除页（当前阻塞项）
 
@@ -117,8 +126,9 @@ find native-libs -name '*.so' -exec readelf -l {} \; | grep -E 'LOAD|Align'
 ## 8. 出包流程
 
 1. `npm run type-check && npm run i18n:check && npm run check:android-packaging`
-2. `npm run build:app`
+2. `npm run build:app:android`（打印本次 Android 版本；成功后 versionCode 自动 +1）
 3. HBuilderX 导入 `dist/build/app`，发行 → 原生 App-云打包：
+   - 确认打包界面的版本名称/版本号与第 2 步打印的一致（dist manifest 已写入）。
    - 选择 Google Play / AAB 渠道（没有该选项时升级 HBuilderX；4.87 已支持较新 targetSdk）。
    - 使用上传密钥 `qkeer-smartring.keystore`（别名、密码见本地文件）。
    - 确认打包参数里 `targetSdkVersion=36`、`minSdkVersion=21`、`arm64-v8a`。
