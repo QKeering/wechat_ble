@@ -35,6 +35,10 @@ class OpenIdPlaceholderTests(unittest.TestCase):
             db.execute('INSERT INTO app_user(id, phone, open_id) VALUES(200, ?, ?)', (phone, open_id))
             return {'id': 200, 'phone': phone}
         self.ns = {'text': lambda sql: sql, 'AppAuthError': ValueError,
+            'ensure_account_active': lambda user: None,
+            'is_review_login_phone': lambda phone: False,
+            'is_review_login': lambda phone, code: False,
+            'constant_time_equals': lambda a, b: str(a or '') == str(b or ''),
             'user_by_phone': by_phone, 'user_by_open_id': lambda *a: None,
             'user_by_id': lambda db, uid: {'id': uid}, 'create_user': create,
             'record_login': lambda *a: None, 'create_token': lambda redis, user: user['id'],

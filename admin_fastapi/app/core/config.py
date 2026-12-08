@@ -127,10 +127,10 @@ class Settings(BaseSettings):
         if not self.app_review_login_enabled:
             return
         logger = logging.getLogger(__name__)
-        if not re.fullmatch(r"1[3-9]\d{9}", self.app_review_login_phone.strip()):
-            logger.warning("APP_REVIEW_LOGIN_PHONE must be a mainland 11-digit mobile number")
-        if not re.fullmatch(r"\d{6}", self.app_review_login_code.strip()):
-            logger.warning("APP_REVIEW_LOGIN_CODE must be exactly 6 digits")
+        if not re.fullmatch(r"1[3-9][0-9]{9}", self.app_review_login_phone.strip()):
+            logger.error("APP_REVIEW_LOGIN_PHONE must be a mainland 11-digit mobile number")
+        if not re.fullmatch(r"[0-9]{6}", self.app_review_login_code.strip()):
+            logger.error("APP_REVIEW_LOGIN_CODE must be exactly 6 ASCII digits")
 
     @property
     def cors_origin_list(self) -> list[str]:
