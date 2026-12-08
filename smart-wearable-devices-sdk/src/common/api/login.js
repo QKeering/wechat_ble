@@ -31,6 +31,15 @@ export const privacyPolicy = (params, config = {}) => {
   // #endif
 };
 /**
- * 获取隐私政策
+ * 获取用户协议
+ * App 端（APP-PLUS）使用 App/小程序通用协议（APP_STORE_USER_AGREEMENT），
+ * 小程序端继续使用 APP_SYSTEM_USER。
  */
-export const userAgreement = (params, config = {}) => uni.$uv.http.get('/app/login/userAgreement', params, config);
+export const userAgreement = (params, config = {}) => {
+  // #ifdef APP-PLUS
+  return uni.$uv.http.get('/app/login/userAgreement', { ...params, scope: 'app' }, config);
+  // #endif
+  // #ifndef APP-PLUS
+  return uni.$uv.http.get('/app/login/userAgreement', params, config);
+  // #endif
+};
