@@ -36,8 +36,6 @@ from app.services import ai_growth, ai_lab, app_auth, family, health, ring_size_
 from app.services.crud import camelize_dict, clean_payload, get_row, get_table, list_rows
 from app.services.public_pages import (
     DEFAULT_APP_PRIVACY_POLICY,
-    DEFAULT_PRIVACY_POLICY,
-    DEFAULT_USER_AGREEMENT,
     account_deletion_html,
     privacy_policy_html,
     privacy_policy_source,
@@ -3595,7 +3593,7 @@ async def phone_login(request: Request, db: Session = Depends(get_db), redis: Re
             open_id,
             request_ip(request),
         )
-        return success({"token": token}, "鐧诲綍鎴愬姛")
+        return success({"token": token}, "登录成功")
     except app_auth.AppAuthError as exc:
         return app_auth.auth_error_response(exc)
     except RuntimeError as exc:
@@ -3607,7 +3605,7 @@ def wx_login(openIdCode: str, request: Request, db: Session = Depends(get_db), r
     try:
         open_id = wechat_open_id(str(openIdCode or "").strip())
         token = app_auth.login_by_open_id(db, redis, open_id, request_ip(request))
-        return success({"token": token}, "鐧诲綍鎴愬姛")
+        return success({"token": token}, "登录成功")
     except app_auth.AppAuthError as exc:
         return app_auth.auth_error_response(exc)
     except RuntimeError as exc:
@@ -3653,7 +3651,7 @@ async def wechat_login(request: Request, db: Session = Depends(get_db), redis: R
                                 "oldPhone": str(current.get("phone"))[:3] + "****" + str(current.get("phone"))[-4:],
                                 "newPhone": phone[:3] + "****" + phone[-4:]})
         token = app_auth.login_by_wechat_identity(db, redis, open_id, phone, request_ip(request))
-        return success({"token": token}, "鐧诲綍鎴愬姛")
+        return success({"token": token}, "登录成功")
     except app_auth.AppAuthError as exc:
         return app_auth.auth_error_response(exc)
     except RuntimeError as exc:
