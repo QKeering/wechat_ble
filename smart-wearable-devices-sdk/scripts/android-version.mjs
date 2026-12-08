@@ -4,8 +4,10 @@
  *
  * 源文件 android-version.json：
  * - versionName：Android 商店展示版本，可与 iOS 不同。
- * - versionCode：下一次 Android 出包使用的版本号。`build:app:android`
- *   构建成功后会把它 +1，保证 Play 每次上传都不重复。
+ * - versionCode：下一次正常出包使用的版本号。`build:app:android` 构建成功后
+ *   会把它推进到下一个号，保证 Play 每次上传不重复。
+ * - lastBuiltVersionCode：最近一次构建实际写入 dist 的版本号，用于上传前
+ *   校验 dist 是否对得上；--no-bump 本地验证构建也会记录。
  *
  * 用法：
  *   npm run android:version                    查看当前 Android 版本
@@ -27,6 +29,13 @@ const fail = (message) => {
   process.exit(1);
 };
 
+const normalizeLastBuilt = (value) => {
+  if (value === undefined || value === null || value === '') return null;
+  const code = Number(value);
+  if (!Number.isInteger(code) || code <= 0) fail(`lastBuiltVersionCode 必须是正整数，当前为 ${value}`);
+  return code;
+};
+
 export function readAndroidVersion() {
   let raw;
   try {
@@ -34,9 +43,11 @@ export function readAndroidVersion() {
   } catch (error) {
     fail(`无法读取 ${ANDROID_VERSION_FILE}: ${error.message}`);
   }
+  if (!raw || typeof raw !== 'object') fail('android-version.json 必须是 JSON 对象');
 
   const versionName = `${raw.versionName || ''}`.trim();
   const versionCode = Number(raw.versionCode);
+  const lastBuiltVersionCode = normalizeLastBuilt(raw.lastBuiltVersionCode);
   if (!versionName) fail('android-version.json 缺少 versionName');
   if (!Number.isInteger(versionCode) || versionCode <= 0) {
     fail(`android-version.json 的 versionCode 必须是正整数，当前为 ${raw.versionCode}`);
@@ -45,12 +56,16 @@ export function readAndroidVersion() {
     fail(`android-version.json 的 versionCode 超过 Play 上限 ${MAX_VERSION_CODE}`);
   }
 
-  return { versionName, versionCode };
+  return { versionName, versionCode, lastBuiltVersionCode };
 }
 
 /** 写入新版本（返回新对象，不修改入参）。 */
-export function writeAndroidVersion({ versionName, versionCode }) {
-  const next = { versionName: `${versionName}`.trim(), versionCode: Number(versionCode) };
+export function writeAndroidVersion({ versionName, versionCode, lastBuiltVersionCode = null }) {
+  const next = {
+    versionName: `${versionName}`.trim(),
+    versionCode: Number(versionCode),
+    lastBuiltVersionCode: normalizeLastBuilt(lastBuiltVersionCode)
+  };
   if (!next.versionName) fail('versionName 不能为空');
   if (!Number.isInteger(next.versionCode) || next.versionCode <= 0) {
     fail(`versionCode 必须是正整数，当前为 ${versionCode}`);
@@ -66,8 +81,9 @@ function main(argv) {
   const [command, value] = argv;
 
   if (!command || command === 'show') {
-    const { versionName, versionCode } = readAndroidVersion();
-    console.log(`Android 出包版本：${versionName} (${versionCode})`);
+    const { versionName, versionCode, lastBuiltVersionCode } = readAndroidVersion();
+    const lastBuilt = lastBuiltVersionCode === null ? '(无)' : lastBuiltVersionCode;
+    console.log(`Android 出包版本：${versionName}（下一个 versionCode ${versionCode}，上次构建 ${lastBuilt}）`);
     return;
   }
 

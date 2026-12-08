@@ -8,9 +8,14 @@
  * - HBuilderX 导入 dist/build/app 云打包时读取 dist manifest 的
  *   version.name / version.code，所以构建成功后把 Android 版本写进去。
  *
+ * 版本号规则：
+ * - 正常构建会避开「上一次构建已用过的号」，因此 --no-bump 产物即使被上传，
+ *   后续正常构建也不会复用同一个 versionCode。
+ * - --no-bump 只用于本地验证，可重复构建同一个号。
+ *
  * 用法：
- *   npm run build:app:android               构建，成功后 versionCode +1
- *   npm run build:app:android -- --no-bump  用当前版本重复构建，不消耗版本号
+ *   npm run build:app:android               正常出包（消耗一个 versionCode）
+ *   npm run build:app:android -- --no-bump  本地验证构建，不消耗版本号
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -20,16 +25,27 @@ import { MAX_VERSION_CODE, readAndroidVersion, writeAndroidVersion } from './and
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST_MANIFEST = path.join(root, 'dist/build/app/manifest.json');
+const LEGACY_DIST_DIR = path.join(root, 'dist/build/app-plus');
 
 const shouldBump = !process.argv.includes('--no-bump');
-const { versionName, versionCode } = readAndroidVersion();
-const nextVersionCode = versionCode + 1;
+const { versionName, versionCode, lastBuiltVersionCode } = readAndroidVersion();
+
+let buildVersionCode = versionCode;
+if (shouldBump && lastBuiltVersionCode !== null && buildVersionCode <= lastBuiltVersionCode) {
+  buildVersionCode = lastBuiltVersionCode + 1;
+}
+const nextVersionCode = shouldBump ? buildVersionCode + 1 : versionCode;
 if (shouldBump && nextVersionCode > MAX_VERSION_CODE) {
-  console.error(`versionCode ${versionCode} 已到 Play 上限 ${MAX_VERSION_CODE}，请先调大 versionName 并重置版本号。`);
+  console.error(
+    `versionCode ${buildVersionCode} 已到 Play 上限 ${MAX_VERSION_CODE}，请先调大 versionName 并重置版本号。`
+  );
   process.exit(1);
 }
 
-console.log(`Android 出包版本：${versionName} (${versionCode})${shouldBump ? '' : '（不递增）'}`);
+const bumpHint = buildVersionCode !== versionCode ? `（上次构建已用 ${versionCode}，本次顺延）` : '';
+console.log(
+  `Android 出包版本：${versionName} (${buildVersionCode})${shouldBump ? '' : '（本地验证，不消耗版本号）'}${bumpHint}`
+);
 
 const precheck = spawnSync('node scripts/check-android-packaging.mjs', {
   cwd: root,
@@ -52,32 +68,44 @@ if (!fs.existsSync(DIST_MANIFEST)) {
   process.exit(1);
 }
 
+// 旧版工具链可能留下 dist/build/app-plus（iOS 版本），它不是本次构建产物，
+// 保留会被误当成本次 App 包，直接清掉。
+if (fs.existsSync(LEGACY_DIST_DIR)) {
+  fs.rmSync(LEGACY_DIST_DIR, { recursive: true, force: true });
+  console.log('已删除遗留的 dist/build/app-plus（不是本次构建产物）。');
+}
+
 const distManifest = JSON.parse(fs.readFileSync(DIST_MANIFEST, 'utf8'));
 const stamped = {
   ...distManifest,
-  version: { ...(distManifest.version || {}), name: versionName, code: `${versionCode}` }
+  version: { ...(distManifest.version || {}), name: versionName, code: `${buildVersionCode}` }
 };
 fs.writeFileSync(DIST_MANIFEST, `${JSON.stringify(stamped, null, 2)}\n`, 'utf8');
 
 const written = JSON.parse(fs.readFileSync(DIST_MANIFEST, 'utf8'));
-if (written.version?.name !== versionName || written.version?.code !== `${versionCode}`) {
-  console.error('写入 dist manifest 的 Android 版本号校验失败。');
+if (written.version?.name !== versionName || written.version?.code !== `${buildVersionCode}`) {
+  console.error('写入 dist manifest 的 Android 版本号校验失败，状态文件保持不变。');
   process.exit(1);
 }
 
+const next = writeAndroidVersion({
+  versionName,
+  versionCode: nextVersionCode,
+  lastBuiltVersionCode: buildVersionCode
+});
+
 if (shouldBump) {
-  const next = writeAndroidVersion({ versionName, versionCode: nextVersionCode });
   console.log(`下一次 Android 出包版本号：${next.versionCode}`);
 } else {
   console.log(
-    `提示：--no-bump 不会消耗版本号；若本次产物要上传 Play，请先执行 ` +
-      `npm run android:version -- set-code ${nextVersionCode}`
+    `提示：本次为本地验证构建（versionCode ${buildVersionCode} 不消耗）；` +
+      '之后的正常构建会自动跳过这个号，不会与已上传版本冲突。'
   );
 }
 
 console.log(`
 完成：
-  产物目录：dist/build/app（已写入 ${versionName} / ${versionCode}）
-  HBuilderX 云打包时确认「版本名称 ${versionName}、版本号 ${versionCode}」
+  产物目录：dist/build/app（已写入 ${versionName} / ${buildVersionCode}）
+  HBuilderX 云打包时确认「版本名称 ${versionName}、版本号 ${buildVersionCode}」
   若从源码工程而非 dist 出包，源码版本仍属于 iOS，请手动填写上面的 Android 版本
 `);

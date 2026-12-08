@@ -31,16 +31,20 @@
      `src/manifest.json` 的 `versionName/versionCode` 只服务于 iOS 出包。
    - `npm run build:app:android` 用 `android-version.json` 构建，并把版本写入
      `dist/build/app/manifest.json` 的 `version`（HBuilderX 云打包读取它）；
-     构建成功后自动把 `versionCode` +1，保证每次 Play 上传不重复。
+     同时记录 `lastBuiltVersionCode`，构建成功后推进下一个 versionCode。
+   - 正常构建会自动避开上一次构建用过的号，所以 `--no-bump` 的本地验证产物
+     即使上传过，后续正常构建也不会复用同一个 versionCode。
    - 本地重复构建用 `npm run build:app:android -- --no-bump`，不消耗版本号；
-     如果这个产物要上传 Play，先执行 `npm run android:version -- set-code <下一个号>`
-     防止下次构建复用同一个 versionCode。
+     上传前 `npm run check:android-dist` 会核对 dist 与 `lastBuiltVersionCode`。
    - 改 Android 版本名称：`npm run android:version -- set-name 1.0.4`；
      手动指定下一个版本号：`npm run android:version -- set-code 10100`；
      查看当前值：`npm run android:version`。
    - `android-version.json` 的改动要随发版提交，否则下次会重复使用同一个
      versionCode，被 Play 拒绝。
-   - 起始值为 `1.0.3 / 10000`，与 iOS 的号段（当前 `1.0.3 / 14`）彻底分开。
+   - 号段从 10000 起，与 iOS（当前 `1.0.3 / 14`）彻底分开；本地验证产物是
+     10001，首次正式出包会自动使用 10002（Play 允许号段不连续）。
+   - 旧的 `dist/build/app-plus` 是历史工具链产物，构建脚本会自动删除，
+     `check:android-dist` 也会拦截。
 
 ## 3. 隐私政策与账号删除页
 
@@ -61,8 +65,11 @@ Google Play 后台必填两个公开 URL，后端已在 `master` 实现（2026-1
 
 部署前需运营方提供并在后端 `.env` 配置：**运营方法定名称、联系邮箱**
 （`APP_PUBLIC_OPERATOR_NAME`、`APP_PUBLIC_CONTACT_EMAIL`）；隐私政策正文可在
-管理后台 `sys_configuration.APP_STORE_PRIVACY` 覆盖。未配置邮箱时页面回退到
-「App 内在线反馈」，不建议这样提交审核。
+管理后台 `sys_configuration.APP_STORE_PRIVACY` 覆盖。`APP_STORE_PRIVACY` 只填
+**正文**：公开页会自动加标题、运营方/联系信息和英文摘要，配置值里不要再放
+`<h1>` 或第二段英文，否则页面重复。未配置邮箱时删除页会回退到「应用商店页面
+公示的开发者联系方式」（不能用需要登录的 App 内反馈），Play 审核前必须配置真实
+邮箱。
 
 审核专用账号（固定验证码）与上述页面的运维说明见
 `admin_fastapi/docs/APP_STORE_REVIEW_AND_DELETION_20261208.md`。注意固定码必须是

@@ -64,10 +64,25 @@ let androidVersion;
 try {
   androidVersion = readJson(androidVersionPath);
 } catch (error) {
-  fail(`缺少或无法解析 android-version.json（Android 必须使用独立版本号，与 iOS 分开递增）: ${error.message}`);
+  console.error(
+    `缺少或无法解析 android-version.json（Android 必须使用独立版本号，与 iOS 分开递增）: ${error.message}`
+  );
+  process.exit(1);
+}
+if (!androidVersion || typeof androidVersion !== 'object') {
+  console.error('android-version.json 必须是 JSON 对象');
+  process.exit(1);
 }
 const androidVersionName = `${androidVersion.versionName || ''}`;
 const androidVersionCode = Number(androidVersion.versionCode);
+const androidLastBuilt = androidVersion.lastBuiltVersionCode;
+let androidLastBuiltCode = null;
+if (androidLastBuilt !== undefined && androidLastBuilt !== null && androidLastBuilt !== '') {
+  androidLastBuiltCode = Number(androidLastBuilt);
+  if (!Number.isInteger(androidLastBuiltCode) || androidLastBuiltCode <= 0) {
+    fail(`android-version.json 的 lastBuiltVersionCode 必须是正整数，当前为 ${androidLastBuilt}`);
+  }
+}
 if (!androidVersionName) fail('android-version.json 缺少 versionName');
 if (!Number.isInteger(androidVersionCode) || androidVersionCode <= 0) {
   fail(`android-version.json 的 versionCode 必须是正整数，当前为 ${androidVersion.versionCode}`);
@@ -79,8 +94,22 @@ if (androidVersionCode <= versionCode) {
   );
 }
 
+const legacyDistDir = path.join(root, 'dist/build/app-plus');
+if (fs.existsSync(legacyDistDir)) {
+  warn(
+    '发现遗留的 dist/build/app-plus（旧工具链产物，版本与当前 Android 包不一致）；' +
+      '请删除，构建脚本也会在下次成功构建后自动清理。'
+  );
+}
+
 const checkDist = process.argv.includes('--dist');
 if (checkDist) {
+  if (fs.existsSync(legacyDistDir)) {
+    fail(
+      '发现遗留的 dist/build/app-plus（旧工具链产物），可能被误导入 HBuilderX；' +
+        '请删除后重新运行 npm run build:app:android'
+    );
+  }
   const distManifestPath = path.join(root, 'dist/build/app/manifest.json');
   if (!fs.existsSync(distManifestPath)) {
     fail('dist/build/app/manifest.json 不存在，请先运行 npm run build:app:android');
@@ -93,11 +122,12 @@ if (checkDist) {
     }
     const distVersion = distManifest?.version || {};
     const distCode = Number(distVersion.code);
-    const expectedCodes = [androidVersionCode, androidVersionCode - 1];
-    if (!Number.isInteger(distCode) || !expectedCodes.includes(distCode)) {
+    if (!Number.isInteger(androidLastBuiltCode)) {
+      fail('android-version.json 缺少 lastBuiltVersionCode，请先运行 npm run build:app:android');
+    } else if (distCode !== androidLastBuiltCode) {
       fail(
-        `dist/build/app 的 versionCode 为 ${distVersion.code || '(缺失)'}，期望 ${expectedCodes.join(' 或 ')}；` +
-          '请用 npm run build:app:android 重新出包（不要上传 iOS 版本的 dist）'
+        `dist/build/app 的 versionCode 为 ${distVersion.code || '(缺失)'}，期望上次构建的 ${androidLastBuiltCode}；` +
+          '请用 npm run build:app:android 重新出包（不要上传 iOS 版本或过期产物）'
       );
     }
     if (`${distVersion.name || ''}` !== androidVersionName) {
@@ -163,7 +193,9 @@ console.log('Android / Google Play 发布预检');
 console.log(`  manifest: ${manifestPath}`);
 console.log(`  包名: ${android.package || '(缺失)'}`);
 console.log(`  versionName: ${versionName || '(缺失)'}, versionCode: ${manifest.versionCode || '(缺失)'}（iOS 出包用）`);
-console.log(`  Android 出包版本: ${androidVersionName} (${androidVersionCode})`);
+console.log(
+  `  Android 出包版本: ${androidVersionName} (下一个 ${androidVersionCode}，上次构建 ${androidLastBuiltCode ?? '(无)'})`
+);
 console.log(`  targetSdkVersion: ${android.targetSdkVersion || '(缺失)'}, minSdkVersion: ${android.minSdkVersion || '(缺失)'}`);
 console.log(`  abiFilters: ${JSON.stringify(abiFilters)}`);
 console.log(`  权限数: ${permissions.length}`);
