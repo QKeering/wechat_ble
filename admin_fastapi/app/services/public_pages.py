@@ -161,6 +161,9 @@ DEFAULT_APP_PRIVACY_POLICY = """
 
 <h2>九、政策更新</h2>
 <p>政策更新后会在 App 内展示，重大变更会以显著方式提示。</p>
+
+<h2>十、联系我们</h2>
+<p>如您对本隐私政策或个人信息保护有疑问、投诉或需要行使上述权利，可通过 App 内「我的 → 在线反馈」或运营方公布的联系方式与我们联系。</p>
 """
 
 
@@ -176,11 +179,8 @@ def privacy_policy_html(configured_html: str | None = None) -> str:
     policy_body = str(configured_html or "").strip() or DEFAULT_APP_PRIVACY_POLICY
     body = f"""
 <h1>QKeer 智能指环隐私政策</h1>
-<p class="meta">运营方：{operator_name}</p>
+<p class="meta">运营方：{operator_name} · 联系：{contact_html}</p>
 {policy_body}
-
-<h2>十、联系我们</h2>
-<p>如您对本隐私政策或个人信息保护有疑问、投诉或需要行使上述权利，可通过 {contact_html} 联系我们。</p>
 
 <section lang="en">
   <h2>Privacy Policy (English summary)</h2>
