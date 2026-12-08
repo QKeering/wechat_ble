@@ -34,7 +34,13 @@ from app.db.redis import get_redis
 from app.db.session import SessionLocal, get_db
 from app.services import ai_growth, ai_lab, app_auth, family, health, ring_size_recognition, ring_size_records
 from app.services.crud import camelize_dict, clean_payload, get_row, get_table, list_rows
-from app.services.public_pages import DEFAULT_APP_PRIVACY_POLICY, account_deletion_html, privacy_policy_html
+from app.services.public_pages import (
+    DEFAULT_APP_PRIVACY_POLICY,
+    DEFAULT_PRIVACY_POLICY,
+    account_deletion_html,
+    privacy_policy_html,
+    privacy_policy_source,
+)
 
 router = APIRouter(prefix="/app", tags=["app"])
 
@@ -3652,21 +3658,6 @@ async def wechat_login(request: Request, db: Session = Depends(get_db), redis: R
         return error(str(exc))
 
 
-DEFAULT_PRIVACY_POLICY = """
-<h2>QKeer智能指环隐私政策</h2>
-<p>我们重视您的隐私和个人信息保护。本政策说明 QKeer智能指环小程序如何收集、使用、保存和保护您的信息。</p>
-<h3>一、信息收集</h3>
-<p>为向您提供账号登录、设备连接、健康数据展示和数据同步服务，我们可能收集您的微信授权信息、手机号、设备信息、蓝牙连接信息，以及由智能指环采集并同步的心率、血氧、体温、活动、睡眠等健康相关数据。</p>
-<h3>二、信息使用</h3>
-<p>上述信息仅用于完成身份识别、设备绑定、数据同步、健康趋势展示、算法评分和服务安全保障。未经您的授权，我们不会将您的个人信息用于与本服务无关的用途。</p>
-<h3>三、信息存储与保护</h3>
-<p>我们会采取合理的安全措施保护您的个人信息，防止信息丢失、被不当使用、未经授权访问或披露。</p>
-<h3>四、用户权利</h3>
-<p>您可以在小程序内查看、修改相关个人资料，也可以通过解绑设备、退出登录等方式管理您的授权。</p>
-<h3>五、联系我们</h3>
-<p>如您对本隐私政策或个人信息保护有疑问，可通过小程序内客服或运营方公布的联系方式与我们联系。</p>
-"""
-
 DEFAULT_USER_AGREEMENT = """
 <h2>QKeer智能指环用户协议</h2>
 <p>欢迎使用 QKeer智能指环小程序。请您在使用本服务前仔细阅读并理解本协议。</p>
@@ -3695,8 +3686,9 @@ def configuration_content(db: Session, key_name: str, default_value: str) -> dic
 
 
 @router.get("/login/privacyPolicy")
-def privacy_policy(db: Session = Depends(get_db)):
-    return success(configuration_content(db, "APP_SYSTEM_PRIVACY", DEFAULT_PRIVACY_POLICY))
+def privacy_policy(scope: str = "", db: Session = Depends(get_db)):
+    key_name, default_value = privacy_policy_source(scope)
+    return success(configuration_content(db, key_name, default_value))
 
 
 @router.get("/account-deletion", response_class=HTMLResponse)
@@ -3706,8 +3698,15 @@ def account_deletion_page():
 
 @router.get("/privacy-policy", response_class=HTMLResponse)
 def public_privacy_policy(db: Session = Depends(get_db)):
-    content = configuration_content(db, "APP_STORE_PRIVACY", DEFAULT_APP_PRIVACY_POLICY)
-    return HTMLResponse(privacy_policy_html(str(content.get("value") or "")))
+    policy = ""
+    try:
+        content = configuration_content(db, "APP_STORE_PRIVACY", DEFAULT_APP_PRIVACY_POLICY)
+        policy = str(content.get("value") or "")
+    except Exception:
+        # The Play/App Store review URL must stay readable even if the config
+        # table is unavailable; fall back to the built-in policy.
+        logging.getLogger(__name__).exception("public privacy policy config unavailable")
+    return HTMLResponse(privacy_policy_html(policy))
 
 
 @router.get("/login/userAgreement")

@@ -56,6 +56,14 @@ class ReviewLoginTests(unittest.TestCase):
             token = auth.login_by_phone(self.db, self.redis, REVIEW_PHONE, REVIEW_CODE, None)
         self.assertTrue(token)
 
+    def test_review_login_trims_whitespace(self):
+        with patch.object(auth, "record_login"):
+            token = auth.login_by_phone(
+                self.db, self.redis, f" {REVIEW_PHONE} ", f" {REVIEW_CODE} ", None
+            )
+        self.assertTrue(token)
+        self.assertEqual(self.db.execute(text("SELECT count(*) FROM app_user")).scalar(), 1)
+
     def test_review_code_rejected_for_other_phone(self):
         with self.assertRaises(auth.AppAuthError):
             auth.login_by_phone(self.db, self.redis, "13900000001", REVIEW_CODE, None)

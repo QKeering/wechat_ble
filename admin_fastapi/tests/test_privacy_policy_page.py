@@ -2,10 +2,29 @@ import unittest
 from unittest.mock import patch
 
 from app.core.config import settings
-from app.services.public_pages import DEFAULT_APP_PRIVACY_POLICY, privacy_policy_html
+from app.services.public_pages import (
+    DEFAULT_APP_PRIVACY_POLICY,
+    DEFAULT_PRIVACY_POLICY,
+    privacy_policy_html,
+    privacy_policy_source,
+)
 
 
 class PrivacyPolicyPageTests(unittest.TestCase):
+    def test_scope_app_uses_store_policy(self):
+        self.assertEqual(
+            privacy_policy_source("app"), ("APP_STORE_PRIVACY", DEFAULT_APP_PRIVACY_POLICY)
+        )
+        self.assertEqual(
+            privacy_policy_source(" APP "), ("APP_STORE_PRIVACY", DEFAULT_APP_PRIVACY_POLICY)
+        )
+
+    def test_default_scope_keeps_mini_program_policy(self):
+        for scope in ("", None, "mini-program"):
+            self.assertEqual(
+                privacy_policy_source(scope), ("APP_SYSTEM_PRIVACY", DEFAULT_PRIVACY_POLICY)
+            )
+
     def test_default_policy_covers_required_topics(self):
         body = privacy_policy_html()
         for keyword in ("手机号", "蓝牙", "健康与健身数据", "注销账号", "联系我们"):

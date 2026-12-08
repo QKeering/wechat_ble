@@ -41,6 +41,33 @@ def _legal_page_shell(title: str, body_html: str) -> str:
 </html>"""
 
 
+DEFAULT_PRIVACY_POLICY = """
+<h2>QKeer智能指环隐私政策</h2>
+<p>我们重视您的隐私和个人信息保护。本政策说明 QKeer智能指环小程序如何收集、使用、保存和保护您的信息。</p>
+<h3>一、信息收集</h3>
+<p>为向您提供账号登录、设备连接、健康数据展示和数据同步服务，我们可能收集您的微信授权信息、手机号、设备信息、蓝牙连接信息，以及由智能指环采集并同步的心率、血氧、体温、活动、睡眠等健康相关数据。</p>
+<h3>二、信息使用</h3>
+<p>上述信息仅用于完成身份识别、设备绑定、数据同步、健康趋势展示、算法评分和服务安全保障。未经您的授权，我们不会将您的个人信息用于与本服务无关的用途。</p>
+<h3>三、信息存储与保护</h3>
+<p>我们会采取合理的安全措施保护您的个人信息，防止信息丢失、被不当使用、未经授权访问或披露。</p>
+<h3>四、用户权利</h3>
+<p>您可以在小程序内查看、修改相关个人资料，也可以通过解绑设备、退出登录等方式管理您的授权。</p>
+<h3>五、联系我们</h3>
+<p>如您对本隐私政策或个人信息保护有疑问，可通过小程序内客服或运营方公布的联系方式与我们联系。</p>
+"""
+
+
+def privacy_policy_source(scope: str | None) -> tuple[str, str]:
+    """Map a request scope to (sys_configuration key, default HTML).
+
+    App builds request ``scope=app`` so the in-app agreement matches the
+    public Play/App Store policy; other clients keep the mini-program policy.
+    """
+    if str(scope or "").strip().lower() == "app":
+        return "APP_STORE_PRIVACY", DEFAULT_APP_PRIVACY_POLICY
+    return "APP_SYSTEM_PRIVACY", DEFAULT_PRIVACY_POLICY
+
+
 def public_contact_text() -> tuple[str, str]:
     """Return (html, plain text) contact channels for the public legal pages."""
     email = str(settings.app_public_contact_email or "").strip()

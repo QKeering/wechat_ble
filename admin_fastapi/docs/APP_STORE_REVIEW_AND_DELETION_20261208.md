@@ -19,13 +19,30 @@ APP_REVIEW_LOGIN_CODE=固定验证码         # 请使用独立、不与其他�
 行为说明：
 
 - 只对上述手机号生效，其他手机号仍走真实短信验证码。
-- 使用审核码登录不会消费该手机号已下发的真实验证码。
+- 使用审核码登录不会消费该手机号已下发的真实验证码；审核员不需要点「获取验证码」，
+  直接输入固定码即可登录。
 - 固定验证码不写日志；只记录一条 `app review login used` 审计日志。
 - 任一配置为空或 `ENABLED=false` 时该分支不可用。
 - 审核账号是普通 `app_user`，首次登录不存在时按正常流程创建。
 
+配置约束（App 前端会先校验，配错会导致审核员无法登录）：
+
+- `APP_REVIEW_LOGIN_PHONE` 必须是 `1[3-9]` 开头的 11 位大陆手机号；
+- `APP_REVIEW_LOGIN_CODE` 必须是 6 位数字（登录页要求 `/^\d{6}$/`）；
+- **必须使用专门号码**，不要复用真实用户手机号，否则固定码会泄露该用户数据；
+- 审核结束后建议设置 `APP_REVIEW_LOGIN_ENABLED=false` 并更换固定码。
+
+审核期间不要让审核账号在 App 内执行「注销账号」：注销会把 `app_user.status` 置为 2，
+固定码之后仍会返回「账号已注销」。如果已被注销，用专门号码或重置状态：
+
+```sql
+UPDATE app_user SET status=0, update_time=NOW()
+WHERE phone='审核手机号' AND del_flag=0;
+```
+
 Play Console「App access」需要填写：手机号、固定验证码、登录步骤（手机号登录 →
-输入验证码），并说明戒指设备需要真机，审核可观看演示视频或跳过绑定体验其余功能。
+输入验证码 → 勾选用户协议），并说明戒指设备需要真机，审核可观看演示视频或跳过
+绑定体验其余功能。
 
 ## 2. 账号删除网页 URL
 
@@ -39,8 +56,12 @@ Play Console「App access」需要填写：手机号、固定验证码、登录�
 `GET /app/privacy-policy`（无需登录，部署后
 `https://sh.qkeering.com/app/privacy-policy`）是 Play 必填的隐私政策公开 URL。
 内容优先读取 `sys_configuration` 的 `APP_STORE_PRIVACY`（运营可在管理后台维护），
-未配置时使用内置的 App/小程序通用政策；运营方名称与联系邮箱同下方配置。
-注意：它是独立于小程序 `APP_SYSTEM_PRIVACY` 的键，互不影响。
+未配置时使用内置的 App/小程序通用政策；配置表异常时回退内置政策，保证审核 URL
+始终可读。运营方名称与联系邮箱同下方配置。
+
+App 端登录页的《隐私政策》通过 `GET /app/login/privacyPolicy?scope=app` 读取
+同一个 `APP_STORE_PRIVACY`，与 Play 上的公开页保持一致；小程序端不带 `scope`
+参数，继续读 `APP_SYSTEM_PRIVACY`，互不影响。这两个键都可独立维护。
 
 运营方信息通过环境变量配置（未配置时显示通用文案与 App 内在线反馈入口）：
 

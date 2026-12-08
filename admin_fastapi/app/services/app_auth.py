@@ -343,10 +343,14 @@ def is_review_login(phone: str | None, code: str | None) -> bool:
     expected_code = str(settings.app_review_login_code or "").strip()
     if not expected_phone or not expected_code:
         return False
-    return constant_time_equals(phone, expected_phone) and constant_time_equals(code, expected_code)
+    return constant_time_equals(str(phone or "").strip(), expected_phone) and constant_time_equals(
+        str(code or "").strip(), expected_code
+    )
 
 
 def login_by_phone(db: Session, redis: Redis | None, phone: str, code: str | None, open_id: str | None, ip: str | None = None) -> str:
+    phone = str(phone or "").strip()
+    code = str(code or "").strip()
     if redis is None:
         raise AppAuthError("验证码服务不可用")
     if is_review_login(phone, code):
