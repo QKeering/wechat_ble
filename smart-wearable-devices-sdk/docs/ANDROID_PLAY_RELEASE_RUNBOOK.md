@@ -32,7 +32,9 @@
    - `npm run build:app:android` 用 `android-version.json` 构建，并把版本写入
      `dist/build/app/manifest.json` 的 `version`（HBuilderX 云打包读取它）；
      构建成功后自动把 `versionCode` +1，保证每次 Play 上传不重复。
-   - 本地重复构建用 `npm run build:app:android -- --no-bump`，不消耗版本号。
+   - 本地重复构建用 `npm run build:app:android -- --no-bump`，不消耗版本号；
+     如果这个产物要上传 Play，先执行 `npm run android:version -- set-code <下一个号>`
+     防止下次构建复用同一个 versionCode。
    - 改 Android 版本名称：`npm run android:version -- set-name 1.0.4`；
      手动指定下一个版本号：`npm run android:version -- set-code 10100`；
      查看当前值：`npm run android:version`。

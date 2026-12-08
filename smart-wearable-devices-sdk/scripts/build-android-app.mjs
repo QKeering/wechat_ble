@@ -58,6 +58,11 @@ if (written.version?.name !== versionName || written.version?.code !== `${versio
 if (shouldBump) {
   const next = writeAndroidVersion({ versionName, versionCode: nextVersionCode });
   console.log(`下一次 Android 出包版本号：${next.versionCode}`);
+} else {
+  console.log(
+    `提示：--no-bump 不会消耗版本号；若本次产物要上传 Play，请先执行 ` +
+      `npm run android:version -- set-code ${nextVersionCode}`
+  );
 }
 
 console.log(`
