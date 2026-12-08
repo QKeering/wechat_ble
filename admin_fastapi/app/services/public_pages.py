@@ -9,9 +9,40 @@ from app.core.config import settings
 
 ACCOUNT_DELETION_RESPONSE_WORKDAYS = 15
 
+_PAGE_STYLE = """
+  :root { color-scheme: light; }
+  body { margin: 0; padding: 32px 20px 56px; background: #f7f8fa; color: #1f2329; line-height: 1.75;
+    font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 28px; background: #fff;
+    border-radius: 16px; box-shadow: 0 8px 30px rgba(15, 23, 42, 0.06); }
+  h1 { margin: 0 0 8px; font-size: 24px; }
+  h2 { margin: 28px 0 8px; font-size: 17px; }
+  p, li { margin: 8px 0; font-size: 15px; color: #3d4652; }
+  .meta { margin: 0 0 20px; font-size: 13px; color: #6b7280; }
+  a { color: #2563eb; }
+  section[lang="en"] { margin-top: 36px; padding-top: 24px; border-top: 1px solid #e5e7eb; }
+"""
+
+
+def _legal_page_shell(title: str, body_html: str) -> str:
+    return f"""<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{html_escape(title)}</title>
+<style>{_PAGE_STYLE}</style>
+</head>
+<body>
+<main>
+{body_html}
+</main>
+</body>
+</html>"""
+
 
 def public_contact_text() -> tuple[str, str]:
-    """Return (html, plain text) contact channels for the public deletion page."""
+    """Return (html, plain text) contact channels for the public legal pages."""
     email = str(settings.app_public_contact_email or "").strip()
     if email:
         safe_email = html_escape(email)
@@ -19,58 +50,109 @@ def public_contact_text() -> tuple[str, str]:
     return "App 内「我的 → 在线反馈」", "Me → Feedback in the app"
 
 
-def account_deletion_html() -> str:
-    operator_name = html_escape(
-        str(settings.app_public_operator_name or "").strip() or "QKeer 智能指环运营方"
-    )
+def public_operator_name() -> str:
+    return html_escape(str(settings.app_public_operator_name or "").strip() or "QKeer 智能指环运营方")
+
+
+DEFAULT_APP_PRIVACY_POLICY = """
+<h2>一、适用范围</h2>
+<p>本政策适用于 QKeer 智能指环 App（应用包名 com.qkeer.smartring，含 Android 与 iOS 版本）及微信小程序。</p>
+
+<h2>二、我们收集的信息</h2>
+<ul>
+  <li>账号信息：手机号；小程序端还包括微信授权信息。</li>
+  <li>设备与连接信息：智能指环的型号、MAC/设备标识、固件版本、蓝牙扫描与连接记录。</li>
+  <li>健康与健身数据：由戒指采集并同步的心率、血氧、体温、睡眠、活动等数据。</li>
+  <li>使用与诊断信息：页面操作记录、蓝牙诊断日志、错误与崩溃信息，用于定位和修复问题。</li>
+</ul>
+
+<h2>三、信息用途</h2>
+<ul>
+  <li>账号登录、身份识别与账号安全；</li>
+  <li>连接戒指、同步数据、展示健康趋势与评分；</li>
+  <li>客户服务、故障排查、产品改进与安全合规；</li>
+  <li>健康数据不会用于广告投放，本服务不含第三方广告。</li>
+</ul>
+
+<h2>四、权限说明</h2>
+<p>蓝牙权限用于发现并连接附近的智能戒指；Android 12 以下及部分系统的蓝牙扫描还需要定位权限；相机与相册仅用于戒指尺寸识别和提交问题反馈。拒绝授权只会影响对应功能。</p>
+
+<h2>五、存储与安全</h2>
+<p>数据通过 HTTPS 传输并保存在我们的服务器，我们采取访问控制与最小权限措施保护个人信息。信息在账号存续期间保留；注销账号后的处理方式见<a href="/app/account-deletion">账号与数据删除说明</a>，或通过下方联系方式申请删除。</p>
+
+<h2>六、共享与委托处理</h2>
+<p>除法律法规要求或另行取得您的同意外，我们不会共享您的个人信息。短信验证、AI 能力等受托服务商仅在必要范围内、按我们的指令处理数据。</p>
+
+<h2>七、您的权利</h2>
+<ul>
+  <li>查看、更正个人资料；</li>
+  <li>解绑设备、退出登录；</li>
+  <li>注销账号并申请删除数据（App 内路径：我的 → 个人信息 → 注销账号）；</li>
+  <li>在系统设置中关闭或撤回权限授权。</li>
+</ul>
+
+<h2>八、未成年人</h2>
+<p>本服务面向成年用户。未成年人应在监护人同意和指导下使用。</p>
+
+<h2>九、政策更新</h2>
+<p>政策更新后会在 App 内展示，重大变更会以显著方式提示。</p>
+"""
+
+
+def privacy_policy_html(configured_html: str | None = None) -> str:
+    """Render the public privacy policy page.
+
+    ``configured_html`` comes from sys_configuration.APP_STORE_PRIVACY (admin
+    controlled, same trust boundary as the admin console). When empty, the
+    built-in App/small-program policy is used.
+    """
+    operator_name = public_operator_name()
     contact_html, contact_text = public_contact_text()
-    return f"""<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>QKeer 智能指环 · 账号与数据删除</title>
-<style>
-  :root {{ color-scheme: light; }}
-  body {{ margin: 0; padding: 32px 20px 56px; background: #f7f8fa; color: #1f2329; line-height: 1.75;
-    font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }}
-  main {{ max-width: 760px; margin: 0 auto; padding: 32px 28px; background: #fff;
-    border-radius: 16px; box-shadow: 0 8px 30px rgba(15, 23, 42, 0.06); }}
-  h1 {{ margin: 0 0 8px; font-size: 24px; }}
-  h2 {{ margin: 28px 0 8px; font-size: 17px; }}
-  p, li {{ margin: 8px 0; font-size: 15px; color: #3d4652; }}
-  .meta {{ margin: 0 0 20px; font-size: 13px; color: #6b7280; }}
-  a {{ color: #2563eb; }}
-  section[lang="en"] {{ margin-top: 36px; padding-top: 24px; border-top: 1px solid #e5e7eb; }}
-</style>
-</head>
-<body>
-<main>
-  <h1>账号与数据删除说明</h1>
-  <p class="meta">适用于 QKeer 智能指环 App（应用包名 com.qkeer.smartring），运营方：{operator_name}</p>
+    policy_body = str(configured_html or "").strip() or DEFAULT_APP_PRIVACY_POLICY
+    body = f"""
+<h1>QKeer 智能指环隐私政策</h1>
+<p class="meta">运营方：{operator_name}</p>
+{policy_body}
 
-  <h2>一、在 App 内注销账号</h2>
-  <ol>
-    <li>打开 App 并登录账号；</li>
-    <li>进入「我的」→「个人信息」；</li>
-    <li>点击页面底部的「注销账号」，阅读提示后二次确认。</li>
-  </ol>
-  <p>注销后账号立即停用且无法再次登录，已登录设备的凭证随即失效。</p>
+<h2>十、联系我们</h2>
+<p>如您对本隐私政策或个人信息保护有疑问、投诉或需要行使上述权利，可通过 {contact_html} 联系我们。</p>
 
-  <h2>二、无法登录时如何申请</h2>
-  <p>如无法登录 App，可通过 {contact_html} 联系我们，并在申请中注明注册手机号以及希望删除的数据范围。我们会在收到申请后的 {ACCOUNT_DELETION_RESPONSE_WORKDAYS} 个工作日内核实身份并处理。</p>
+<section lang="en">
+  <h2>Privacy Policy (English summary)</h2>
+  <p>This policy covers the QKeer Smart Ring app (package com.qkeer.smartring) and the WeChat mini program. We process your phone number (or WeChat authorization on the mini program), ring device identifiers, Bluetooth scan and connection records, health data measured by the ring (heart rate, SpO2, temperature, sleep, activity), and diagnostic logs. We use this data only to sign you in, connect your ring, sync and display your data, provide support and keep the service secure. Health data is never used for advertising and the app contains no third-party ads. Data is transmitted over HTTPS and protected with access controls. Contact us via {contact_text} to access, correct or delete your data; see <a href="/app/account-deletion">Account and data deletion</a> for the deletion process.</p>
+</section>
+"""
+    return _legal_page_shell("QKeer 智能指环 · 隐私政策", body)
 
-  <h2>三、删除范围</h2>
-  <p>注销会停用账号并禁止后续登录。个人资料、设备绑定关系与健康数据（心率、血氧、体温、睡眠、活动等）将按《隐私政策》及适用法律法规的要求保留或处理；如需一并删除上述数据，请在申请中明确提出，我们会在核实身份后按适用法律处理。</p>
 
-  <h2>四、联系我们</h2>
-  <p>{operator_name} · {contact_html}</p>
+def account_deletion_html() -> str:
+    operator_name = public_operator_name()
+    contact_html, contact_text = public_contact_text()
+    body = f"""
+<h1>账号与数据删除说明</h1>
+<p class="meta">适用于 QKeer 智能指环 App（应用包名 com.qkeer.smartring），运营方：{operator_name}</p>
 
-  <section lang="en">
-    <h2>Delete your QKeer account and data</h2>
-    <p>To delete your account, open the QKeer app, go to “Me” → “Profile” and tap “Delete account” at the bottom of the page, then confirm. The account is deactivated immediately and can no longer sign in.</p>
-    <p>If you cannot sign in, contact us via {contact_text} and include your registered phone number and the data you want deleted. We verify requests and respond within {ACCOUNT_DELETION_RESPONSE_WORKDAYS} business days. Profile information, device bindings and health data are retained or processed as described in our Privacy Policy and applicable law unless you request their deletion in the same application.</p>
-  </section>
-</main>
-</body>
-</html>"""
+<h2>一、在 App 内注销账号</h2>
+<ol>
+  <li>打开 App 并登录账号；</li>
+  <li>进入「我的」→「个人信息」；</li>
+  <li>点击页面底部的「注销账号」，阅读提示后二次确认。</li>
+</ol>
+<p>注销后账号立即停用且无法再次登录，已登录设备的凭证随即失效。</p>
+
+<h2>二、无法登录时如何申请</h2>
+<p>如无法登录 App，可通过 {contact_html} 联系我们，并在申请中注明注册手机号以及希望删除的数据范围。我们会在收到申请后的 {ACCOUNT_DELETION_RESPONSE_WORKDAYS} 个工作日内核实身份并处理。</p>
+
+<h2>三、删除范围</h2>
+<p>注销会停用账号并禁止后续登录。个人资料、设备绑定关系与健康数据（心率、血氧、体温、睡眠、活动等）将按 <a href="/app/privacy-policy">隐私政策</a> 及适用法律法规的要求保留或处理；如需一并删除上述数据，请在申请中明确提出，我们会在核实身份后按适用法律处理。</p>
+
+<h2>四、联系我们</h2>
+<p>{operator_name} · {contact_html}</p>
+
+<section lang="en">
+  <h2>Delete your QKeer account and data</h2>
+  <p>To delete your account, open the QKeer app, go to “Me” → “Profile” and tap “Delete account” at the bottom of the page, then confirm. The account is deactivated immediately and can no longer sign in.</p>
+  <p>If you cannot sign in, contact us via {contact_text} and include your registered phone number and the data you want deleted. We verify requests and respond within {ACCOUNT_DELETION_RESPONSE_WORKDAYS} business days. Profile information, device bindings and health data are retained or processed as described in our <a href="/app/privacy-policy">Privacy Policy</a> and applicable law unless you request their deletion in the same application.</p>
+</section>
+"""
+    return _legal_page_shell("QKeer 智能指环 · 账号与数据删除", body)

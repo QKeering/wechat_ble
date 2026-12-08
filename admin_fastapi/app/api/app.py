@@ -34,7 +34,7 @@ from app.db.redis import get_redis
 from app.db.session import SessionLocal, get_db
 from app.services import ai_growth, ai_lab, app_auth, family, health, ring_size_recognition, ring_size_records
 from app.services.crud import camelize_dict, clean_payload, get_row, get_table, list_rows
-from app.services.public_pages import account_deletion_html
+from app.services.public_pages import DEFAULT_APP_PRIVACY_POLICY, account_deletion_html, privacy_policy_html
 
 router = APIRouter(prefix="/app", tags=["app"])
 
@@ -3702,6 +3702,12 @@ def privacy_policy(db: Session = Depends(get_db)):
 @router.get("/account-deletion", response_class=HTMLResponse)
 def account_deletion_page():
     return HTMLResponse(account_deletion_html())
+
+
+@router.get("/privacy-policy", response_class=HTMLResponse)
+def public_privacy_policy(db: Session = Depends(get_db)):
+    content = configuration_content(db, "APP_STORE_PRIVACY", DEFAULT_APP_PRIVACY_POLICY)
+    return HTMLResponse(privacy_policy_html(str(content.get("value") or "")))
 
 
 @router.get("/login/userAgreement")

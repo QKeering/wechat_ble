@@ -36,6 +36,12 @@ Play Console「App access」需要填写：手机号、固定验证码、登录�
 15 个工作日的处理时限、删除范围（如实说明注销后个人资料/设备绑定/健康数据按
 隐私政策与法律保留，可申请删除）、中英文说明。
 
+`GET /app/privacy-policy`（无需登录，部署后
+`https://sh.qkeering.com/app/privacy-policy`）是 Play 必填的隐私政策公开 URL。
+内容优先读取 `sys_configuration` 的 `APP_STORE_PRIVACY`（运营可在管理后台维护），
+未配置时使用内置的 App/小程序通用政策；运营方名称与联系邮箱同下方配置。
+注意：它是独立于小程序 `APP_SYSTEM_PRIVACY` 的键，互不影响。
+
 运营方信息通过环境变量配置（未配置时显示通用文案与 App 内在线反馈入口）：
 
 ```dotenv
@@ -51,6 +57,8 @@ APP_PUBLIC_CONTACT_EMAIL=privacy@example.com
 cd admin_fastapi
 PYTHONPATH=. python -m unittest discover -s tests -p "test_app_review_login.py"
 PYTHONPATH=. python -m unittest discover -s tests -p "test_account_deletion_page.py"
+PYTHONPATH=. python -m unittest discover -s tests -p "test_privacy_policy_page.py"
 # 路由冒烟
 curl -i https://sh.qkeering.com/app/account-deletion
+curl -i https://sh.qkeering.com/app/privacy-policy
 ```
