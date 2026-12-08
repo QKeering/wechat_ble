@@ -31,6 +31,14 @@ class Settings(BaseSettings):
     tencent_sms_nation_code: str = "+86"
     tencent_sms_template_params: str = "code"
     tencent_sms_code_expire_minutes: int = 5
+    # App store review login (Google Play / App Store). Fails closed unless all
+    # three values are configured; the fixed code only works for this phone.
+    app_review_login_enabled: bool = False
+    app_review_login_phone: str = ""
+    app_review_login_code: str = ""
+    # Public legal pages (e.g. /app/account-deletion). Operations fills these in.
+    app_public_operator_name: str = ""
+    app_public_contact_email: str = ""
 
     growth_ai_provider: str = "qwen"
     dashscope_api_key: str = ""

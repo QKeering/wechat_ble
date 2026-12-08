@@ -1,5 +1,7 @@
 import json
 import hashlib
+import hmac
+import logging
 import random
 import string
 import time
@@ -325,18 +327,38 @@ def record_login(db: Session, user_id: int, ip: str | None = None) -> None:
     db.commit()
 
 
+def constant_time_equals(left: Any, right: Any) -> bool:
+    return hmac.compare_digest(str(left or "").encode("utf-8"), str(right or "").encode("utf-8"))
+
+
+def is_review_login(phone: str | None, code: str | None) -> bool:
+    """App store review account: the fixed code works only for the configured phone.
+
+    Fails closed unless APP_REVIEW_LOGIN_ENABLED, phone and code are all set.
+    The code is never logged.
+    """
+    if not settings.app_review_login_enabled:
+        return False
+    expected_phone = str(settings.app_review_login_phone or "").strip()
+    expected_code = str(settings.app_review_login_code or "").strip()
+    if not expected_phone or not expected_code:
+        return False
+    return constant_time_equals(phone, expected_phone) and constant_time_equals(code, expected_code)
+
+
 def login_by_phone(db: Session, redis: Redis | None, phone: str, code: str | None, open_id: str | None, ip: str | None = None) -> str:
     if redis is None:
         raise AppAuthError("验证码服务不可用")
-    if redis.get(f"{PHONE_CODE_KEY}{phone}") is None:
-        raise AppAuthError("验证码已失效")
-    if redis:
+    if is_review_login(phone, code):
+        logging.getLogger(__name__).info("app review login used")
+    else:
         cached = redis.get(f"{PHONE_CODE_KEY}{phone}")
-        if cached is not None:
-            expected = cached.decode("utf-8") if isinstance(cached, bytes) else str(cached)
-            if str(code or "") != expected:
-                raise AppAuthError("验证码错误")
-            redis.delete(f"{PHONE_CODE_KEY}{phone}")
+        if cached is None:
+            raise AppAuthError("验证码已失效")
+        expected = cached.decode("utf-8") if isinstance(cached, bytes) else str(cached)
+        if not constant_time_equals(code, expected):
+            raise AppAuthError("验证码错误")
+        redis.delete(f"{PHONE_CODE_KEY}{phone}")
     user = user_by_phone(db, phone)
     open_id = str(open_id or "").strip()
     ensure_account_active(user)

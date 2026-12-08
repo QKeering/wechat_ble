@@ -1,0 +1,56 @@
+# App 商店审核专用登录与账号删除页（2026-12-08）
+
+用于 Google Play / App Store 上架审核的两个缺口：审核员无法用中国大陆手机号
+收短信验证码登录，以及 Play 要求的公开「账号删除」网页入口。
+
+## 1. 审核专用登录（固定验证码）
+
+`app_auth.login_by_phone` 在短信验证码校验前增加了一个白名单分支：当手机号与
+验证码同时匹配配置时，跳过 Redis 中的短信验证码。默认关闭（fail closed）。
+
+生产 `.env` 需同时配置三项并重启后端：
+
+```dotenv
+APP_REVIEW_LOGIN_ENABLED=true
+APP_REVIEW_LOGIN_PHONE=审核用手机号      # 必须是 App 能通过格式校验的大陆手机号
+APP_REVIEW_LOGIN_CODE=固定验证码         # 请使用独立、不与其他系统复用的值
+```
+
+行为说明：
+
+- 只对上述手机号生效，其他手机号仍走真实短信验证码。
+- 使用审核码登录不会消费该手机号已下发的真实验证码。
+- 固定验证码不写日志；只记录一条 `app review login used` 审计日志。
+- 任一配置为空或 `ENABLED=false` 时该分支不可用。
+- 审核账号是普通 `app_user`，首次登录不存在时按正常流程创建。
+
+Play Console「App access」需要填写：手机号、固定验证码、登录步骤（手机号登录 →
+输入验证码），并说明戒指设备需要真机，审核可观看演示视频或跳过绑定体验其余功能。
+
+## 2. 账号删除网页 URL
+
+公开页面：`GET /app/account-deletion`（无需登录），部署后为
+`https://sh.qkeering.com/app/account-deletion`。
+
+页面内容：App 内注销路径（我的 → 个人信息 → 注销账号）、无法登录时的申请方式、
+15 个工作日的处理时限、删除范围（如实说明注销后个人资料/设备绑定/健康数据按
+隐私政策与法律保留，可申请删除）、中英文说明。
+
+运营方信息通过环境变量配置（未配置时显示通用文案与 App 内在线反馈入口）：
+
+```dotenv
+APP_PUBLIC_OPERATOR_NAME=运营方法定名称
+APP_PUBLIC_CONTACT_EMAIL=privacy@example.com
+```
+
+路由与渲染分离：页面模板在 `app/services/public_pages.py`，可单独单元测试。
+
+## 3. 验证
+
+```bash
+cd admin_fastapi
+PYTHONPATH=. python -m unittest discover -s tests -p "test_app_review_login.py"
+PYTHONPATH=. python -m unittest discover -s tests -p "test_account_deletion_page.py"
+# 路由冒烟
+curl -i https://sh.qkeering.com/app/account-deletion
+```

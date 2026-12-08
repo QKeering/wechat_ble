@@ -21,7 +21,7 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, Header, Request, UploadFile
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from redis import Redis
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
@@ -34,6 +34,7 @@ from app.db.redis import get_redis
 from app.db.session import SessionLocal, get_db
 from app.services import ai_growth, ai_lab, app_auth, family, health, ring_size_recognition, ring_size_records
 from app.services.crud import camelize_dict, clean_payload, get_row, get_table, list_rows
+from app.services.public_pages import account_deletion_html
 
 router = APIRouter(prefix="/app", tags=["app"])
 
@@ -3696,6 +3697,11 @@ def configuration_content(db: Session, key_name: str, default_value: str) -> dic
 @router.get("/login/privacyPolicy")
 def privacy_policy(db: Session = Depends(get_db)):
     return success(configuration_content(db, "APP_SYSTEM_PRIVACY", DEFAULT_PRIVACY_POLICY))
+
+
+@router.get("/account-deletion", response_class=HTMLResponse)
+def account_deletion_page():
+    return HTMLResponse(account_deletion_html())
 
 
 @router.get("/login/userAgreement")
