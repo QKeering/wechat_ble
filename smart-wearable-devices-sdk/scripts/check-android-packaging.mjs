@@ -79,6 +79,35 @@ if (androidVersionCode <= versionCode) {
   );
 }
 
+const checkDist = process.argv.includes('--dist');
+if (checkDist) {
+  const distManifestPath = path.join(root, 'dist/build/app/manifest.json');
+  if (!fs.existsSync(distManifestPath)) {
+    fail('dist/build/app/manifest.json 不存在，请先运行 npm run build:app:android');
+  } else {
+    let distManifest;
+    try {
+      distManifest = readJson(distManifestPath);
+    } catch (error) {
+      fail(`无法解析 ${distManifestPath}: ${error.message}`);
+    }
+    const distVersion = distManifest?.version || {};
+    const distCode = Number(distVersion.code);
+    const expectedCodes = [androidVersionCode, androidVersionCode - 1];
+    if (!Number.isInteger(distCode) || !expectedCodes.includes(distCode)) {
+      fail(
+        `dist/build/app 的 versionCode 为 ${distVersion.code || '(缺失)'}，期望 ${expectedCodes.join(' 或 ')}；` +
+          '请用 npm run build:app:android 重新出包（不要上传 iOS 版本的 dist）'
+      );
+    }
+    if (`${distVersion.name || ''}` !== androidVersionName) {
+      fail(
+        `dist/build/app 的 versionName 为 ${distVersion.name || '(缺失)'}，期望 ${androidVersionName}`
+      );
+    }
+  }
+}
+
 const requiredPermissions = [
   'android.permission.BLUETOOTH_SCAN',
   'android.permission.BLUETOOTH_CONNECT',

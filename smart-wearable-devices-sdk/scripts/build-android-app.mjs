@@ -31,6 +31,16 @@ if (shouldBump && nextVersionCode > MAX_VERSION_CODE) {
 
 console.log(`Android 出包版本：${versionName} (${versionCode})${shouldBump ? '' : '（不递增）'}`);
 
+const precheck = spawnSync('node scripts/check-android-packaging.mjs', {
+  cwd: root,
+  stdio: 'inherit',
+  shell: true
+});
+if (precheck.status !== 0) {
+  console.error('打包预检未通过，已中止构建。');
+  process.exit(precheck.status || 1);
+}
+
 const build = spawnSync('npm run build:app', { cwd: root, stdio: 'inherit', shell: true });
 if (build.status !== 0) {
   console.error(`构建失败（exit ${build.status}），Android 版本号保持不变。`);

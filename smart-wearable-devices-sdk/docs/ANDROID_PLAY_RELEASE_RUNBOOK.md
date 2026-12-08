@@ -136,19 +136,21 @@ find native-libs -name '*.so' -exec readelf -l {} \; | grep -E 'LOAD|Align'
 ## 8. 出包流程
 
 1. `npm run type-check && npm run i18n:check && npm run check:android-packaging`
-2. `npm run build:app:android`（打印本次 Android 版本；成功后 versionCode 自动 +1）
-3. HBuilderX 导入 `dist/build/app`，发行 → 原生 App-云打包：
+2. `npm run build:app:android`（会自动再跑一遍预检；打印本次 Android 版本；成功后 versionCode 自动 +1）
+3. 上传前执行 `npm run check:android-dist`，确认 `dist/build/app` 的
+   versionName/versionCode 属于 Android 版本（防止误传 iOS 版本或过期产物）。
+4. HBuilderX 导入 `dist/build/app`，发行 → 原生 App-云打包：
    - 确认打包界面的版本名称/版本号与第 2 步打印的一致（dist manifest 已写入）。
    - 选择 Google Play / AAB 渠道（没有该选项时升级 HBuilderX；4.87 已支持较新 targetSdk）。
    - 使用上传密钥 `qkeer-smartring.keystore`（别名、密码见本地文件）。
    - 确认打包参数里 `targetSdkVersion=36`、`minSdkVersion=21`、`arm64-v8a`。
-4. 解包/`aapt dump badging` 核对：
+5. 解包/`aapt dump badging` 核对：
    - `targetSdkVersion='36'`
    - `native-code: 'arm64-v8a' 'armeabi-v7a'`
    - 权限清单与 manifest 一致
    - 路由表不含 `bleCommandDebug`
-5. 内测轨道上传 AAB → 真机回归（BLE 搜索/连接/测量/历史同步/OTA/查找/解绑 + 第 6 节 UI）。
-6. 正式轨道发布。
+6. 内测轨道上传 AAB → 真机回归（BLE 搜索/连接/测量/历史同步/OTA/查找/解绑 + 第 6 节 UI）。
+7. 正式轨道发布。
 
 ## 9. 已知限制（不阻塞上架，但需产品知情）
 
