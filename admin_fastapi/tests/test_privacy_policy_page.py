@@ -5,6 +5,7 @@ from app.core.config import settings
 from app.services.public_pages import (
     DEFAULT_APP_PRIVACY_POLICY,
     DEFAULT_PRIVACY_POLICY,
+    app_policy_content,
     privacy_policy_html,
     privacy_policy_source,
 )
@@ -60,3 +61,17 @@ class PrivacyPolicyPageTests(unittest.TestCase):
 
     def test_default_policy_mentions_app_package(self):
         self.assertIn("com.qkeer.smartring", DEFAULT_APP_PRIVACY_POLICY)
+
+    def test_app_policy_content_prepends_operator_and_contact(self):
+        with patch.object(settings, "app_public_operator_name", "测试运营方"), \
+                patch.object(settings, "app_public_contact_email", "privacy@example.com"):
+            body = app_policy_content("<h2>正文</h2>")
+        self.assertTrue(body.startswith("<p>运营方：测试运营方"))
+        self.assertIn("mailto:privacy@example.com", body)
+        self.assertIn("<h2>正文</h2>", body)
+
+    def test_app_policy_content_escapes_operator(self):
+        with patch.object(settings, "app_public_operator_name", "<script>alert(1)</script>"):
+            body = app_policy_content("<h2>正文</h2>")
+        self.assertNotIn("<script>alert(1)</script>", body)
+        self.assertIn("&lt;script&gt;", body)

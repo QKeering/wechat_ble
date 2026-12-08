@@ -37,6 +37,7 @@ from app.services.crud import camelize_dict, clean_payload, get_row, get_table, 
 from app.services.public_pages import (
     DEFAULT_APP_PRIVACY_POLICY,
     account_deletion_html,
+    app_policy_content,
     privacy_policy_html,
     privacy_policy_source,
     user_agreement_source,
@@ -3672,15 +3673,20 @@ def configuration_content(db: Session, key_name: str, default_value: str) -> dic
 @router.get("/login/privacyPolicy")
 def privacy_policy(scope: str = "", db: Session = Depends(get_db)):
     key_name, default_value = privacy_policy_source(scope)
-    return success(configuration_content(db, key_name, default_value))
+    content = configuration_content(db, key_name, default_value)
+    if str(scope or "").strip().lower() == "app":
+        content = {**content, "value": app_policy_content(str(content.get("value") or ""))}
+    return success(content)
 
 
 @router.get("/account-deletion", response_class=HTMLResponse)
+@router.get("/account-deletion/", response_class=HTMLResponse, include_in_schema=False)
 def account_deletion_page():
     return HTMLResponse(account_deletion_html())
 
 
 @router.get("/privacy-policy", response_class=HTMLResponse)
+@router.get("/privacy-policy/", response_class=HTMLResponse, include_in_schema=False)
 def public_privacy_policy(db: Session = Depends(get_db)):
     policy = ""
     try:

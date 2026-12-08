@@ -24,8 +24,12 @@ class AccountDeletionPageTests(unittest.TestCase):
         self.assertNotIn("<script>alert(1)</script>", body)
         self.assertIn("&lt;script&gt;", body)
 
-    def test_falls_back_to_in_app_feedback_without_email(self):
+    def test_falls_back_to_store_contact_when_email_missing(self):
+        # A user who cannot sign in cannot use the in-app feedback form
+        # (it requires a token), so the deletion page must fall back to a
+        # publicly reachable channel instead.
         with patch.object(settings, "app_public_contact_email", ""):
             body = account_deletion_html()
-        self.assertIn("在线反馈", body)
+        self.assertIn("应用商店页面公示的开发者联系方式", body)
+        self.assertNotIn("在线反馈", body)
         self.assertNotIn("mailto:", body)

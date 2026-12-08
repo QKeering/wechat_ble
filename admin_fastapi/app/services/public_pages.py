@@ -107,12 +107,22 @@ def user_agreement_source(scope: str | None) -> tuple[str, str]:
 
 
 def public_contact_text() -> tuple[str, str]:
-    """Return (html, escaped plain text) contact channels for public pages."""
+    """Return (html, escaped plain text) contact channels for public pages.
+
+    The fallback must stay reachable without an App session: the deletion page
+    is mainly visited by people who already uninstalled the app or cannot sign
+    in, so an in-app feedback form (``/app/feedback/submit`` requires a token)
+    is not a valid contact channel for them. The app-store developer contact is
+    public and always reachable.
+    """
     email = str(settings.app_public_contact_email or "").strip()
     if email:
         safe_email = html_escape(email)
         return f'<a href="mailto:{safe_email}">{safe_email}</a>', safe_email
-    return "App 内「我的 → 在线反馈」", "Me → Feedback in the app"
+    return (
+        "应用商店页面公示的开发者联系方式",
+        "the developer contact shown on the app store listing",
+    )
 
 
 def public_operator_name() -> str:
@@ -163,8 +173,20 @@ DEFAULT_APP_PRIVACY_POLICY = """
 <p>政策更新后会在 App 内展示，重大变更会以显著方式提示。</p>
 
 <h2>十、联系我们</h2>
-<p>如您对本隐私政策或个人信息保护有疑问、投诉或需要行使上述权利，可通过 App 内「我的 → 在线反馈」或运营方公布的联系方式与我们联系。</p>
+<p>如您对本隐私政策或个人信息保护有疑问、投诉或需要行使上述权利，可通过 App 内「我的 → 在线反馈」或应用商店页面公示的开发者联系方式与我们联系。</p>
 """
+
+
+def app_policy_content(body: str) -> str:
+    """Prepend operator/contact info to the in-app (``scope=app``) policy.
+
+    The in-app agreement page renders the raw body and has no meta block of its
+    own, so surface the same operator/contact channels as the public page to
+    keep the two views consistent.
+    """
+    operator_name = public_operator_name()
+    contact_html, _ = public_contact_text()
+    return f"<p>运营方：{operator_name} · 联系：{contact_html}</p>\n{body}"
 
 
 def privacy_policy_html(configured_html: str | None = None) -> str:
@@ -172,7 +194,10 @@ def privacy_policy_html(configured_html: str | None = None) -> str:
 
     ``configured_html`` comes from sys_configuration.APP_STORE_PRIVACY (admin
     controlled, same trust boundary as the admin console). When empty, the
-    built-in App/small-program policy is used.
+    built-in App/small-program policy is used. The configured value must be
+    the policy body only: this function already renders the page ``<h1>``,
+    operator/contact meta and the fixed English summary, so including a title
+    or a second English section in the configured value produces duplicates.
     """
     operator_name = public_operator_name()
     contact_html, contact_text = public_contact_text()
