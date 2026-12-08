@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 import { onLoad, onUnload } from '@dcloudio/uni-app';
 import { privacyPolicy, userAgreement } from '@/common/api/login';
+import { getApiBase } from '@/utils/apiBase';
 import { useI18n, usePageTitle } from '@/i18n';
 import { useAppearancePage } from '@/appearance/useAppearance';
 import { useDisplayPreferences } from '@/appearance/displayPreferences';
@@ -22,13 +23,30 @@ async function load(){
 }
 onLoad(q=>{type=q?.type==='privacy'?'privacy':'user';void load();});
 onUnload(()=>{revision++;});
+// Policy bodies may contain links (e.g. /app/account-deletion) and mailto
+// contacts. uv-parse does not navigate them on its own, so hand them to the
+// system browser / mail client.
+function handleLinkTap(detail){
+ const href=String(detail?.href||'').trim();
+ if(!href)return;
+ const isMailto=/^mailto:/i.test(href);
+ const base=getApiBase();
+ const absolute=isMailto||/^https?:\/\//i.test(href)?href:`${base}${href.startsWith('/')?'':'/'}${href}`;
+ if(!isMailto&&!/^https:\/\//i.test(absolute))return;
+ // #ifdef APP-PLUS
+ plus.runtime.openURL(absolute);
+ // #endif
+ // #ifdef H5
+ window.open(absolute,'_blank');
+ // #endif
+}
 </script>
 <template>
  <view class="agreement-page" :class="{'v2-agreement':isV13}" :style="isV13?displayStyle:{}">
   <view class="agreement-content">
    <text v-if="loading||error" class="status" role="status">{{loading ? t('正在读取协议…') : t(error)}}</text>
    <button v-if="error" :disabled="loading" @tap="load">{{ t('重新读取协议') }}</button>
-   <uv-parse v-if="content" :content="content"/>
+   <uv-parse v-if="content" :content="content" @linktap="handleLinkTap"/>
   </view>
  </view>
 </template>
