@@ -69,8 +69,8 @@ const hasHrvMetric = computed(() => pickMetricNumber([
   ...(Array.isArray(heartRateObj.value?.chartData) ? heartRateObj.value.chartData.map((item: Point) => item?.value) : [])
 ], 1, 300) !== undefined);
 const showHrvMetric = computed(() => !isHrvEmpty.value && hasHrvMetric.value);
-const proxyStatusText = computed(() => heartRateObj.value?.statusText || (isHrvProxy.value ? '趋势参考' : '暂无数据'));
-const proxyTips = computed(() => heartRateObj.value?.tips || (isHrvProxy.value ? '基于心率趋势估算，仅供参考' : '数据不足，暂无法估算'));
+const proxyStatusText = computed(() => heartRateObj.value?.statusText || (isHrvProxy.value ? t('趋势参考') : t('暂无数据')));
+const proxyTips = computed(() => heartRateObj.value?.tips || (isHrvProxy.value ? t('基于心率趋势估算，仅供参考') : t('数据不足，暂无法估算')));
 const heartRateVariabilityDisplay = computed(() =>
   showHrvMetric.value ? formatIntegerDisplayMetric(heartRateVariability.value, '--', 1, 300) : proxyStatusText.value
 );
@@ -113,35 +113,34 @@ const heartRateIcon = computed(() => {
   // 默认返回normal
   return '/static/images/homeDetail/normal.png';
 });
-const heartRateVariabilityText = computed(() => {
-  if (isHrvEmpty.value) return '暂无';
+const heartRateVariabilityStatus = computed(() => {
+  if (isHrvEmpty.value) return 'none';
   const hrv = heartRateVariability.value; // 心率变异性值（单位：ms）
-  if (!Number.isFinite(hrv) || hrv <= 0) return '\u6682\u65e0';
-
-  // 低心率变异性 - 自主神经系统功能较差
-  if (hrv < 20) {
-    return '偏低';
-  }
-  // 正常心率变异性 - 健康的自主神经功能
-  else if (hrv >= 20 && hrv <= 100) {
-    return '正常';
-  }
-  // 高心率变异性 - 优秀的自主神经功能
-  else if (hrv > 100) {
-    return '偏高';
-  }
-
-  // 默认返回正常
-  return '正常';
+  if (!Number.isFinite(hrv) || hrv <= 0) return 'none';
+  // 低心率变异性
+  if (hrv < 20) return 'low';
+  // 高心率变异性
+  if (hrv > 100) return 'high';
+  // 正常范围
+  return 'normal';
+});
+const heartRateVariabilityText = computed(() => {
+  const labelMap: Record<string, string> = {
+    none: t('暂无'),
+    low: t('偏低'),
+    normal: t('正常'),
+    high: t('偏高')
+  };
+  return labelMap[heartRateVariabilityStatus.value];
 });
 const statusClass = computed(() => {
-  const classMap = {
-    偏低: 'status-bad',
-    正常: 'status-good',
-    偏高: 'status-normal',
-    暂无: 'status-normal'
+  const classMap: Record<string, string> = {
+    low: 'status-bad',
+    normal: 'status-good',
+    high: 'status-normal',
+    none: 'status-normal'
   };
-  return classMap[heartRateVariabilityText.value] || 'status-good';
+  return classMap[heartRateVariabilityStatus.value] || 'status-good';
 });
 const change = async (index: number) => {
   current.value = index;

@@ -130,7 +130,7 @@ const searchDevices = async () => {
   try {
     await ring.scanForBusinessDevices();
   } catch (error: any) {
-    uni.showToast({ title: formatBleErrorMessage(error, '搜索设备失败，请检查蓝牙'), icon: 'none' });
+    uni.showToast({ title: formatBleErrorMessage(error, t('搜索设备失败，请检查蓝牙')), icon: 'none' });
   }
 };
 

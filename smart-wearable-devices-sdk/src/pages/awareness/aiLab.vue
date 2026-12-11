@@ -55,16 +55,16 @@ const openFullWebviewUrl = (value: string, needsXiaoqingTicket = false) => {
 };
 
 const actionText = computed(() => {
-  if (isLoading.value || isOpeningH5.value) return '加载中';
+  if (isLoading.value || isOpeningH5.value) return t('加载中');
   switch (applyStatus.value) {
     case APPLY_STATUS.applying:
-      return '审核中';
+      return t('审核中');
     case APPLY_STATUS.passed:
-      return '进入';
+      return t('进入');
     case APPLY_STATUS.rejected:
-      return '重新申请';
+      return t('重新申请');
     default:
-      return '申请体验';
+      return t('申请体验');
   }
 });
 
@@ -113,7 +113,7 @@ const handleApplyClick = async () => {
   if (applyStatus.value === APPLY_STATUS.rejected && remark.value) {
     uni.showModal({
       title: t('申请未通过'),
-      content: `拒绝原因：${remark.value}`,
+      content: t('拒绝原因：{reason}', { reason: remark.value }),
       confirmText: t('重新申请'),
       success: ({ confirm }) => {
         if (confirm) uni.navigateTo({ url: '/pages/awareness/aiApply' });
@@ -152,7 +152,7 @@ onUnmounted(()=>{revision++;uni.$off('refreshAiStatus',fetchApplyStatus);});
     class="ai-lab-container"
     :class="{ disabled: isLoading || isOpeningH5 || applyStatus === APPLY_STATUS.applying }"
   >
-    <button v-if="textOnly" class="v2-text-entry" @tap="handleApplyClick"><text>录音不可用，改用文字</text><uv-icon name="arrow-right" size="13" color="#225b83"/></button><view v-else-if="v2" class="v2-xiaoqing" role="button" aria-label="与小轻聊聊" @tap="handleApplyClick"><image :src="companionLogo" mode="aspectFit"/><view><text class="v2-xiaoqing__title">小轻，陪你一起看</text><text class="v2-xiaoqing__copy">从你关心的事聊起</text></view><text>›</text></view><AiHealthAgentEntry v-else @tap="handleApplyClick" />
+    <button v-if="textOnly" class="v2-text-entry" @tap="handleApplyClick"><text>{{ t('录音不可用，改用文字') }}</text><uv-icon name="arrow-right" size="13" color="#225b83"/></button><view v-else-if="v2" class="v2-xiaoqing" role="button" :aria-label="t('与小轻聊聊')" @tap="handleApplyClick"><image :src="companionLogo" mode="aspectFit"/><view><text class="v2-xiaoqing__title">{{ t('小轻，陪你一起看') }}</text><text class="v2-xiaoqing__copy">{{ t('从你关心的事聊起') }}</text></view><text>›</text></view><AiHealthAgentEntry v-else @tap="handleApplyClick" />
     <view v-if="!v2" class="ai-lab-action" @tap.stop="handleApplyClick">
       <text>{{ actionText }}</text>
     </view>
@@ -160,7 +160,7 @@ onUnmounted(()=>{revision++;uni.$off('refreshAiStatus',fetchApplyStatus);});
     <view class="ai-lab-disclaimer">
       <text>{{ t('AI 内容仅用于健康趋势参考，不构成医疗诊断或治疗建议；如有身体不适，请及时就医。') }}</text>
     </view>
-  </view><button v-else-if="approvedOnly&&introduction&&!isLoading" class="v2-service-intro" @tap="serviceIntroduction">了解小轻服务与申请 ›</button>
+  </view><button v-else-if="approvedOnly&&introduction&&!isLoading" class="v2-service-intro" @tap="serviceIntroduction">{{ t('了解小轻服务与申请 ›') }}</button>
 </template>
 
 <style lang="scss" scoped>

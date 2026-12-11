@@ -28,7 +28,7 @@ type FeedbackCategoryOption = {
   label: string;
 };
 
-const { t } = useI18n();
+const { t, tt } = useI18n();
 usePageTitle(() => t('在线反馈'));
 
 const feedbackInstance=getCurrentInstance()?.proxy as any;
@@ -61,8 +61,8 @@ const includeDevice=ref(false),previewing=ref(false),previewError=ref(''),submit
 type FeedbackPreview={payload:FeedbackPayload;paths:string[];uploaded:string[];owner:string;token:string};
 const feedbackPreview=ref<FeedbackPreview|null>(null);
 const account=useUserStore();
-const feedbackSourceLabel=computed(()=>feedbackPreview.value?.payload.sourcePage==='v2_help'?'帮助与反馈':feedbackPreview.value?.payload.sourcePage==='mine_menu'?'我的 · 在线反馈':'应用内反馈入口');
-watch(()=>JSON.stringify([account.userInfo?.id,account.token]),()=>{feedbackPreview.value=null;submitted.value=false;submitResult.value={};category.value='';devicePreview.value={name:'-',mac:'-',version:'-'};description.value='';contact.value='';imagePaths.value=[];includeDevice.value=false;previewError.value='账号已切换，请重新填写并核对';submitUncertain.value=false;previewSubmitReady.value=false;previewing.value=false;submitting.value=false;},{flush:'sync'});
+const feedbackSourceLabel=computed(()=>feedbackPreview.value?.payload.sourcePage==='v2_help'?t('帮助与反馈'):feedbackPreview.value?.payload.sourcePage==='mine_menu'?t('我的 · 在线反馈'):t('应用内反馈入口'));
+watch(()=>JSON.stringify([account.userInfo?.id,account.token]),()=>{feedbackPreview.value=null;submitted.value=false;submitResult.value={};category.value='';devicePreview.value={name:'-',mac:'-',version:'-'};description.value='';contact.value='';imagePaths.value=[];includeDevice.value=false;previewError.value=t('账号已切换，请重新填写并核对');submitUncertain.value=false;previewSubmitReady.value=false;previewing.value=false;submitting.value=false;},{flush:'sync'});
 const changeIncludeDevice=(e:any)=>{includeDevice.value=e.detail.value===true;};
 const submitting = ref(false);
 const submitted = ref(false);
@@ -254,7 +254,7 @@ const uploadImages = async () => {
 
 const prepareFeedbackPreview=async()=>{
  if(previewing.value||submitting.value||!validateForm())return;
- if(!account.token||account.userInfo?.id==null){uni.showToast({title:'请先登录后提交反馈',icon:'none'});return;}
+ if(!account.token||account.userInfo?.id==null){uni.showToast({title:t('请先登录后提交反馈'),icon:'none'});return;}
  previewing.value=true;previewSubmitReady.value=false;previewError.value='';
  const owner=String(account.userInfo.id),token=account.token;
  try{
@@ -265,22 +265,22 @@ const prepareFeedbackPreview=async()=>{
   uni.hideKeyboard();uni.pageScrollTo({scrollTop:0,duration:0});
   await getFeedbackSubmissionCapability(token);
   if(owner===String(account.userInfo?.id)&&token===account.token)previewSubmitReady.value=true;
- }catch(e){if(owner===String(account.userInfo?.id)&&token===account.token)previewError.value=formatBleErrorMessage(e,'预览准备失败，请重试');}finally{if(owner===String(account.userInfo?.id)&&token===account.token)previewing.value=false;}
+ }catch(e){if(owner===String(account.userInfo?.id)&&token===account.token)previewError.value=formatBleErrorMessage(e,t('预览准备失败，请重试'));}finally{if(owner===String(account.userInfo?.id)&&token===account.token)previewing.value=false;}
 };
-const retryFeedbackCapability=async()=>{const snapshot=feedbackPreview.value;if(!snapshot||previewing.value)return;previewing.value=true;previewError.value='';try{await getFeedbackSubmissionCapability(snapshot.token);if(snapshot.owner===String(account.userInfo?.id)&&snapshot.token===account.token)previewSubmitReady.value=true;}catch(e){if(snapshot.owner===String(account.userInfo?.id)&&snapshot.token===account.token)previewError.value=formatBleErrorMessage(e,'提交服务暂未确认');}finally{if(snapshot.owner===String(account.userInfo?.id)&&snapshot.token===account.token)previewing.value=false;}};
+const retryFeedbackCapability=async()=>{const snapshot=feedbackPreview.value;if(!snapshot||previewing.value)return;previewing.value=true;previewError.value='';try{await getFeedbackSubmissionCapability(snapshot.token);if(snapshot.owner===String(account.userInfo?.id)&&snapshot.token===account.token)previewSubmitReady.value=true;}catch(e){if(snapshot.owner===String(account.userInfo?.id)&&snapshot.token===account.token)previewError.value=formatBleErrorMessage(e,t('提交服务暂未确认'));}finally{if(snapshot.owner===String(account.userInfo?.id)&&snapshot.token===account.token)previewing.value=false;}};
 const confirmPreview=async()=>{
  const snapshot=feedbackPreview.value;if(!snapshot||submitting.value||!previewSubmitReady.value)return;
  const sameAccount=()=>snapshot.owner===String(account.userInfo?.id)&&snapshot.token===account.token;
- if(!sameAccount()){feedbackPreview.value=null;previewError.value='账号已切换，请重新核对';return;}
+ if(!sameAccount()){feedbackPreview.value=null;previewError.value=t('账号已切换，请重新核对');return;}
  submitting.value=true;previewError.value='';
  try{
-  for(let i=snapshot.uploaded.length;i<snapshot.paths.length;i++){if(!sameAccount())throw Error('账号已切换');snapshot.uploaded.push(await uploadFeedbackImage(snapshot.paths[i],snapshot.token));}
-  if(!sameAccount())throw Error('账号已切换');
+  for(let i=snapshot.uploaded.length;i<snapshot.paths.length;i++){if(!sameAccount())throw Error(t('账号已切换'));snapshot.uploaded.push(await uploadFeedbackImage(snapshot.paths[i],snapshot.token));}
+  if(!sameAccount())throw Error(t('账号已切换'));
   const result=await submitFeedbackSnapshot({...snapshot.payload,images:[...snapshot.uploaded]},snapshot.token);
   if(!sameAccount())return;
-  if(typeof result?.feedbackId!=='string'||!result.feedbackId.trim()||result.feedbackId.length>128)throw Error('未取得反馈编号，请重试本次请求核对结果');
+  if(typeof result?.feedbackId!=='string'||!result.feedbackId.trim()||result.feedbackId.length>128)throw Error(t('未取得反馈编号，请重试本次请求核对结果'));
   submitResult.value=result;submitted.value=true;submitUncertain.value=false;
- }catch(e:any){if(sameAccount()){submitUncertain.value=![400,401,403,404,409,422].includes(Number(e?.status||e?.statusCode||e?.code));previewError.value=formatBleErrorMessage(e,'提交结果未确认，请重试本次反馈');}}finally{if(sameAccount())submitting.value=false;}
+ }catch(e:any){if(sameAccount()){submitUncertain.value=![400,401,403,404,409,422].includes(Number(e?.status||e?.statusCode||e?.code));previewError.value=formatBleErrorMessage(e,t('提交结果未确认，请重试本次反馈'));}}finally{if(sameAccount())submitting.value=false;}
 };
 const handleSubmit = async () => {
   if(usesPreviewFlow.value){await prepareFeedbackPreview();return;}
@@ -300,7 +300,7 @@ const handleSubmit = async () => {
     submitted.value = true;
   } catch (error: any) {
     uni.showToast({
-      title: t(formatBleErrorMessage(error, '提交失败，请稍后重试')),
+      title: formatBleErrorMessage(error, t('提交失败，请稍后重试')),
       icon: 'none'
     });
   } finally {
@@ -422,9 +422,9 @@ onUnload(() => {
     </view>
 
     <view v-else-if="usesPreviewFlow&&feedbackPreview" class="feedback-preview">
-      <view class="section-card"><view class="section-title">先核对，再发送。</view><text class="preview-copy">以下仅为本次反馈，不自动附带健康记录或开启AI使用。</text><view class="preview-row"><text>问题类型</text><text>{{feedbackPreview.payload.categoryLabel}}</text></view><text class="preview-copy">{{feedbackPreview.payload.description}}</text><view class="preview-row"><text>联系方式</text><text>{{feedbackPreview.payload.contact||'未填写'}}</text></view><view class="preview-row"><text>账号关联</text><text>当前登录账号</text></view><view class="preview-row"><text>来源页面</text><text>{{feedbackSourceLabel}}</text></view><text v-if="feedbackPreview.payload.sourceFaqTitle" class="preview-copy">问题来源：{{feedbackPreview.payload.sourceFaqTitle}}</text><view class="image-list"><image v-for="path in feedbackPreview.paths" :key="path" :src="path" mode="aspectFit" class="preview-image"/></view><text v-if="!feedbackPreview.paths.length" class="preview-copy">未附图片</text></view>
-      <view class="section-card"><view class="section-title">本次附带资料</view><template v-if="feedbackPreview.payload.deviceMac||feedbackPreview.payload.systemInfo"><text class="preview-copy">设备：{{feedbackPreview.payload.deviceName||'未提供'}} · {{feedbackPreview.payload.deviceModel||'未提供'}}</text><text class="preview-copy">MAC：{{feedbackPreview.payload.deviceMac||'未提供'}}</text><text class="preview-copy">固件：{{feedbackPreview.payload.firmwareVersion||'未提供'}}</text><text class="preview-copy">系统：{{feedbackPreview.payload.systemInfo?.brand}} {{feedbackPreview.payload.systemInfo?.model}} {{feedbackPreview.payload.systemInfo?.system}}</text><text class="preview-copy">微信：{{feedbackPreview.payload.systemInfo?.version||'未提供'}} · SDK {{feedbackPreview.payload.systemInfo?.SDKVersion||'未提供'}}</text></template><text v-else class="preview-copy">未附带设备或系统信息</text></view>
-      <text v-if="previewError" class="preview-copy" role="status">{{previewError}}</text><button class="submit-button" :loading="submitting" :disabled="submitting||!previewSubmitReady" @tap="confirmPreview">{{submitting?'正在提交…':submitUncertain?'重试本次反馈':'确认发送这份反馈'}}</button><button v-if="!previewSubmitReady" class="secondary-button" :disabled="previewing" @tap="retryFeedbackCapability">重新核对提交服务</button><button class="secondary-button" :disabled="submitting||submitUncertain" @tap="feedbackPreview=null">返回修改</button>
+      <view class="section-card"><view class="section-title">{{ t('先核对，再发送。') }}</view><text class="preview-copy">{{ t('以下仅为本次反馈，不自动附带健康记录或开启AI使用。') }}</text><view class="preview-row"><text>{{ t('问题类型') }}</text><text>{{ tt(feedbackPreview.payload.categoryLabel) }}</text></view><text class="preview-copy">{{feedbackPreview.payload.description}}</text><view class="preview-row"><text>{{ t('联系方式') }}</text><text>{{ feedbackPreview.payload.contact || t('未填写') }}</text></view><view class="preview-row"><text>{{ t('账号关联') }}</text><text>{{ t('当前登录账号') }}</text></view><view class="preview-row"><text>{{ t('来源页面') }}</text><text>{{feedbackSourceLabel}}</text></view><text v-if="feedbackPreview.payload.sourceFaqTitle" class="preview-copy">{{ t('问题来源：{title}', { title: feedbackPreview.payload.sourceFaqTitle }) }}</text><view class="image-list"><image v-for="path in feedbackPreview.paths" :key="path" :src="path" mode="aspectFit" class="preview-image"/></view><text v-if="!feedbackPreview.paths.length" class="preview-copy">{{ t('未附图片') }}</text></view>
+      <view class="section-card"><view class="section-title">{{ t('本次附带资料') }}</view><template v-if="feedbackPreview.payload.deviceMac||feedbackPreview.payload.systemInfo"><text class="preview-copy">{{ t('设备：{name} · {model}', { name: feedbackPreview.payload.deviceName || t('未提供'), model: feedbackPreview.payload.deviceModel || t('未提供') }) }}</text><text class="preview-copy">{{ t('MAC：{mac}', { mac: feedbackPreview.payload.deviceMac || t('未提供') }) }}</text><text class="preview-copy">{{ t('固件：{version}', { version: feedbackPreview.payload.firmwareVersion || t('未提供') }) }}</text><text class="preview-copy">{{ t('系统：{system}', { system: [feedbackPreview.payload.systemInfo?.brand, feedbackPreview.payload.systemInfo?.model, feedbackPreview.payload.systemInfo?.system].filter(Boolean).join(' ') }) }}</text><text class="preview-copy">{{ t('微信：{version} · SDK {sdk}', { version: feedbackPreview.payload.systemInfo?.version || t('未提供'), sdk: feedbackPreview.payload.systemInfo?.SDKVersion || t('未提供') }) }}</text></template><text v-else class="preview-copy">{{ t('未附带设备或系统信息') }}</text></view>
+      <text v-if="previewError" class="preview-copy" role="status">{{previewError}}</text><button class="submit-button" :loading="submitting" :disabled="submitting||!previewSubmitReady" @tap="confirmPreview">{{ submitting ? t('正在提交…') : submitUncertain ? t('重试本次反馈') : t('确认发送这份反馈') }}</button><button v-if="!previewSubmitReady" class="secondary-button" :disabled="previewing" @tap="retryFeedbackCapability">{{ t('重新核对提交服务') }}</button><button class="secondary-button" :disabled="submitting||submitUncertain" @tap="feedbackPreview=null">{{ t('返回修改') }}</button>
     </view>
     <view v-else>
       <view class="section-card">

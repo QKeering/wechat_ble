@@ -64,7 +64,7 @@ const metricCards = computed(() => {
 
 const hasValidResult = computed(() => metricCards.value.some(item=>item.value!=='-'));
 const completeResult = computed(()=>metricCards.value.every(item=>item.value!=='-'));
-const resultLabel=computed(()=>!hasValidResult.value?'本次未获得有效结果':completeResult.value?'本轮支持项目已返回结果':'本次获得部分结果');
+const resultLabel=computed(()=>!hasValidResult.value?t('本次未获得有效结果'):completeResult.value?t('本轮支持项目已返回结果'):t('本次获得部分结果'));
 watch(()=>[userStore.token,userStore.userInfo?.id],()=>{metrics.value={heartRate:'',spo2:'',temperature:'',heartRateVariability:''};completedAt.value='';saveState.value='unconfirmed';},{flush:'sync'});
 
 const normalizeMetric = (value: unknown) => {
@@ -126,29 +126,29 @@ onLoad((options = {}) => {
     <uv-navbar
       placeholder
       leftIcon="arrow-left"
-      :title="isV13?'本次测量结果':'检测报告'"
+      :title="isV13?t('本次测量结果'):t('检测报告')"
       :bgColor="isV13?'transparent':'#f1f3f6'"
       @leftClick="leftClick"
     ></uv-navbar>
 
     <view class="hero">
       <text class="hero-eyebrow">{{ t('智能戒指') }}</text>
-      <text class="hero-title">{{isV13?'先看本次实际返回的记录。':'健康检测结果'}}</text>
+      <text class="hero-title">{{isV13?t('先看本次实际返回的记录。'):t('健康检测结果')}}</text>
       <text class="hero-desc">{{ resultLabel }}</text>
     </view>
 
-    <view v-if="isV13" class="result-context"><text v-if="completedAt">完成时间：{{completedAt}}</text><text>提交状态：{{saveState==='submitted'?'本次提交成功':'尚未确认提交成功'}}</text><text>只显示本次带入的结果，未返回项目保留为空；不从历史记录补齐。</text></view>
+    <view v-if="isV13" class="result-context"><text v-if="completedAt">{{ t('完成时间：{time}',{time:completedAt}) }}</text><text>{{ t('提交状态：{status}',{status:saveState==='submitted'?t('本次提交成功'):t('尚未确认提交成功')}) }}</text><text>{{ t('只显示本次带入的结果，未返回项目保留为空；不从历史记录补齐。') }}</text></view>
     <view class="metric-grid">
       <view v-for="item in metricCards" :key="item.key" class="metric-card">
-        <text class="metric-label">{{ item.label }}</text>
+        <text class="metric-label">{{ t(item.label) }}</text>
         <view class="metric-value-row">
-          <text class="metric-value">{{ isV13&&item.value==='-'?'本次未返回':item.value }}</text>
+          <text class="metric-value">{{ isV13&&item.value==='-'?t('本次未返回'):item.value }}</text>
           <text v-if="item.unit" class="metric-unit">{{ item.unit }}</text>
         </view>
       </view>
     </view>
 
-    <view v-if="isV13" class="result-actions"><button @tap="leftClick">查看身体记录</button><button @tap="retryMeasurement">重新测量</button></view>
+    <view v-if="isV13" class="result-actions"><button @tap="leftClick">{{ t('查看身体记录') }}</button><button @tap="retryMeasurement">{{ t('重新测量') }}</button></view>
     <view class="tip-card">
       <text class="tip-title">{{ t('说明') }}</text>
       <text class="tip-text">{{ t('健康提醒仅供用户关注自身状态，不作为医疗诊断结论。如数据持续异常、出现明显变化或身体不适，请及时咨询专业医护人员。') }}</text>

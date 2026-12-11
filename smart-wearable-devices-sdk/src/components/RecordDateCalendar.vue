@@ -3,8 +3,10 @@ import { computed, onUnmounted, ref } from 'vue';
 import { calendarIndex } from '@/pagesA/mines/components/calendarIndex';
 import { calendarCells, moveCalendarMonth, validCalendarDate } from '@/pagesA/mines/components/historyCalendar';
 import { useUserStore } from '@/stores/user';
+import { useI18n } from '@/i18n';
 
 defineOptions({ inheritAttrs: false });
+const { t } = useI18n();
 const props = withDefaults(defineProps<{ date?: string; startDate?: string; endDate?: string }>(), {
   date: '', startDate: '', endDate: '',
 });
@@ -14,7 +16,7 @@ const visible = ref(false);
 const month = ref('');
 const selectedDate = ref('');
 const recordDates = ref<string[]>([]);
-const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
+const weekdays = computed(() => ['周一', '周二', '周三', '周四', '周五', '周六', '周日'].map((key) => t(key)));
 let requestVersion = 0;
 let panelTop = 44;
 try { panelTop = Number(uni.getSystemInfoSync().statusBarHeight || 0) + 44; } catch {}
@@ -28,7 +30,7 @@ function isDisabled(date: string) {
 }
 const monthTitle = computed(() => {
   const [year, value] = month.value.split('-');
-  return `${year}年${Number(value)}月`;
+  return t('{year}年{month}月', { year, month: Number(value) });
 });
 const days = computed(() => calendarCells(month.value).map(date => ({
   date, label: date ? Number(date.slice(-2)) : '', disabled: isDisabled(date),
@@ -86,13 +88,13 @@ defineExpose({ open, close });
 <template>
   <view v-if="visible" class="record-calendar">
     <view class="record-calendar__mask" @tap="close" @touchmove.stop.prevent />
-    <view class="record-calendar__panel" :style="{ top: `${panelTop}px`, maxHeight: `calc(100vh - ${panelTop + 24}px)` }" role="dialog" aria-label="选择日期" @touchmove.stop.prevent>
+    <view class="record-calendar__panel" :style="{ top: `${panelTop}px`, maxHeight: `calc(100vh - ${panelTop + 24}px)` }" role="dialog" :aria-label="t('选择日期')" @touchmove.stop.prevent>
       <view class="record-calendar__heading">
-        <button class="record-calendar__arrow" :disabled="!canPrevious" aria-label="上个月" @tap="switchMonth(-1)">
+        <button class="record-calendar__arrow" :disabled="!canPrevious" :aria-label="t('上个月')" @tap="switchMonth(-1)">
           <uv-icon name="arrow-left" size="20" color="#17191d" />
         </button>
         <text class="record-calendar__title">{{ monthTitle }}</text>
-        <button class="record-calendar__arrow" :disabled="!canNext" aria-label="下个月" @tap="switchMonth(1)">
+        <button class="record-calendar__arrow" :disabled="!canNext" :aria-label="t('下个月')" @tap="switchMonth(1)">
           <uv-icon name="arrow-right" size="20" color="#17191d" />
         </button>
       </view>
@@ -110,7 +112,7 @@ defineExpose({ open, close });
         </view>
       </scroll-view>
       <view class="record-calendar__footer">
-        <button class="record-calendar__today" @tap="backToday">回到今天</button>
+        <button class="record-calendar__today" @tap="backToday">{{ t('回到今天') }}</button>
       </view>
     </view>
   </view>

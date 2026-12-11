@@ -1,4 +1,5 @@
 import { computed, onScopeDispose, ref, watch } from 'vue';
+import { t } from '@/i18n';
 import { useUserStore } from '@/stores/user';
 import { getMetabolicCapabilities, getMetabolicOverview, getMetabolicReport, MetabolicApiError, type MetabolicCapabilities, type MetabolicOverview } from '@/api/metabolic';
 import { canReadMetabolic, hasMetabolicAccess, isMetabolicReportReadable } from '@/utils/metabolicDisplay';
@@ -36,7 +37,7 @@ export const useMetabolicObservation = (includeReport = true, selectedId: () => 
       if (!valid()) return;
       overview.value = null;
       if (e instanceof MetabolicApiError && [401, 403].includes(e.status)) capabilities.value = null;
-      error.value = e instanceof Error ? e.message : '暂时无法获取状态';
+      error.value = e instanceof Error ? e.message : t('暂时无法获取状态');
       requestId.value = e instanceof MetabolicApiError ? e.requestId : '';
     }).finally(() => { if (valid()) { loading.value = false; pending = null; } });
     pending = { owner, promise };

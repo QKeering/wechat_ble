@@ -38,7 +38,7 @@ const relationOptions = computed(() =>
   members.value
     .filter((item) => item.relationId)
     .map((item) => ({
-      label: `${item.name || '家人'} · ${item.cardSummary || '亲友共享对象'}`,
+      label: `${item.name || t('家人')} · ${item.cardSummary || t('亲友共享对象')}`,
       value: Number(item.relationId),
       memberId: Number(item.id)
     }))
@@ -51,23 +51,23 @@ const selectedRelationId = computed(() => {
 
 const selectedMemberName = computed(() => {
   const matched = members.value.find((item) => Number(item.id) === selectedMemberId.value);
-  return matched?.name || '请选择家人';
+  return matched?.name || t('请选择家人');
 });
 
 const fetchData = async () => {
  const id=++revision,session=owner();loading.value=true;ready.value=false;message.value='';groups.value=[];requests.value=[];members.value=[];selectedMemberId.value=null;
  const current=()=>active&&id===revision&&session===owner();
  try{
-  if(!user.token)throw Error('请先登录，再读取当前账号的协作资料');
+  if(!user.token)throw Error(t('请先登录，再读取当前账号的协作资料'));
   const [home,groupData,requestData]=await Promise.all([getFamilyHome(),getFamilyGroups(),getFamilyAssistRequests()]);
   if(!current())return;
   const rows=(value:any)=>Array.isArray(value)&&value.every(row=>row&&typeof row==='object'&&!Array.isArray(row)&&Number.isSafeInteger(row.id)&&row.id>0)&&new Set(value.map(row=>row.id)).size===value.length;
-  if(!validFamilyRows(home?.members,'members')||!rows(groupData)||!rows(requestData))throw Error('协作资料尚未完整返回，请重新读取');
+  if(!validFamilyRows(home?.members,'members')||!rows(groupData)||!rows(requestData))throw Error(t('协作资料尚未完整返回，请重新读取'));
   members.value=home.members;groups.value=groupData;requests.value=requestData;ready.value=true;
- }catch(error){if(current())message.value=error instanceof Error?error.message:'协作资料暂未读取，请重试';}
+ }catch(error){if(current())message.value=error instanceof Error?error.message:t('协作资料暂未读取，请重试');}
  finally{if(current())loading.value=false;}
 };
-watch(owner,()=>{revision++;ready.value=false;loading.value=false;submitting.value=false;groups.value=[];requests.value=[];members.value=[];selectedMemberId.value=null;contactPhone.value='';deviceMac.value='';description.value='';message.value='账号已切换，请重新读取协作资料';},{flush:'sync'});
+watch(owner,()=>{revision++;ready.value=false;loading.value=false;submitting.value=false;groups.value=[];requests.value=[];members.value=[];selectedMemberId.value=null;contactPhone.value='';deviceMac.value='';description.value='';message.value=t('账号已切换，请重新读取协作资料');},{flush:'sync'});
 onUnload(()=>{active=false;revision++;});
 const goBack=()=>{const fallback=()=>uni.redirectTo({url:'/pages/family/family'});try{if(getCurrentPages().length>1)uni.navigateBack({fail:fallback});else fallback();}catch{fallback();}};
 
@@ -82,8 +82,8 @@ const createDefaultGroup = async () => {
   submitting.value = true;
   try {
     await createFamilyGroup({
-      groupName: '我的家庭照护组',
-      description: '用于多子女共同关注父母健康、设备同步和异常提醒。',
+      groupName: t('我的家庭照护组'),
+      description: t('用于多子女共同关注父母健康、设备同步和异常提醒。'),
       relationIds
     });
     if(!current())return;
@@ -161,7 +161,7 @@ onPullDownRefresh(async () => {
     <V13Header v-if="isV13" :title="t('协同照护')" back :backAction="goBack" />
     <uv-navbar v-else placeholder :autoBack="false" @leftClick="goBack" :title="t('协同照护')" bgColor="#f1f3f6"></uv-navbar>
 
-    <view v-if="!ready" class="section"><text>{{loading?'正在读取协作资料':message}}</text><button :disabled="loading" @tap="fetchData">重新读取</button></view>
+    <view v-if="!ready" class="section"><text>{{loading?t('正在读取协作资料'):message}}</text><button :disabled="loading" @tap="fetchData">{{ t('重新读取') }}</button></view>
     <template v-if="ready">
     <view class="intro-card">
       <view class="intro-title">{{ t('家庭协同照护') }}</view>
@@ -174,13 +174,13 @@ onPullDownRefresh(async () => {
           <view class="section-title">{{ t('家庭群组') }}</view>
           <view class="section-desc">{{ t('用于后续多子女协同查看提醒和周/月报告。') }}</view>
         </view>
-        <uv-button text="创建" :loading="submitting" color="#E8F0FF" :customStyle="{ width: '128rpx', height: '68rpx' }" :customTextStyle="{ color: '#2E70FC', fontSize: '28rpx' }" @click="createDefaultGroup" />
+        <uv-button :text="t('创建')" :loading="submitting" color="#E8F0FF" :customStyle="{ width: '128rpx', height: '68rpx' }" :customTextStyle="{ color: '#2E70FC', fontSize: '28rpx' }" @click="createDefaultGroup" />
       </view>
       <view v-if="!groups.length" class="empty-line">{{ t('暂无家庭群组，可一键用当前家人创建。') }}</view>
       <view v-for="group in groups" :key="group.id" class="group-card">
         <view class="group-name">{{ group.groupName }}</view>
-        <view class="group-desc">{{ group.description || '家庭健康协作群组' }}</view>
-        <view class="group-members">{{ group.memberCount == null ? '人数待核对' : group.memberCount }} 位家人 · {{ group.status === 1 ? '使用中' : group.status === 0 ? '已停用' : '状态待核对' }}</view>
+        <view class="group-desc">{{ group.description || t('家庭健康协作群组') }}</view>
+        <view class="group-members">{{ group.memberCount == null ? t('人数待核对') : group.memberCount }} {{ t('位家人') }} · {{ group.status === 1 ? t('使用中') : group.status === 0 ? t('已停用') : t('状态待核对') }}</view>
       </view>
     </view>
 
@@ -198,7 +198,7 @@ onPullDownRefresh(async () => {
       <input v-model="contactPhone" class="input" :placeholder="t('联系电话，可选')" placeholder-class="placeholder" />
       <input v-model="deviceMac" class="input" :placeholder="t('设备 MAC，可选')" placeholder-class="placeholder" />
       <textarea v-model="description" class="textarea" :placeholder="t('请描述需要协助的问题，例如：设备已给父亲佩戴但绑定不上')" placeholder-class="placeholder" />
-      <uv-button text="提交协助请求" :loading="submitting" :color="isV13 ? '#2459B8' : '#2E70FC'" :customStyle="{ height: '88rpx', marginTop: '22rpx' }" :customTextStyle="{ fontSize: '32rpx' }" @click="submitAssist" />
+      <uv-button :text="t('提交协助请求')" :loading="submitting" :color="isV13 ? '#2459B8' : '#2E70FC'" :customStyle="{ height: '88rpx', marginTop: '22rpx' }" :customTextStyle="{ fontSize: '32rpx' }" @click="submitAssist" />
     </view>
 
     <view class="section">
@@ -206,8 +206,8 @@ onPullDownRefresh(async () => {
       <view v-if="!requests.length" class="empty-line">{{ t('暂无人工协助请求。') }}</view>
       <view v-for="item in requests.slice(0, 5)" :key="item.id" class="request-card">
         <view class="request-top">
-          <view class="request-name">{{ item.memberName || item.displayName || '家人' }}</view>
-          <view class="request-status">{{ item.statusText || '状态待核对' }}</view>
+          <view class="request-name">{{ item.memberName || item.displayName || t('家人') }}</view>
+          <view class="request-status">{{ item.statusText || t('状态待核对') }}</view>
         </view>
         <view class="request-desc">{{ item.description }}</view>
         <view class="request-meta">{{ item.updateTime || item.createTime || '' }}</view>

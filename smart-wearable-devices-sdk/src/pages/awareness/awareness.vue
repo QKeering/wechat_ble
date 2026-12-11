@@ -12819,7 +12819,7 @@ onPullDownRefresh(async () => {
             <DetailInfo id="vital_signs_status" v-model:isPopupActive="isPopupActive"></DetailInfo>
           </view>
           <view class="vital-overview__action flex ai-center" @tap="openHomeDetail('vitalSigns')">
-            <text>查看详情</text>
+            <text>{{ t('查看详情') }}</text>
             <uv-icon name="arrow-right" color="#9BA3B6" size="14"></uv-icon>
           </view>
         </view>

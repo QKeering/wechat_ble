@@ -1248,7 +1248,7 @@ const openSyncOverview=()=>uni.navigateTo({url:'/pagesA/mines/v2Center?section=s
         </view>
         <view class="device-info-row bg-white p-40 r-50 flex jc-between ai-center mb-30 fs-36">
           <view>{{ t('设备颜色') }}</view>
-          <view>{{ deviceColorText }}</view>
+          <view>{{ t(deviceColorText) }}</view>
         </view>
         <view class="device-info-row bg-white p-40 r-50 flex jc-between ai-center mb-30 fs-36">
           <view>{{ t('戒指大小') }}</view>

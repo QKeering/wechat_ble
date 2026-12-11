@@ -8,7 +8,7 @@ import { normalizeSleepScore } from '@/utils/sleepOverview';
 import SleepConclusion from './SleepConclusion.vue';
 import { buildSleepScoreFactors, sleepEfficiencyValue } from '../sleepFactors';
 import { dailySleepMinutes, optionalNumber } from '@/appearance/preferences';
-const { t } = useI18n();
+const { t, tt } = useI18n();
 
 const props = defineProps({
   currentDate: {type:String,default:''},
@@ -42,9 +42,9 @@ const sleepScoreValue = computed(() => dailySleepMinutes(props.sleepOverviewObj?
 // 睡眠质量文本
 const sleepQualityText = computed(() => {
   const level=props.sleepOverviewObj?.algorithm?.level;
-  if(['优秀','良好','一般','较差','数据不足'].includes(level))return level;
+  if(['优秀','良好','一般','较差','数据不足'].includes(level))return tt(level);
   const value=factorTotalScore.value;
-  return value==null?'--':value>=80?'优秀':value>=60?'良好':value>=40?'一般':'较差';
+  return value==null?'--':value>=80?t('优秀'):value>=60?t('良好'):value>=40?t('一般'):t('较差');
 });
 
 // 从 chartDataSection 中获取各睡眠阶段的时长（分钟）
@@ -114,7 +114,7 @@ const progressStyle = computed(() => {
 <template>
   <view class="bg-white r-50 mb-30 p-30">
     <view class="score-title fs-36">
-      睡眠评分
+      {{ t('睡眠评分') }}
       <slot></slot>
     </view>
 
@@ -147,18 +147,18 @@ const progressStyle = computed(() => {
     <uv-popup ref="popupRef" mode="bottom" :round="28" @change="onFactorsChange">
       <view class="sleep-factors-panel">
         <view class="factors-header">
-          <text>睡眠评分 ⓘ</text>
-          <view class="factors-close" role="button" aria-label="关闭睡眠评分因素" @tap="closeFactors">×</view>
+          <text>{{ t('睡眠评分') }} ⓘ</text>
+          <view class="factors-close" role="button" :aria-label="t('关闭睡眠评分因素')" @tap="closeFactors">×</view>
         </view>
         <scroll-view scroll-y class="factors-scroll">
           <view class="factors-body">
-            <view class="factors-heading">综合得分 <text>{{factorTotalScore==null?'待生成':factorTotalScore+'分'}}</text></view>
-            <view v-if="!factors.length" class="factors-note">暂无有效评分分项。</view>
+            <view class="factors-heading">{{ t('综合得分') }} <text>{{factorTotalScore==null?t('待生成'):t('{score}分',{score:factorTotalScore})}}</text></view>
+            <view v-if="!factors.length" class="factors-note">{{ t('暂无有效评分分项。') }}</view>
             <view v-for="factor in factors" :key="factor.key" class="sleep-factor" @tap="expandedFactor=expandedFactor===(factor.key||factor.label)?null:(factor.key||factor.label)">
-              <view class="sleep-factor-row"><text class="sleep-factor-label">{{ factor.label }}</text><text class="sleep-factor-value">{{ factor.value }}</text></view><text v-if="factor.summary" class="factor-summary">{{factor.summary}}</text><view v-if="expandedFactor===(factor.key||factor.label) && ((factor.explanation||[]).length || (factor.components||[]).length || factor.dataStatus==='default' || factor.dataStatus==='partial')" class="factor-details"><text v-if="factor.dataStatus==='default'" class="factor-state">默认计分，非实测结果</text><text v-else-if="factor.dataStatus==='partial'" class="factor-state">部分记录</text><text v-for="(line,index) in factor.explanation||[]" :key="index">{{line}}</text><view v-for="component in factor.components||[]" :key="component.key" class="factor-component"><text>{{component.title}} {{component.score}} / {{component.maxScore}}分</text><text v-if="component.description">{{component.description}}</text></view></view>
+              <view class="sleep-factor-row"><text class="sleep-factor-label">{{ factor.label }}</text><text class="sleep-factor-value">{{ factor.value }}</text></view><text v-if="factor.summary" class="factor-summary">{{factor.summary}}</text><view v-if="expandedFactor===(factor.key||factor.label) && ((factor.explanation||[]).length || (factor.components||[]).length || factor.dataStatus==='default' || factor.dataStatus==='partial')" class="factor-details"><text v-if="factor.dataStatus==='default'" class="factor-state">{{ t('默认计分，非实测结果') }}</text><text v-else-if="factor.dataStatus==='partial'" class="factor-state">{{ t('部分记录') }}</text><text v-for="(line,index) in factor.explanation||[]" :key="index">{{line}}</text><view v-for="component in factor.components||[]" :key="component.key" class="factor-component"><text>{{component.title}} {{component.score}} / {{ t('{score}分', { score: component.maxScore }) }}</text><text v-if="component.description">{{component.description}}</text></view></view>
               
             </view>
-            <view class="factors-note">注：本产品非医疗器械，如遇不适，请咨询有资质的医疗机构。</view>
+            <view class="factors-note">{{ t('注：本产品非医疗器械，如遇不适，请咨询有资质的医疗机构。') }}</view>
           </view>
         </scroll-view>
       </view>

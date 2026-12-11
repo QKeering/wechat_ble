@@ -28,23 +28,23 @@ const generatedInvite = ref('');
 const inviteExpireTime = ref('');
 const submitting = ref(false);
 const createdMemberId=ref(0),searchedPhone=ref('');
-const openCreatedMember=()=>{if(createdMemberId.value)uni.redirectTo({url:`/pages/family/memberDetail?memberId=${createdMemberId.value}`,fail:()=>uni.showToast({title:'返回未完成，可再次打开档案',icon:'none'})});};
+const openCreatedMember=()=>{if(createdMemberId.value)uni.redirectTo({url:`/pages/family/memberDetail?memberId=${createdMemberId.value}`,fail:()=>uni.showToast({title:t('返回未完成，可再次打开档案'),icon:'none'})});};
 
-const relationOptions = [
-  { label: '父亲', value: 'father' },
-  { label: '母亲', value: 'mother' },
-  { label: '爷爷', value: 'grandpa' },
-  { label: '奶奶', value: 'grandma' },
-  { label: '其他家人', value: 'other' }
-];
+const relationOptions = computed(() => [
+  { label: t('父亲'), value: 'father' },
+  { label: t('母亲'), value: 'mother' },
+  { label: t('爷爷'), value: 'grandpa' },
+  { label: t('奶奶'), value: 'grandma' },
+  { label: t('其他家人'), value: 'other' }
+]);
 
-const modeOptions = [
-  { label: '先建档案', value: 'profile', desc: '适合子女先准备设备，老人后续佩戴' },
-  { label: '手机号添加', value: 'phone', desc: '搜索已注册老人账号并建立守护关系' },
-  { label: '邀请码', value: 'invite', desc: '老人或子女通过邀请码确认共享' }
-] as const;
+const modeOptions = computed(() => [
+  { label: t('先建档案'), value: 'profile' as const, desc: t('适合子女先准备设备，老人后续佩戴') },
+  { label: t('手机号添加'), value: 'phone' as const, desc: t('搜索已注册老人账号并建立守护关系') },
+  { label: t('邀请码'), value: 'invite' as const, desc: t('老人或子女通过邀请码确认共享') }
+]);
 
-const activeModeDesc = computed(() => modeOptions.find((item) => item.value === mode.value)?.desc || '');
+const activeModeDesc = computed(() => modeOptions.value.find((item) => item.value === mode.value)?.desc || '');
 const inviteShareText = computed(() => {
   if (!generatedInvite.value) return '';
   const target = inviteTargetPhone.value
@@ -59,8 +59,8 @@ const inviteShareText = computed(() => {
 
 const submit = async () => {
   if(submitting.value||createdMemberId.value)return;
-  if(mode.value==='phone'&&(!searchResult.value||searchedPhone.value!==phone.value.trim())){uni.showToast({title:'请先查询并核对手机号对应的家人',icon:'none'});return;}
-  if(!user.token){uni.showToast({title:'请先登录',icon:'none'});return;}
+  if(mode.value==='phone'&&(!searchResult.value||searchedPhone.value!==phone.value.trim())){uni.showToast({title:t('请先查询并核对手机号对应的家人'),icon:'none'});return;}
+  if(!user.token){uni.showToast({title:t('请先登录'),icon:'none'});return;}
   const session=owner(),current=()=>active&&session===owner();
   if (!name.value.trim()) {
     uni.showToast({ title: t('请输入家人姓名'), icon: 'none' });
@@ -78,7 +78,7 @@ const submit = async () => {
       weight: weight.value.trim()
     });
     if(!current())return;
-    if(!Number.isSafeInteger(result?.memberId)||result.memberId<=0)throw Error('建档回执未确认，请返回亲友档案核对');
+    if(!Number.isSafeInteger(result?.memberId)||result.memberId<=0)throw Error(t('建档回执未确认，请返回亲友档案核对'));
     createdMemberId.value=result.memberId;
     uni.showToast({ title: t('添加成功'), icon: 'success' });
     setTimeout(() => {
@@ -86,7 +86,7 @@ const submit = async () => {
       openCreatedMember();
     }, 500);
   } catch(error) {
-    if(current())uni.showToast({title:error instanceof Error?error.message:'添加结果尚未确认，请返回核对档案',icon:'none'});
+    if(current())uni.showToast({title:error instanceof Error?error.message:t('添加结果尚未确认，请返回核对档案'),icon:'none'});
   } finally {
     if(current())submitting.value = false;
   }
@@ -94,7 +94,7 @@ const submit = async () => {
 
 const searchByPhone = async () => {
   if(submitting.value||createdMemberId.value)return;
-  if(!user.token){uni.showToast({title:'请先登录',icon:'none'});return;}
+  if(!user.token){uni.showToast({title:t('请先登录'),icon:'none'});return;}
   const session=owner(),current=()=>active&&session===owner();
   if (!phone.value.trim()) {
     uni.showToast({ title: t('请输入手机号'), icon: 'none' });
@@ -111,12 +111,12 @@ const searchByPhone = async () => {
       mode.value = 'profile';
       return;
     }
-    if(!Number.isSafeInteger(found.userId)||found.userId<=0||typeof found.nickName!=='string'||typeof found.phoneMasked!=='string'){searchResult.value=null;throw Error('账号资料尚未完整返回，请重新查询');}
+    if(!Number.isSafeInteger(found.userId)||found.userId<=0||typeof found.nickName!=='string'||typeof found.phoneMasked!=='string'){searchResult.value=null;throw Error(t('账号资料尚未完整返回，请重新查询'));}
     searchedPhone.value=target;
     name.value=found.nickName||name.value;
 
   } catch(error) {
-    if(current())uni.showToast({title:error instanceof Error?error.message:'添加结果尚未确认，请返回核对档案',icon:'none'});
+    if(current())uni.showToast({title:error instanceof Error?error.message:t('添加结果尚未确认，请返回核对档案'),icon:'none'});
   } finally {
     if(current())submitting.value = false;
   }
@@ -124,16 +124,16 @@ const searchByPhone = async () => {
 
 const createInvite = async () => {
   if(submitting.value)return;
-  if(!user.token){uni.showToast({title:'请先登录',icon:'none'});return;}
+  if(!user.token){uni.showToast({title:t('请先登录'),icon:'none'});return;}
   const session=owner(),target=phone.value.trim(),current=()=>active&&session===owner();
   submitting.value = true;generatedInvite.value='';inviteExpireTime.value='';inviteTargetPhone.value='';
   try {
     const result = await createFamilyInvite({inviteType:2,targetPhone:target||undefined});
     if(!current())return;
-    if(typeof result?.inviteCode!=='string'||!result.inviteCode.trim()||typeof result.expireTime!=='string'||!result.expireTime.trim())throw Error('邀请回执不完整，请先核对邀请记录');
+    if(typeof result?.inviteCode!=='string'||!result.inviteCode.trim()||typeof result.expireTime!=='string'||!result.expireTime.trim())throw Error(t('邀请回执不完整，请先核对邀请记录'));
     generatedInvite.value=result.inviteCode;inviteExpireTime.value=result.expireTime;inviteTargetPhone.value=target;
     uni.showToast({title:t('邀请码已生成'),icon:'success'});
-  }catch(error){if(current())uni.showToast({title:error instanceof Error?error.message:'生成结果尚未确认，请先核对邀请记录',icon:'none'});}
+  }catch(error){if(current())uni.showToast({title:error instanceof Error?error.message:t('生成结果尚未确认，请先核对邀请记录'),icon:'none'});}
   finally{if(current())submitting.value=false;}
 };
 
@@ -152,7 +152,7 @@ const copyGeneratedInvite = () => {
 
 const acceptInvite = () => {
   if(submitting.value)return;
-  if(!user.token){uni.showToast({title:'请先登录',icon:'none'});return;}
+  if(!user.token){uni.showToast({title:t('请先登录'),icon:'none'});return;}
   const code=inviteCode.value.trim().toUpperCase();
   if(!code){uni.showToast({title:t('请输入邀请码'),icon:'none'});return;}
   uni.navigateTo({url:`/pages/family/acceptInvite?code=${encodeURIComponent(code)}`});
@@ -172,13 +172,13 @@ onUnload(()=>{active=false;});
     <view v-if="createdMemberId" class="section"><text>{{ t('家人档案已添加') }}</text><button @tap="openCreatedMember">{{ t('打开家人档案') }}</button></view>
     <view v-else class="mode-list">
       <view v-for="item in modeOptions" :key="item.value" class="mode-card" :class="{ active: mode === item.value }" @click="mode = item.value">
-        <view class="mode-title">{{ t(item.label) }}</view>
-        <view class="mode-desc">{{ t(item.desc) }}</view>
+        <view class="mode-title">{{ item.label }}</view>
+        <view class="mode-desc">{{ item.desc }}</view>
       </view>
     </view>
 
     <view v-if="!createdMemberId" class="section">
-      <view class="section-note">{{ t(activeModeDesc) }}</view>
+      <view class="section-note">{{ activeModeDesc }}</view>
       <view class="label">{{ t('家人姓名') }}</view>
       <input v-model="name" class="input" :placeholder="t('例如：爸爸、妈妈')" />
 
@@ -196,8 +196,8 @@ onUnload(()=>{active=false;});
         <view class="profile-grid">
           <view>
             <view class="label">{{ t('性别（选填）') }}</view>
-            <picker :range="['未知', '男', '女']" @change="sex = String($event.detail.value)">
-              <view class="input picker-text">{{ ['未知', '男', '女'][Number(sex || 0)] }}</view>
+            <picker :range="[t('未知'), t('男'), t('女')]" @change="sex = String($event.detail.value)">
+              <view class="input picker-text">{{ [t('未知'), t('男'), t('女')][Number(sex || 0)] }}</view>
             </picker>
           </view>
           <view>
@@ -221,26 +221,26 @@ onUnload(()=>{active=false;});
         <view v-if="generatedInvite" class="invite-box">
           <view class="invite-label">{{ t('已生成邀请码') }}</view>
           <view class="invite-code">{{ generatedInvite }}</view>
-          <view class="invite-expire">有效期至 {{ inviteExpireTime }}</view>
+          <view class="invite-expire">{{ t('有效期至 {time}', { time: inviteExpireTime }) }}</view>
           <view class="invite-desc">{{ t('复制后发送给家人。对方打开小程序，在“邀请码”中输入后即可处理共享授权。') }}</view>
-          <uv-button text="复制邀请信息" :color="isV13 ? '#2459B8' : '#2E70FC'" :customStyle="{ height: '78rpx', marginTop: '18rpx' }" :customTextStyle="{ fontSize: '30rpx' }" @click="copyGeneratedInvite" />
+          <uv-button :text="t('复制邀请信息')" :color="isV13 ? '#2459B8' : '#2E70FC'" :customStyle="{ height: '78rpx', marginTop: '18rpx' }" :customTextStyle="{ fontSize: '30rpx' }" @click="copyGeneratedInvite" />
         </view>
       </template>
     </view>
 
-    <view v-if="mode==='phone' && searchResult" class="section"><text>{{searchResult.nickName}} · {{searchResult.phoneMasked}}</text><text>请核对对象，添加档案不代表对方已授权共享。</text><button :disabled="submitting" @tap="submit">确认添加这位家人</button></view>
+    <view v-if="mode==='phone' && searchResult" class="section"><text>{{searchResult.nickName}} · {{searchResult.phoneMasked}}</text><text>{{ t('请核对对象，添加档案不代表对方已授权共享。') }}</text><button :disabled="submitting" @tap="submit">{{ t('确认添加这位家人') }}</button></view>
     <view class="tips">
       <view class="tips-title">{{ t('推荐流程') }}</view>
       <view class="tips-line">{{ t('1. 先添加父母档案') }}</view>
       <view class="tips-line">{{ t('2. 再为父母绑定设备') }}</view>
-      <view class="tips-line">3. 按已确认的共享范围查看记录</view>
+      <view class="tips-line">{{ t('3. 按已确认的共享范围查看记录') }}</view>
     </view>
 
     <view v-if="!createdMemberId" class="bottom-action">
       <uv-button
         v-if="mode === 'profile'"
         :loading="submitting"
-        text="保存家人档案"
+        :text="t('保存家人档案')"
         :color="isV13 ? '#2459B8' : '#2E70FC'"
         :customStyle="{ height: '96rpx' }"
         :customTextStyle="{ fontSize: '34rpx' }"
@@ -249,16 +249,16 @@ onUnload(()=>{active=false;});
       <uv-button
         v-else-if="mode === 'phone'"
         :loading="submitting"
-        text="查询家人账号"
+        :text="t('查询家人账号')"
         :color="isV13 ? '#2459B8' : '#2E70FC'"
         :customStyle="{ height: '96rpx' }"
         :customTextStyle="{ fontSize: '34rpx' }"
         @click="searchByPhone"
       />
       <view v-else class="invite-actions">
-        <uv-button :loading="submitting" text="查看邀请范围" :color="isV13 ? '#2459B8' : '#2E70FC'" :customStyle="{ height: '92rpx' }" :customTextStyle="{ fontSize: '32rpx' }" @click="acceptInvite" />
+        <uv-button :loading="submitting" :text="t('查看邀请范围')" :color="isV13 ? '#2459B8' : '#2E70FC'" :customStyle="{ height: '92rpx' }" :customTextStyle="{ fontSize: '32rpx' }" @click="acceptInvite" />
         <view class="button-gap"></view>
-        <uv-button :loading="submitting" text="生成邀请" color="#E8F0FF" :customStyle="{ height: '92rpx' }" :customTextStyle="{ color: '#2E70FC', fontSize: '32rpx' }" @click="createInvite" />
+        <uv-button :loading="submitting" :text="t('生成邀请')" color="#E8F0FF" :customStyle="{ height: '92rpx' }" :customTextStyle="{ color: '#2E70FC', fontSize: '32rpx' }" @click="createInvite" />
       </view>
     </view>
   </view>

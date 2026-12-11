@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useDisplayPreferences } from './displayPreferences';
+import { useI18n } from '@/i18n';
 const { displayStyle,motionClass}=useDisplayPreferences();
+const { t } = useI18n();
 import { computed, onMounted, ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import V13Header from './V13Header.vue';
@@ -33,14 +35,14 @@ const consumeReviewRequest = () => {
 };
 function consumeBodyDate(){const value=String(uni.getStorageSync('qkeer:v2-body-date')||'');if(!value)return false;if(!validDiaryDate(value,localDate())){uni.removeStorageSync('qkeer:v2-body-date');return false;}uni.removeStorageSync('qkeer:v13-review-date');uni.removeStorageSync('qkeer:v2-body-date');date.value=value;mode.value='records';return true;}
 const handoffError=ref('');
-function consumePendingDate(){handoffError.value='';if(props.initialDate){if(!entryDateApplied){if(!validDiaryDate(props.initialDate,localDate())){handoffError.value='记录日期待核对，请返回原反馈';return;}date.value=props.initialDate;mode.value='records';entryDateApplied=true;}return;}try{if(!consumeBodyDate())consumeReviewRequest();}catch{handoffError.value='日期未能恢复，请重试；当前日期保持不变';}}
+function consumePendingDate(){handoffError.value='';if(props.initialDate){if(!entryDateApplied){if(!validDiaryDate(props.initialDate,localDate())){handoffError.value=t('记录日期待核对，请返回原反馈');return;}date.value=props.initialDate;mode.value='records';entryDateApplied=true;}return;}try{if(!consumeBodyDate())consumeReviewRequest();}catch{handoffError.value=t('日期未能恢复，请重试；当前日期保持不变');}}
 onMounted(consumePendingDate);
 onShow(consumePendingDate);
 const ring = useRingStore(),user=useUserStore();
 const showWomenHealth=computed(()=>!!user.token&&(user.userInfo?.sex===1||user.userInfo?.sex==='1'));
 const login=()=>uni.navigateTo({url:'/pages/login/login'});
 onMounted(load);
-const dayLabel = computed(() => `${Number(date.value.slice(5, 7))}月${Number(date.value.slice(8, 10))}日`);
+const dayLabel = computed(() => t('{month}月{day}日', { month: Number(date.value.slice(5, 7)), day: Number(date.value.slice(8, 10)) }));
 const sleepNeedsReview = computed(() => {
  if(invalidDailySleepMinutes(sleep.value.sleepDuration))return true;
  const minutes=dailySleepMinutes(sleep.value.sleepDuration),device=ring.boundDevice||ring.deviceInfo;
@@ -50,10 +52,10 @@ const sleepMinutes=computed(()=>sleepNeedsReview.value?null:dailySleepMinutes(sl
 const sleepParts=computed(()=>durationParts(sleepMinutes.value));
 
 const measurements = computed(() => [
-  { label: '当日心率', value: positive(vital.value.heartRateAvg ?? vital.value.heartRate), unit: '次/分' },
-  { label: '当日HRV', value: vital.value.hrvDisplay?.displayMode === 'proxy' ? null : positive(vital.value.hrvAvg ?? vital.value.hrv), unit: '毫秒' },
-  { label: '血氧', value: positive(vital.value.spo2Avg ?? vital.value.spo2), unit: '%' },
-  { label: '皮肤温度', value: positive(vital.value.temperatureAvg), unit: '°C' }
+  { label: t('当日心率'), value: positive(vital.value.heartRateAvg ?? vital.value.heartRate), unit: '次/分' },
+  { label: t('当日HRV'), value: vital.value.hrvDisplay?.displayMode === 'proxy' ? null : positive(vital.value.hrvAvg ?? vital.value.hrv), unit: t('毫秒') },
+  { label: t('血氧'), value: positive(vital.value.spo2Avg ?? vital.value.spo2), unit: '%' },
+  { label: t('皮肤温度'), value: positive(vital.value.temperatureAvg), unit: '°C' }
 ]);
 function positive(value: unknown) { const n = optionalNumber(value); return n && n > 0 ? n : null; }
 const activitySteps=computed(()=>{const value=optionalNumber(activity.value.step);return value!=null&&Number.isSafeInteger(value)?value:null;});
@@ -71,43 +73,43 @@ defineExpose({ refresh: () => mode.value === 'trends' ? review.value?.refresh() 
 
 <template>
   <view :style="displayStyle" :class="motionClass" class="v13-page">
-    <V13Header :title="mode==='trends'?'睡眠回顾':'身体'" :back="!!returnToFeedback" :back-action="returnToFeedback" />
+    <V13Header :title="mode==='trends'?t('睡眠回顾'):t('身体')" :back="!!returnToFeedback" :back-action="returnToFeedback" />
     <view class="v13-content">
-      <view class="v13-body__date" role="button" @tap="openCalendar"><text>{{ dayLabel }} · 身体记录</text><uv-icon name="calendar" size="18" color="#526b7c" /></view>
-      <view class="v13-body__tabs"><button :class="{ selected: mode === 'records' }" @tap="mode = 'records'">记录</button><button :class="{ selected: mode === 'trends' }" @tap="showTrends">趋势</button></view>
-      <view v-if="handoffError" role="alert"><text class="v13-copy">{{handoffError}}</text><button class="v13-body__error" @tap="consumePendingDate">重新恢复日期</button></view>
+      <view class="v13-body__date" role="button" @tap="openCalendar"><text>{{ dayLabel }} · {{ t('身体记录') }}</text><uv-icon name="calendar" size="18" color="#526b7c" /></view>
+      <view class="v13-body__tabs"><button :class="{ selected: mode === 'records' }" @tap="mode = 'records'">{{ t('记录') }}</button><button :class="{ selected: mode === 'trends' }" @tap="showTrends">{{ t('趋势') }}</button></view>
+      <view v-if="handoffError" role="alert"><text class="v13-copy">{{handoffError}}</text><button class="v13-body__error" @tap="consumePendingDate">{{ t('重新恢复日期') }}</button></view>
       <V13SleepReview v-if="trendsVisited" v-show="mode === 'trends'" id="v13-review" ref="review" :date="date" @select="day => detail('/homeDetail/sleepPage/sleepPage', day)" />
       <view v-show="mode === 'records'">
-      <text class="v13-heading">按自己的节奏，<br/>看见身体的变化。</text>
-      <view v-if="!user.token"><text class="v13-copy">登录后查看当前账号记录；尚未读取不代表没有记录。</text><button @tap="login">登录并核对记录</button></view><text v-if="error&&user.token" class="v13-body__error" role="button" @tap="load">{{ error }}</text>
-      <view v-if="loading" class="v13-body__loading" aria-label="正在加载记录"><view /><view /></view>
+      <text class="v13-heading">{{ t('按自己的节奏，') }}<br/>{{ t('看见身体的变化。') }}</text>
+      <view v-if="!user.token"><text class="v13-copy">{{ t('登录后查看当前账号记录；尚未读取不代表没有记录。') }}</text><button @tap="login">{{ t('登录并核对记录') }}</button></view><text v-if="error&&user.token" class="v13-body__error" role="button" @tap="load">{{ error }}</text>
+      <view v-if="loading" class="v13-body__loading" :aria-label="t('正在加载记录')"><view /><view /></view>
       <template v-else-if="user.token">
-        <button v-if="noRecords" class="v13-row" @tap="detail('/pagesA/mines/v2Center?section=noRecords')">没有新记录，也可以从自己开始 ›</button>
+        <button v-if="noRecords" class="v13-row" @tap="detail('/pagesA/mines/v2Center?section=noRecords')">{{ t('没有新记录，也可以从自己开始') }} ›</button>
         <view class="v13-body__sleep" role="button" @tap="detail('/homeDetail/sleepPage/sleepPage')">
-          <view class="v13-body__section-line"><text>{{date===localDate()?'昨晚睡眠时长':'本晚睡眠时长'}}</text></view>
-          <view v-if="sleepMinutes" class="v13-body__sleep-value"><view class="v13-body__duration-part"><text>{{ sleepParts?.hours }}</text><text class="v13-body__sleep-unit">小时</text></view><view class="v13-body__duration-part"><text>{{ sleepParts?.minutes }}</text><text class="v13-body__sleep-unit">分</text></view></view>
-          <text v-else class="v13-body__sleep-value v13-body__sleep-value--empty">{{ sleep.syncStatus==='syncing' ? '睡眠数据同步中' : failed.sleep ? '睡眠记录暂未读取' : sleepNeedsReview ? '记录待核对' : '暂无睡眠记录' }}</text>
-          <text v-if="sleepNeedsReview" class="v13-copy">已有记录需要进一步核对，暂不作为可用睡眠时长。</text><text v-if="failed.sleep && sleepMinutes" class="v13-copy">刷新失败，显示本次日期已加载的睡眠记录</text>
-          <text class="v13-copy">{{ goal ? `睡眠目标 ${durationText(goal)}` : failed.goal ? '睡眠目标暂未加载，可重试' : '尚未设置睡眠目标' }}</text>
-          <text v-if="failed.goal && goal" class="v13-copy">目标读取失败，保留已加载目标</text>
-          <text class="v13-body__link">查看所选日期的完整睡眠记录</text>
+          <view class="v13-body__section-line"><text>{{date===localDate()?t('昨晚睡眠时长'):t('本晚睡眠时长')}}</text></view>
+          <view v-if="sleepMinutes" class="v13-body__sleep-value"><view class="v13-body__duration-part"><text>{{ sleepParts?.hours }}</text><text class="v13-body__sleep-unit">{{ t('小时') }}</text></view><view class="v13-body__duration-part"><text>{{ sleepParts?.minutes }}</text><text class="v13-body__sleep-unit">{{ t('分') }}</text></view></view>
+          <text v-else class="v13-body__sleep-value v13-body__sleep-value--empty">{{ sleep.syncStatus==='syncing' ? t('睡眠数据同步中') : failed.sleep ? t('睡眠记录暂未读取') : sleepNeedsReview ? t('记录待核对') : t('暂无睡眠记录') }}</text>
+          <text v-if="sleepNeedsReview" class="v13-copy">{{ t('已有记录需要进一步核对，暂不作为可用睡眠时长。') }}</text><text v-if="failed.sleep && sleepMinutes" class="v13-copy">{{ t('刷新失败，显示本次日期已加载的睡眠记录') }}</text>
+          <text class="v13-copy">{{ goal ? t('睡眠目标 {duration}', { duration: durationText(goal) }) : failed.goal ? t('睡眠目标暂未加载，可重试') : t('尚未设置睡眠目标') }}</text>
+          <text v-if="failed.goal && goal" class="v13-copy">{{ t('目标读取失败，保留已加载目标') }}</text>
+          <text class="v13-body__link">{{ t('查看所选日期的完整睡眠记录') }}</text>
         </view>
-        <view class="v13-row" role="button" @tap="detail('/homeDetail/exercise/exercise')"><view><text>{{ date === localDate() ? '今天的活动' : '当天的活动' }}</text><text class="v13-row__caption">{{ activitySteps == null ? (failed.activity ? '活动记录暂未加载' : '暂无活动记录') : `${activitySteps}步` }}{{ activityMinutes == null ? '' : ` · 活动${activityMinutes}分钟` }}</text></view><uv-icon name="arrow-right" color="#102640" size="15" /></view>
-        <text v-if="failed.activity" class="v13-copy">{{ activitySteps == null ? '活动记录暂未加载，请重试' : '活动刷新失败，显示本次日期已加载记录' }}</text>
-        <view v-if="showWomenHealth" class="v13-row" role="button" @tap="openWomen"><view><text>女性健康</text><text class="v13-row__caption">自主记录阶段、关注与感受</text></view><uv-icon name="arrow-right" color="#225b83" size="15" /></view><view class="v13-row" role="button" @tap="openFeelings"><view><text>身体日记</text><text class="v13-row__caption">留下自己的感受，和身体记录一起看</text></view><uv-icon name="arrow-right" color="#225b83" size="15" /></view><view class="v13-row" role="button" @tap="openReports"><view><text>检测记录</text><text class="v13-row__caption">查看已有评估与报告来源</text></view><uv-icon name="arrow-right" color="#225b83" size="15" /></view><view v-if="!recordContext" class="v13-row" role="button" @tap="emit('measure')"><view><text>测量</text><text class="v13-row__caption">连接戒指，选择项目开始测量</text></view><uv-icon name="arrow-right" color="#102640" size="15" /></view>
-        <MetabolicEntry v-if="!recordContext" /><button class="v13-body__other" :aria-expanded="showOtherRecords" @tap="showOtherRecords=!showOtherRecords">{{showOtherRecords?'收起扩展记录':'更多记录与指标'}} {{showOtherRecords?'⌃':'⌄'}}</button><view v-if="showOtherRecords"><view class="v13-row" @tap="showSignals = !showSignals"><text>生命体征</text><text>{{ showSignals ? "收起" : "查看当日指标" }} ›</text></view>
+        <view class="v13-row" role="button" @tap="detail('/homeDetail/exercise/exercise')"><view><text>{{ date === localDate() ? t('今天的活动') : t('当天的活动') }}</text><text class="v13-row__caption">{{ activitySteps == null ? (failed.activity ? t('活动记录暂未加载') : t('暂无活动记录')) : t('{steps}步', { steps: activitySteps }) }}{{ activityMinutes == null ? '' : ` · ${t('活动 {minutes} 分钟', { minutes: activityMinutes })}` }}</text></view><uv-icon name="arrow-right" color="#102640" size="15" /></view>
+        <text v-if="failed.activity" class="v13-copy">{{ activitySteps == null ? t('活动记录暂未加载，请重试') : t('活动刷新失败，显示本次日期已加载记录') }}</text>
+        <view v-if="showWomenHealth" class="v13-row" role="button" @tap="openWomen"><view><text>{{ t('女性健康') }}</text><text class="v13-row__caption">{{ t('自主记录阶段、关注与感受') }}</text></view><uv-icon name="arrow-right" color="#225b83" size="15" /></view><view class="v13-row" role="button" @tap="openFeelings"><view><text>{{ t('身体日记') }}</text><text class="v13-row__caption">{{ t('留下自己的感受，和身体记录一起看') }}</text></view><uv-icon name="arrow-right" color="#225b83" size="15" /></view><view class="v13-row" role="button" @tap="openReports"><view><text>{{ t('检测记录') }}</text><text class="v13-row__caption">{{ t('查看已有评估与报告来源') }}</text></view><uv-icon name="arrow-right" color="#225b83" size="15" /></view><view v-if="!recordContext" class="v13-row" role="button" @tap="emit('measure')"><view><text>{{ t('测量') }}</text><text class="v13-row__caption">{{ t('连接戒指，选择项目开始测量') }}</text></view><uv-icon name="arrow-right" color="#102640" size="15" /></view>
+        <MetabolicEntry v-if="!recordContext" /><button class="v13-body__other" :aria-expanded="showOtherRecords" @tap="showOtherRecords=!showOtherRecords">{{showOtherRecords?t('收起扩展记录'):t('更多记录与指标')}} {{showOtherRecords?'⌃':'⌄'}}</button><view v-if="showOtherRecords"><view class="v13-row" @tap="showSignals = !showSignals"><text>{{ t('生命体征') }}</text><text>{{ showSignals ? t('收起') : t('查看当日指标') }} ›</text></view>
         <view v-if="showSignals" class="v13-body__metrics">
           <view v-for="item in measurements" :key="item.label" class="v13-body__metric" role="button" @tap="detail('/homeDetail/vitalSigns/vitalSigns')">
             <text class="v13-copy">{{ item.label }}</text>
             <view class="v13-body__metric-value">{{ item.value ?? '—' }}<text v-if="item.value != null">{{ item.unit }}</text></view>
-            <text class="v13-body__metric-caption">{{ failed.vital ? (item.value == null ? '暂未加载，请重试' : '已加载记录，刷新失败') : item.value == null ? '暂无有效记录' : '来自当日同步记录' }}</text>
+            <text class="v13-body__metric-caption">{{ failed.vital ? (item.value == null ? t('暂未加载，请重试') : t('已加载记录，刷新失败')) : item.value == null ? t('暂无有效记录') : t('来自当日同步记录') }}</text>
           </view>
         </view>
-        <view v-if="showSignals" class="v13-row" role="button" @tap="definitions"><text>指标定义与口径</text><text>查看 ›</text></view><view class="v13-row" role="button" @tap="detail('/homeDetail/relaxStatus/relaxStatus')"><view><text>压力与放松</text><text class="v13-row__caption">看看一天里的状态变化</text></view><uv-icon name="arrow-right" color="#102640" size="15" /></view>
-        <view v-if="!recordContext" class="v13-row" role="button" @tap="emit('report')"><view><text>生活习惯报告</text><text class="v13-row__caption">了解近期的生活节奏</text></view><uv-icon name="arrow-right" color="#102640" size="15" /></view>
+        <view v-if="showSignals" class="v13-row" role="button" @tap="definitions"><text>{{ t('指标定义与口径') }}</text><text>{{ t('查看') }} ›</text></view><view class="v13-row" role="button" @tap="detail('/homeDetail/relaxStatus/relaxStatus')"><view><text>{{ t('压力与放松') }}</text><text class="v13-row__caption">{{ t('看看一天里的状态变化') }}</text></view><uv-icon name="arrow-right" color="#102640" size="15" /></view>
+        <view v-if="!recordContext" class="v13-row" role="button" @tap="emit('report')"><view><text>{{ t('生活习惯报告') }}</text><text class="v13-row__caption">{{ t('了解近期的生活节奏') }}</text></view><uv-icon name="arrow-right" color="#102640" size="15" /></view>
         </view>
       </template>
-      <text class="v13-copy v13-body__note">缺失的指标保留为空。记录帮助了解自身状态，不用于医疗诊断。</text>
+      <text class="v13-copy v13-body__note">{{ t('缺失的指标保留为空。记录帮助了解自身状态，不用于医疗诊断。') }}</text>
       </view>
     </view>
   </view>

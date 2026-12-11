@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import '@/pagesA/mines/i18n/pack';
 import {computed,ref,watch} from 'vue';
+import {useI18n} from '@/i18n';
 import {onLoad,onShow,onUnload,onShareAppMessage} from '@dcloudio/uni-app';
 import {useUserStore} from '@/stores/user';
 import {lotteryRequest} from '@/common/lottery';
+const { t } = useI18n();
 const showWheel=ref(false),showDetails=ref(false);
 const copyCode=(code:string)=>uni.setClipboardData({data:code});
 const user=useUserStore(),item=ref<any>(null),error=ref(''),busy=ref(false),order=ref<any>(null),angle=ref(0);
@@ -13,36 +16,36 @@ const recipient=computed(()=>{
   const profile=(user.userInfo||{}) as Record<string,any>;
   const nickname=String(profile.nickName||profile.nickname||'').trim().replace(/1[3-9]\d{9}/g,'***');
   const phone=[profile.phoneNumber,profile.phone,profile.phonenumber,profile.mobile].map(v=>String(v||'').trim()).find(v=>/^1[3-9]\d{9}$/.test(v));
-  const identity=phone?'手机尾号'+phone.slice(-4):'用户编号 '+String(order.value?.user_id||profile.id||'');
+  const identity=phone?t('手机尾号{last4}',{last4:phone.slice(-4)}):t('用户编号 {id}',{id:String(order.value?.user_id||profile.id||'')});
   return (nickname&&nickname!=='User'?nickname+' · ':'')+identity;
 });
 let id='',generation=0;
 async function load(){const g=++generation;error.value='';if(!user.token){item.value=null;order.value=null;return;}try{const value=await lotteryRequest(id);if(g!==generation)return;item.value=value;order.value=value.order;}catch(e:any){if(g===generation)error.value=e.message;}}
-onLoad(q=>{let scene='';try{scene=decodeURIComponent(String(q?.scene||''));}catch{}id=String(q?.id||scene);if(!/^[a-f0-9]{32}$/.test(id)){error.value='活动入口无效';id='';return;}load();});
+onLoad(q=>{let scene='';try{scene=decodeURIComponent(String(q?.scene||''));}catch{}id=String(q?.id||scene);if(!/^[a-f0-9]{32}$/.test(id)){error.value=t('活动入口无效');id='';return;}load();});
 onShow(()=>{if(id)load();});onUnload(()=>{generation++;});
 watch(()=>user.token,()=>{generation++;item.value=null;order.value=null;if(id)load();});
 async function draw(){if(busy.value||order.value||item.value?.status!=='ongoing')return;busy.value=true;error.value='';const g=generation;try{const result=await lotteryRequest(id+'/draw','POST');if(g!==generation)return;const index=item.value.prizes.findIndex((p:any)=>p.id===result.prize_id);angle.value+=1440+(360-((angle.value+(index*360/sectorCount.value))%360));await new Promise(resolve=>setTimeout(resolve,1800));if(g===generation)order.value=result;}catch(e:any){if(g===generation){error.value=e.message;await load();}}finally{busy.value=false;}}
 function login(){uni.setStorageSync('qkeer-lottery-return',{id,at:Date.now()});uni.navigateTo({url:'/pages/login/login'});}
-onShareAppMessage(()=>({title:item.value?.title||'轻客幸运转盘',path:'/pagesA/mines/activity-lottery?id='+id}));
+onShareAppMessage(()=>({title:item.value?.title||t('轻客幸运转盘'),path:'/pagesA/mines/activity-lottery?id='+id}));
 </script>
 <template>
   <view class="page">
-    <view class="brand"><view class="brand-mark">Q</view><text>轻客 · 会员礼遇</text><text class="brand-note">QKEER REWARDS</text></view>
-    <view class="hero"><text class="eyebrow">给生活，多一点惊喜</text><text class="title">{{order?'你的专属礼遇':item?.title||'转出一份幸运'}}</text><text class="intro">{{order?'幸运已到账，好礼等你兑换。':'每账号一次机会，开启属于你的幸运时刻。'}}</text></view>
-    <view v-if="!user.token" class="panel login-panel"><text class="heading">登录，开启你的礼遇</text><text class="intro">中奖凭证将保存在你的账号中，随时回来查看。</text><button class="primary" @tap="login">登录参与</button></view>
+    <view class="brand"><view class="brand-mark">Q</view><text>{{ t('轻客 · 会员礼遇') }}</text><text class="brand-note">QKEER REWARDS</text></view>
+    <view class="hero"><text class="eyebrow">{{ t('给生活，多一点惊喜') }}</text><text class="title">{{order?t('你的专属礼遇'):item?.title||t('转出一份幸运')}}</text><text class="intro">{{order?t('幸运已到账，好礼等你兑换。'):t('每账号一次机会，开启属于你的幸运时刻。')}}</text></view>
+    <view v-if="!user.token" class="panel login-panel"><text class="heading">{{ t('登录，开启你的礼遇') }}</text><text class="intro">{{ t('中奖凭证将保存在你的账号中，随时回来查看。') }}</text><button class="primary" @tap="login">{{ t('登录参与') }}</button></view>
     <template v-else>
-      <view v-if="error" class="error-panel"><text>{{error}}</text><text class="text-link" @tap="load">重新加载</text></view>
+      <view v-if="error" class="error-panel"><text>{{error}}</text><text class="text-link" @tap="load">{{ t('重新加载') }}</text></view>
       <view v-if="order" class="ticket">
-        <view class="ticket-main"><view class="ticket-top"><text>轻客礼遇券</text><text class="state-tag">{{order.state==='redeemed'?'已领取 · 已兑换':'已领取 · 待兑换'}}</text></view><view class="amount"><text class="currency">¥</text><text class="amount-number">{{order.amount_yuan}}</text></view><text class="ticket-name">{{order.prize_name}}</text><text class="ticket-description">具体使用条件请查看下方活动规则</text><view class="owner-card"><text class="owner-title">已绑定至你的轻客账号</text><text class="owner-name">领取人：{{recipient}}</text></view></view>
-        <view class="ticket-bottom"><view class="redeem-heading"><text>专属兑换凭证</text><text class="small-note">请妥善保管</text></view><text class="code" selectable>{{order.code.match(/.{1,8}/g)?.join('  ')}}</text><button class="primary" @tap="copyCode(order.code)">复制兑换码，联系客服</button><text class="redeem-note">{{order.state==='redeemed'?'本次礼遇已完成兑换，感谢参与。':'请向客服出示兑换码完成兑换，核销后该凭证标记为已兑换。'}}</text><text class="saved-note">本次活动每账号仅一次，中奖凭证已保存，可随时返回查看。</text><text class="details-link" @tap="showDetails=!showDetails">{{showDetails?'收起订单详情':'查看订单详情'}} <text>›</text></text><text v-if="showDetails" class="order-id" selectable>中奖订单：{{order.id}}</text></view>
+        <view class="ticket-main"><view class="ticket-top"><text>{{ t('轻客礼遇券') }}</text><text class="state-tag">{{order.state==='redeemed'?t('已领取 · 已兑换'):t('已领取 · 待兑换')}}</text></view><view class="amount"><text class="currency">¥</text><text class="amount-number">{{order.amount_yuan}}</text></view><text class="ticket-name">{{order.prize_name}}</text><text class="ticket-description">{{ t('具体使用条件请查看下方活动规则') }}</text><view class="owner-card"><text class="owner-title">{{ t('已绑定至你的轻客账号') }}</text><text class="owner-name">{{ t('领取人：{name}', { name: recipient }) }}</text></view></view>
+        <view class="ticket-bottom"><view class="redeem-heading"><text>{{ t('专属兑换凭证') }}</text><text class="small-note">{{ t('请妥善保管') }}</text></view><text class="code" selectable>{{order.code.match(/.{1,8}/g)?.join('  ')}}</text><button class="primary" @tap="copyCode(order.code)">{{ t('复制兑换码，联系客服') }}</button><text class="redeem-note">{{order.state==='redeemed'?t('本次礼遇已完成兑换，感谢参与。'):t('请向客服出示兑换码完成兑换，核销后该凭证标记为已兑换。')}}</text><text class="saved-note">{{ t('本次活动每账号仅一次，中奖凭证已保存，可随时返回查看。') }}</text><text class="details-link" @tap="showDetails=!showDetails">{{showDetails?t('收起订单详情'):t('查看订单详情')}} <text>›</text></text><text v-if="showDetails" class="order-id" selectable>{{ t('中奖订单：{id}', { id: order.id }) }}</text></view>
       </view>
-      <view v-if="item&&(!order||showWheel)" class="draw-panel"><view class="section-head"><text class="heading">幸运礼遇转盘</text><text class="pool-note">7档礼遇 · 每账号一次</text></view>
-        <view class="wheel-stage"><view class="wheel-halo"></view><view class="pointer"></view><view class="wheel-rim"><view class="wheel" :style="{transform:'rotate('+angle+'deg)',background:wheelBackground}"><view v-for="(p,index) in wheelPrizes" :key="p.id" class="prize" :style="{transform:'rotate('+(Number(index)*360/sectorCount)+'deg) translateY(-193rpx) rotate('+(-Number(index)*360/sectorCount)+'deg)'}"><text class="prize-amount">{{p.amount_yuan>0?p.amount_yuan:'谢谢'}}</text><text class="prize-unit">{{p.amount_yuan>0?'元优惠券':'惠顾'}}</text></view></view></view><view class="wheel-center"><text>轻客</text><text class="wheel-center-note">好礼相伴</text></view></view>
-        <button v-if="!order" class="primary draw-button" :disabled="busy||item.status!=='ongoing'" @tap="draw">{{busy?'正在揭晓你的礼遇…':item.status==='ongoing'?'开启我的幸运':item.status==='upcoming'?'活动尚未开始':'本次活动已结束'}}</button><text class="fairness">按剩余库存随机抽取 · 发完结束</text><text class="fairness">“谢谢惠顾”为装饰展示，不参与抽奖</text>
+      <view v-if="item&&(!order||showWheel)" class="draw-panel"><view class="section-head"><text class="heading">{{ t('幸运礼遇转盘') }}</text><text class="pool-note">{{ t('7档礼遇 · 每账号一次') }}</text></view>
+        <view class="wheel-stage"><view class="wheel-halo"></view><view class="pointer"></view><view class="wheel-rim"><view class="wheel" :style="{transform:'rotate('+angle+'deg)',background:wheelBackground}"><view v-for="(p,index) in wheelPrizes" :key="p.id" class="prize" :style="{transform:'rotate('+(Number(index)*360/sectorCount)+'deg) translateY(-193rpx) rotate('+(-Number(index)*360/sectorCount)+'deg)'}"><text class="prize-amount">{{p.amount_yuan>0?p.amount_yuan:t('谢谢')}}</text><text class="prize-unit">{{p.amount_yuan>0?t('元优惠券'):t('惠顾')}}</text></view></view></view><view class="wheel-center"><text>{{ t('轻客') }}</text><text class="wheel-center-note">{{ t('好礼相伴') }}</text></view></view>
+        <button v-if="!order" class="primary draw-button" :disabled="busy||item.status!=='ongoing'" @tap="draw">{{busy?t('正在揭晓你的礼遇…'):item.status==='ongoing'?t('开启我的幸运'):item.status==='upcoming'?t('活动尚未开始'):t('本次活动已结束')}}</button><text class="fairness">{{ t('按剩余库存随机抽取 · 发完结束') }}</text><text class="fairness">{{ t('“谢谢惠顾”为装饰展示，不参与抽奖') }}</text>
       </view>
-      <view v-if="order&&item" class="pool-toggle" @tap="showWheel=!showWheel"><text>{{showWheel?'收起活动奖池':'查看活动奖池'}}</text><text>{{showWheel?'−':'＋'}}</text></view>
-      <view v-if="item" class="rules-panel"><view class="section-head"><text class="heading">参与与兑换说明</text><text class="small-note">活动规则</text></view><text class="rules">{{item.rules}}</text><view class="rule-footer"><text>{{item.redeem_end?'兑换截止：'+item.redeem_end:'兑换事宜请联系客服。'}}</text><text>每账号限参与一次，中奖结果以账号内凭证为准。</text></view></view>
-    </template><text class="footer">轻客 QKeer · 陪伴每一份美好</text>
+      <view v-if="order&&item" class="pool-toggle" @tap="showWheel=!showWheel"><text>{{showWheel?t('收起活动奖池'):t('查看活动奖池')}}</text><text>{{showWheel?'−':'＋'}}</text></view>
+      <view v-if="item" class="rules-panel"><view class="section-head"><text class="heading">{{ t('参与与兑换说明') }}</text><text class="small-note">{{ t('活动规则') }}</text></view><text class="rules">{{item.rules}}</text><view class="rule-footer"><text>{{item.redeem_end?t('兑换截止：{date}',{date:item.redeem_end}):t('兑换事宜请联系客服。')}}</text><text>{{ t('每账号限参与一次，中奖结果以账号内凭证为准。') }}</text></view></view>
+    </template><text class="footer">{{ t('轻客 QKeer · 陪伴每一份美好') }}</text>
   </view>
 </template>
 <style scoped>

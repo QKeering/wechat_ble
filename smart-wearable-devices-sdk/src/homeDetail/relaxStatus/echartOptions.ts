@@ -119,13 +119,13 @@ export const pressureOption: AnyEchartOption = {
         time = '';
       if (name === '放松') {
         value = '72%';
-        time = '21小时17分钟';
+        time = t('21小时17分钟');
       } else if (name === '良好') {
         value = '18%';
-        time = '03小时13分钟';
+        time = t('03小时13分钟');
       } else if (name === '偏高') {
         value = '10%';
-        time = '00小时40分钟';
+        time = t('00小时40分钟');
       }
       // 修正富文本语法：用“|”分隔样式名和文本
       return `{nameStyle|${t(name)}}    {percentStyle|${value}}    {timeStyle|${time}}`;

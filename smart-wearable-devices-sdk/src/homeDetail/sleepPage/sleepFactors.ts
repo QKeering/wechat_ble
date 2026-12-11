@@ -1,6 +1,8 @@
+import { t } from '@/i18n';
+
 type Factor = { label: string; value: string; progress: number | null; key?:string; summary?:string; explanation?:string[]; components?:any[]; dataStatus?:string };
 export function buildSleepScoreFactors(overview:any={}):Factor[]{
-  const labels:Record<string,string>={duration:'睡眠时长',deepRem:'深睡与REM',efficiency:'睡眠效率',wake:'夜间清醒',hrv:'心率变异性',spo2:'血氧'};
+  const labels:Record<string,string>={duration:t('睡眠时长'),deepRem:t('深睡与REM'),efficiency:t('睡眠效率'),wake:t('夜间清醒'),hrv:t('心率变异性'),spo2:t('血氧')};
   const explanation=overview?.algorithm?.scoreExplanation;
   if(explanation?.outcome==='unavailable')return [];
   const source=overview?.algorithm?.scoreBreakdown||{};
@@ -11,10 +13,10 @@ export function buildSleepScoreFactors(overview:any={}):Factor[]{
     const score=item?.score??source[key];
     const max=finite(item?.maxScore)?item.maxScore:null;
     const recordedMinutes=Number(overview?.sleepDuration);
-    const durationSummary=key==='duration'&&overview?.sleepDuration!=null&&String(overview.sleepDuration).trim()!==''&&Number.isFinite(recordedMinutes)&&recordedMinutes>=0?`已记录睡眠 ${Math.round(recordedMinutes)} 分钟`:'';
+    const durationSummary=key==='duration'&&overview?.sleepDuration!=null&&String(overview.sleepDuration).trim()!==''&&Number.isFinite(recordedMinutes)&&recordedMinutes>=0?t('已记录睡眠 {minutes} 分钟', { minutes: Math.round(recordedMinutes) }):'';
     return {key,label:typeof item?.title==='string'?item.title:label,
-      value:finite(score)?`${score}${max===null?'':' / '+max}分`:'暂无分项结果',progress:null,
-      summary:key==='hrv'&&(item?.dataStatus==='default'||item?.evidence?.defaultApplied===true||overview?.algorithm?.hrvDegraded||overview?.algorithm?.metrics?.hrvDegraded)?'持续记录，了解你的睡眠节奏':typeof item?.summary==='string'&&item.summary.trim()?item.summary.trim():durationSummary,
+      value:finite(score)?t('{score}分', { score: max === null ? score : `${score} / ${max}` }):t('暂无分项结果'),progress:null,
+      summary:key==='hrv'&&(item?.dataStatus==='default'||item?.evidence?.defaultApplied===true||overview?.algorithm?.hrvDegraded||overview?.algorithm?.metrics?.hrvDegraded)?t('持续记录，了解你的睡眠节奏'):typeof item?.summary==='string'&&item.summary.trim()?item.summary.trim():durationSummary,
       explanation:Array.isArray(item?.explanation)?item.explanation.filter((v:any)=>typeof v==='string'&&v.trim()).map((v:string)=>v.trim()):[],
       components:Array.isArray(item?.components)?item.components.filter((v:any)=>v&&typeof v.title==='string'&&finite(v.score)&&finite(v.maxScore)):[],
       dataStatus:item?.dataStatus||(key==='hrv'&&(overview?.algorithm?.hrvDegraded||overview?.algorithm?.metrics?.hrvDegraded)?'default':undefined)};
@@ -32,9 +34,9 @@ export function sleepEfficiencyValue(overview:any={},segment:any={}):number|null
     const value=number(candidate);if(value!==null&&value>=0&&value<=100)return Math.round(value*100)/100;
   }
   // The score contribution is points, never a percentage fallback.
-  return buildSleepFactors(overview,segment).find(item=>item.label==='睡眠效率')?.progress??null;
+  return buildSleepFactors(overview,segment).find(item=>item.key==='efficiency')?.progress??null;
 }
-const duration = (minutes: number) => { const total = Math.round(Math.abs(minutes)); return `${Math.floor(total / 60)}小时${total % 60}分钟`; };
+const duration = (minutes: number) => { const total = Math.round(Math.abs(minutes)); return t('{hours}小时{minutes}分钟', { hours: Math.floor(total / 60), minutes: total % 60 }); };
 // Older API deployments accidentally localized the "sleep" part of this enum.
 const metricSource = (metric: any) => String(metric?.metricSource || '').replace(/^睡眠(?=-window-raw$)/, 'sleep');
 
@@ -52,28 +54,28 @@ export function buildSleepFactors(overview: any = {}, segment: any = {}, heart: 
   const goal = positive(overview?.targetSleepMinutes);
   const metricText = (metric: any, unit: string) => {
     const value = positive(metric?.avgValue);
-    if (value === null) return '未采集到有效数据';
-    if (metric.displayMode === 'proxy' || metric.hrvSource === 'bpm_proxy') return '仅有估算数据，非实测';
+    if (value === null) return t('未采集到有效数据');
+    if (metric.displayMode === 'proxy' || metric.hrvSource === 'bpm_proxy') return t('仅有估算数据，非实测');
     if (metricSource(metric) === 'sleep-window-raw') return `${Math.round(value)}${unit}`;
-    if (metricSource(metric) === 'daily-summary-fallback') return `${Math.round(value)}${unit}（当日参考）`;
-    return '数据来源待确认';
+    if (metricSource(metric) === 'daily-summary-fallback') return t('{value}{unit}（当日参考）', { value: Math.round(value), unit });
+    return t('数据来源待确认');
   };
   const efficiency = hasSleep && awakeKnown ? Math.round(asleep / total * 100) : null;
   const awakePercent = hasSleep && awakeKnown ? Math.round(awake / total * 100) : null;
   const temp = metricSource(temperature) === 'sleep-window-raw' ? positive(temperature?.avgValue) : null;
-  const scoreLabels:Record<string,string>={duration:'时长得分',deepRem:'深睡与REM得分',efficiency:'效率得分',wake:'清醒得分',hrv:'HRV得分',spo2:'血氧得分'};
+  const scoreLabels:Record<string,string>={duration:t('时长得分'),deepRem:t('深睡与REM得分'),efficiency:t('效率得分'),wake:t('清醒得分'),hrv:t('HRV得分'),spo2:t('血氧得分')};
   const breakdown=overview?.algorithm?.scoreBreakdown||{};
-  const scoreFactors:Factor[]=Object.entries(scoreLabels).filter(([key])=>typeof breakdown[key]==='number'&&Number.isFinite(breakdown[key])).map(([key,label])=>({label,value:`${breakdown[key]}分`,progress:null}));
+  const scoreFactors:Factor[]=Object.entries(scoreLabels).filter(([key])=>typeof breakdown[key]==='number'&&Number.isFinite(breakdown[key])).map(([key,label])=>({label,value:t('{score}分', { score: breakdown[key] }),progress:null}));
   return [
     ...scoreFactors,
-    { label: '睡眠心率', value: hasSleep ? metricText(heart, '次/分钟') : '暂无睡眠记录', progress: null },
-    { label: '睡眠时长', value: hasSleep ? duration(asleep) : '暂无数据', progress: hasSleep && goal ? Math.min(100, asleep / goal * 100) : null },
-    { label: '睡眠效率', value: efficiency !== null ? `${efficiency}%（按已记录分期）` : '缺少完整分期数据', progress: efficiency },
-    { label: '睡眠心率变异性', value: hasSleep ? metricText(hrv, '毫秒') : '暂无睡眠记录', progress: null },
+    { label: t('睡眠心率'), value: hasSleep ? metricText(heart, t('次/分钟')) : t('暂无睡眠记录'), progress: null },
+    { label: t('睡眠时长'), value: hasSleep ? duration(asleep) : t('暂无数据'), progress: hasSleep && goal ? Math.min(100, asleep / goal * 100) : null },
+    { key: 'efficiency', label: t('睡眠效率'), value: efficiency !== null ? t('{percent}%（按已记录分期）', { percent: efficiency }) : t('缺少完整分期数据'), progress: efficiency },
+    { label: t('睡眠心率变异性'), value: hasSleep ? metricText(hrv, t('毫秒')) : t('暂无睡眠记录'), progress: null },
     // The current temperature endpoint is all-day, so it cannot represent sleep skin temperature.
-    { label: '睡眠皮肤温度', value: temperatureUnsupported ? '此型号不支持体温' : temp !== null ? `${temp.toFixed(1)}°C` : '未采集到睡眠期温度', progress: null },
-    { label: '睡眠目标差距', value: hasSleep && goal ? `${asleep < goal ? '−' : asleep > goal ? '+' : ''}${duration(asleep - goal)}` : '未提供睡眠目标', progress: null },
-    { label: '清醒时长占比', value: awakePercent !== null ? `${awakePercent}%（按已记录分期）` : '缺少清醒分期数据', progress: awakePercent },
-    { label: '睡眠稳定性', value: hasSleep && count !== null && Number.isInteger(count) && count >= 0 ? `夜间清醒${count}次` : '缺少夜间清醒记录', progress: null }
+    { label: t('睡眠皮肤温度'), value: temperatureUnsupported ? t('此型号不支持体温') : temp !== null ? `${temp.toFixed(1)}°C` : t('未采集到睡眠期温度'), progress: null },
+    { label: t('睡眠目标差距'), value: hasSleep && goal ? `${asleep < goal ? '−' : asleep > goal ? '+' : ''}${duration(asleep - goal)}` : t('未提供睡眠目标'), progress: null },
+    { label: t('清醒时长占比'), value: awakePercent !== null ? t('{percent}%（按已记录分期）', { percent: awakePercent }) : t('缺少清醒分期数据'), progress: awakePercent },
+    { label: t('睡眠稳定性'), value: hasSleep && count !== null && Number.isInteger(count) && count >= 0 ? t('夜间清醒{count}次', { count }) : t('缺少夜间清醒记录'), progress: null }
   ];
 }

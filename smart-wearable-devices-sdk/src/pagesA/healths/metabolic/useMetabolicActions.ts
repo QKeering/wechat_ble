@@ -1,5 +1,6 @@
 // Mutation and PDF flows belong to the metabolic subpackage, not the main tab bundle.
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue';
+import { t } from '@/i18n';
 import { useUserStore } from '@/stores/user';
 import { createMetabolicAssessment, getMetabolicPreparation, getMetabolicRequest, revokeMetabolicConsent,
   metabolicPdfUrl, MetabolicApiError, type MetabolicCapabilities, type MetabolicOperation, type MetabolicPreparation } from '@/api/metabolic';
@@ -34,7 +35,7 @@ export const useMetabolicActions = (cap: Ref<MetabolicCapabilities | null>, refr
     const owner = session(); busy.value = true; message.value = '';
     try { await action(); }
     catch (e) { if (!disposed && owner === session()) {
-      message.value = e instanceof Error ? e.message : '操作暂未完成，请重试';
+      message.value = e instanceof Error ? e.message : t('操作暂未完成，请重试');
       if (e instanceof MetabolicApiError && e.status === 403) { clearReport(); await refresh(); }
     } }
     finally { if (!disposed && owner === session()) busy.value = false; }
@@ -48,9 +49,9 @@ export const useMetabolicActions = (cap: Ref<MetabolicCapabilities | null>, refr
   const apply = async (result: MetabolicOperation) => {
     if (pending.value && result.requestId?.startsWith('metreq-')) pending.value.requestId = result.requestId;
     if (pending.value) pending.value.retryable = result.retryable;
-    if (result.state === 'succeeded') { pending.value = null; message.value = '观察记录已生成'; }
-    else if (result.state === 'cancelled') { pending.value = null; message.value = '授权已变化，本次操作已停止'; }
-    else message.value = result.state === 'action_required' ? '本次请求需要核查，请联系支持；不会自动新建评估' : '结果暂未确认，可查询或继续本次请求';
+    if (result.state === 'succeeded') { pending.value = null; message.value = t('观察记录已生成'); }
+    else if (result.state === 'cancelled') { pending.value = null; message.value = t('授权已变化，本次操作已停止'); }
+    else message.value = result.state === 'action_required' ? t('本次请求需要核查，请联系支持；不会自动新建评估') : t('结果暂未确认，可查询或继续本次请求');
     store();
     await refresh();
   };
@@ -73,8 +74,8 @@ export const useMetabolicActions = (cap: Ref<MetabolicCapabilities | null>, refr
   const revoke = async () => {
     if (busy.value || disposed) return;
     const owner = session();
-    const confirmed = await new Promise<boolean>(resolve => uni.showModal({ title: '撤回代谢数据授权',
-      content: '撤回后停止代谢资料上传与评估，相关资料和报告将失效。已另存或转发的文件无法召回。是否确认撤回？',
+    const confirmed = await new Promise<boolean>(resolve => uni.showModal({ title: t('撤回代谢数据授权'),
+      content: t('撤回后停止代谢资料上传与评估，相关资料和报告将失效。已另存或转发的文件无法召回。是否确认撤回？'),
       success: result => resolve(result.confirm), fail: () => resolve(false) }));
     if (!confirmed || disposed || owner !== session()) return;
     await run(async () => {
@@ -82,7 +83,7 @@ export const useMetabolicActions = (cap: Ref<MetabolicCapabilities | null>, refr
       const result = await revokeMetabolicConsent();
       if (disposed || owner !== session()) return;
       pending.value = null; store();
-      message.value = result.state === 'succeeded' ? '授权已撤回' : '撤回正在处理中，相关记录暂不展示，请稍后重试确认';
+      message.value = result.state === 'succeeded' ? t('授权已撤回') : t('撤回正在处理中，相关记录暂不展示，请稍后重试确认');
       await refresh();
     });
   };
@@ -93,21 +94,21 @@ export const useMetabolicActions = (cap: Ref<MetabolicCapabilities | null>, refr
       url: metabolicPdfUrl(assessmentId), header: { Authorization: token, token }, timeout: 90000,
       success: result => {
         if (result.tempFilePath) files.add(result.tempFilePath);
-        if (result.statusCode !== 200 || !result.tempFilePath) { if (result.tempFilePath) removeFile(result.tempFilePath); reject(new MetabolicApiError(result.statusCode === 403 ? '报告授权已失效，请重新确认状态' : '报告下载失败，评估记录仍然保留', result.statusCode)); return; }
-        if (disposed || owner !== session()) { removeFile(result.tempFilePath); reject(new Error('账号已变化')); return; }
+        if (result.statusCode !== 200 || !result.tempFilePath) { if (result.tempFilePath) removeFile(result.tempFilePath); reject(new MetabolicApiError(result.statusCode === 403 ? t('报告授权已失效，请重新确认状态') : t('报告下载失败，评估记录仍然保留'), result.statusCode)); return; }
+        if (disposed || owner !== session()) { removeFile(result.tempFilePath); reject(new Error(t('账号已变化'))); return; }
         const file = result.tempFilePath;
         uni.getFileSystemManager().readFile({ filePath: file, position: 0, length: 5,
           success: result => {
             const signature = typeof result.data === 'string' ? result.data : String.fromCharCode(...new Uint8Array(result.data));
-            if (signature !== '%PDF-') { removeFile(file); reject(new Error('报告文件格式无效')); return; }
+            if (signature !== '%PDF-') { removeFile(file); reject(new Error(t('报告文件格式无效'))); return; }
             resolve(file);
-          }, fail: () => { removeFile(file); reject(new Error('无法读取报告文件')); }
+          }, fail: () => { removeFile(file); reject(new Error(t('无法读取报告文件'))); }
         });
-      }, fail: () => reject(new Error('报告下载失败，请稍后重试，评估记录仍然保留'))
+      }, fail: () => reject(new Error(t('报告下载失败，请稍后重试，评估记录仍然保留')))
     }));
     if (disposed || owner !== session()) { removeFile(filePath); return; }
     await new Promise<void>((resolve, reject) => uni.openDocument({ filePath, fileType: 'pdf', showMenu: false,
-      success: () => resolve(), fail: () => reject(new Error('无法打开PDF，请更新微信后重试')) }));
+      success: () => resolve(), fail: () => reject(new Error(t('无法打开PDF，请更新微信后重试'))) }));
   });
   watch(session, () => { pending.value = null; preparation.value = null; busy.value = false; message.value = ''; removeFiles(); restore(); }, { flush: 'sync' });
   watch(() => cap.value?.dataKind, kind => {

@@ -1,7 +1,9 @@
+import { t } from "@/i18n";
+
 export function durationParts(value:unknown){if(typeof value!=="number"||!Number.isFinite(value)||value<0||value>1440)return null;const minutes=Math.round(value);return {hours:Math.floor(minutes/60),minutes:minutes%60};}
-export function duration(value:unknown){const parts=durationParts(value);return parts?`${parts.hours}小时${parts.minutes}分`:"暂无可计算时长";}
-export function count(value:unknown){return typeof value==="number"&&Number.isInteger(value)&&value>=0?String(value):"待核对";}
-export function execution(value:unknown){return value==="done"?"做了":value==="not_done"?"暂时没做":value==="skip"?"暂不反馈":value==="skipped"?"跳过这次":"执行状态待核对";}
+export function duration(value:unknown){const parts=durationParts(value);return parts?t("{hours}小时{minutes}分",{hours:parts.hours,minutes:parts.minutes}):t("暂无可计算时长");}
+export function count(value:unknown){return typeof value==="number"&&Number.isInteger(value)&&value>=0?String(value):t("待核对");}
+export function execution(value:unknown){return value==="done"?t("做了"):value==="not_done"?t("暂时没做"):value==="skip"?t("暂不反馈"):value==="skipped"?t("跳过这次"):t("执行状态待核对");}
 export function rows(value:unknown):Record<string,any>[]{return Array.isArray(value)?value.filter(item=>item&&typeof item==="object"&&!Array.isArray(item)):[];}
 
 export function weeklyDetails(value:any,kind:'feedback'|'diary'):Record<string,any>[]|null{

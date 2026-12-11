@@ -1,3 +1,5 @@
+import { t } from '@/i18n';
+
 declare const wx: any;
 const EMPTY_MESSAGES = new Set(['', 'undefined', 'null', '[object Object]']);
 
@@ -69,13 +71,13 @@ export const isBluetoothAdapterAlreadyOpenError = (error: unknown) => BLUETOOTH_
 export const bluetoothPermissionGuide = (platform: string) => {
   const system = platform.toLowerCase();
   if (isAppPlusPlatform()) {
-    if (system.includes('ios')) return '请打开手机「设置 → 隐私与安全性 → 蓝牙」，允许「QKeer」使用蓝牙。';
-    if (/ohos|harmony/.test(system)) return '请打开手机「设置 → 应用和服务 → 应用管理 → QKeer → 权限」，允许蓝牙或附近设备权限。';
-    return '请打开手机「设置 → 应用 → 应用管理 → QKeer → 权限」，允许附近设备或蓝牙权限；若系统另有定位权限提示，请按提示允许。';
+    if (system.includes('ios')) return t('请打开手机「设置 → 隐私与安全性 → 蓝牙」，允许「QKeer」使用蓝牙。');
+    if (/ohos|harmony/.test(system)) return t('请打开手机「设置 → 应用和服务 → 应用管理 → QKeer → 权限」，允许蓝牙或附近设备权限。');
+    return t('请打开手机「设置 → 应用 → 应用管理 → QKeer → 权限」，允许附近设备或蓝牙权限；若系统另有定位权限提示，请按提示允许。');
   }
-  if (system.includes('ios')) return '请打开手机「设置 → 隐私与安全 → 蓝牙 → 微信」，允许微信使用蓝牙。部分版本也可在「设置 → 应用 → 微信」中开启蓝牙。';
-  if (/ohos|harmony/.test(system)) return '请打开手机「设置 → 应用和服务 → 应用管理 → 微信 → 权限」，允许蓝牙或附近设备权限。';
-  return '请打开手机「设置 → 应用 → 应用管理 → 微信 → 权限」，允许附近设备或蓝牙权限；若系统另有定位权限提示，请按提示允许。';
+  if (system.includes('ios')) return t('请打开手机「设置 → 隐私与安全 → 蓝牙 → 微信」，允许微信使用蓝牙。部分版本也可在「设置 → 应用 → 微信」中开启蓝牙。');
+  if (/ohos|harmony/.test(system)) return t('请打开手机「设置 → 应用和服务 → 应用管理 → 微信 → 权限」，允许蓝牙或附近设备权限。');
+  return t('请打开手机「设置 → 应用 → 应用管理 → 微信 → 权限」，允许附近设备或蓝牙权限；若系统另有定位权限提示，请按提示允许。');
 };
 
 let bluetoothPermissionPromptVisible = false;
@@ -89,21 +91,21 @@ export const showBluetoothSystemPermissionGuide = (error: unknown) => {
   bluetoothPermissionPromptVisible = true;
   uni.hideLoading();
   uni.showModal({
-    title: isAppPlusPlatform() ? '蓝牙权限未开启' : '微信蓝牙权限未开启',
-    content: `${bluetoothPermissionGuide(platform)}\n\n不同手机菜单名称可能略有不同。确认手机蓝牙已打开，设置后返回本页，点击“重新查找”。`,
+    title: isAppPlusPlatform() ? t('蓝牙权限未开启') : t('微信蓝牙权限未开启'),
+    content: t('{guide}\n\n不同手机菜单名称可能略有不同。确认手机蓝牙已打开，设置后返回本页，点击“重新查找”。', { guide: bluetoothPermissionGuide(platform) }),
     showCancel: true,
-    cancelText: '暂不开启',
-    confirmText: '去设置',
+    cancelText: t('暂不开启'),
+    confirmText: t('去设置'),
     success: (result) => {
       if (!result.confirm) return;
       const fallback = () => {
         setTimeout(
           () =>
             uni.showModal({
-              title: '请手动打开设置',
-              content: `${bluetoothPermissionGuide(platform)}\n\n设置完成后返回本页，点击“重新查找”。`,
+              title: t('请手动打开设置'),
+              content: t('{guide}\n\n设置完成后返回本页，点击“重新查找”。', { guide: bluetoothPermissionGuide(platform) }),
               showCancel: false,
-              confirmText: '我知道了'
+              confirmText: t('我知道了')
             }),
           80
         );
@@ -132,74 +134,74 @@ export const formatBleErrorMessage = (error: unknown, fallback = '设备暂时�
   const localizedFallback = localizeFallback(fallback);
   if (!message) return localizedFallback;
   if (isBluetoothSystemPermissionError(error)) {
-    return isAppPlusPlatform() ? '蓝牙权限未开启，请在系统设置中允许本应用使用蓝牙' : '微信蓝牙权限未开启，请在手机设置中允许微信使用蓝牙';
+    return isAppPlusPlatform() ? t('蓝牙权限未开启，请在系统设置中允许本应用使用蓝牙') : t('微信蓝牙权限未开启，请在手机设置中允许微信使用蓝牙');
   }
 
   const reasonCode = getBleReasonCode(error) || message.toUpperCase();
   const reasonMessage = BIND_REASON_CODE_MESSAGES[reasonCode];
-  if (reasonMessage) return reasonMessage;
+  if (reasonMessage) return t(reasonMessage);
 
   const errorCode = getBleErrorCode(error);
   if (errorCode === '112' || BLUETOOTH_PRIVACY_RE.test(message)) {
-    return BLUETOOTH_PRIVACY_ERROR_HINT;
+    return t(BLUETOOTH_PRIVACY_ERROR_HINT);
   }
 
   if (DEVICE_STATE_CHANGED_RE.test(message)) {
-    return '设备状态已变化，请重新搜索后再连接';
+    return t('设备状态已变化，请重新搜索后再连接');
   }
 
   if (NETWORK_ERROR_RE.test(message)) {
-    if (/^网络/.test(message)) return message;
-    if (NETWORK_TIMEOUT_RE.test(message)) return '网络请求超时，请稍后重试';
-    return '网络连接异常，请稍后重试';
+    if (/^网络/.test(message)) return t(message);
+    if (NETWORK_TIMEOUT_RE.test(message)) return t('网络请求超时，请稍后重试');
+    return t('网络连接异常，请稍后重试');
   }
 
   if (BLE_ALREADY_CONNECTED_RE.test(message)) {
-    return '设备已连接，请勿重复连接';
+    return t('设备已连接，请勿重复连接');
   }
 
   if (isBluetoothAdapterAlreadyOpenError(error)) {
-    return '蓝牙已开启';
+    return t('蓝牙已开启');
   }
 
   if (BLE_UNAVAILABLE_RE.test(message)) {
-    return '蓝牙未打开或不可用，请打开手机蓝牙后重试';
+    return t('蓝牙未打开或不可用，请打开手机蓝牙后重试');
   }
 
   // 建链阶段的超时/拒绝与"命令发出后无回包"是两回事。建链失败最常见的真实
   // 原因是戒指正被另一台手机上的 App/小程序连着（BLE 同一时刻只接受一个中心）。
   if (BLE_CREATE_CONNECTION_RE.test(message) || /连接超时/.test(message)) {
     return BLE_TIMEOUT_RE.test(message)
-      ? '连接超时，戒指可能正被其他设备连接或距离过远，请先断开其他设备的连接后重试'
-      : '戒指连接失败，可能正被其他设备连接，请先断开其他设备后重试';
+      ? t('连接超时，戒指可能正被其他设备连接或距离过远，请先断开其他设备的连接后重试')
+      : t('戒指连接失败，可能正被其他设备连接，请先断开其他设备后重试');
   }
 
   if (BLE_TIMEOUT_RE.test(message)) {
-    return '设备命令已发出但未收到回包，请靠近戒指后重试';
+    return t('设备命令已发出但未收到回包，请靠近戒指后重试');
   }
 
   if (BLE_INTERNAL_RE.test(message)) {
-    return '设备通信参数协商失败，请重连后重试';
+    return t('设备通信参数协商失败，请重连后重试');
   }
 
   if (PERMISSION_DENIED_RE.test(message)) {
-    return '操作权限未开启，请在系统设置中允许后重试';
+    return t('操作权限未开启，请在系统设置中允许后重试');
   }
 
   if (DEVICE_NOT_FOUND_RE.test(message)) {
-    return '未找到设备，请重新搜索后重试';
+    return t('未找到设备，请重新搜索后重试');
   }
 
   if (SERVICE_NOT_READY_RE.test(message)) {
-    return '设备服务未就绪，戒指可能正被其他设备占用，请断开其他连接后重试';
+    return t('设备服务未就绪，戒指可能正被其他设备占用，请断开其他连接后重试');
   }
 
   if (CONNECTION_FAILED_RE.test(message)) {
-    return '设备连接失败，请靠近戒指后重试';
+    return t('设备连接失败，请靠近戒指后重试');
   }
 
   if (INVALID_PARAMETER_RE.test(message)) {
-    return '提交的信息无效，请检查后重试';
+    return t('提交的信息无效，请检查后重试');
   }
 
   return hasUntranslatedEnglish(message) ? localizedFallback : message;
@@ -267,7 +269,7 @@ const hasUntranslatedEnglish = (message: string) => {
 const localizeFallback = (fallback: string) => {
   const normalized = normalizeMessage(fallback);
   if (!normalized || hasUntranslatedEnglish(normalized)) {
-    return '操作未完成，请稍后重试';
+    return t('操作未完成，请稍后重试');
   }
-  return normalized;
+  return t(normalized);
 };

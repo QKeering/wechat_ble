@@ -42,7 +42,7 @@ const displayList = computed(() => {
 });
 
 const openDetail = (item: FqaGuidItem | LocalFqaGuidItem) => {
-  const title = encodeURIComponent(item.title || '常见问题');
+  const title = encodeURIComponent(t(item.title || '常见问题'));
   if ('local' in item && item.local) {
     (uni as any).$uv.route(`/pagesA/mines/detail?local=${item.id}&title=${title}`);
     return;
@@ -108,7 +108,7 @@ onLoad(async () => {
       @click="openDetail(item)"
       class="bg-white p-40 r-50 flex jc-between ai-center mb-30"
     >
-      <view class="fs-36">{{ item.title }}</view>
+      <view class="fs-36">{{ t(item.title) }}</view>
       <uv-icon name="arrow-right" color="#010101" size="14"></uv-icon>
     </view>
 

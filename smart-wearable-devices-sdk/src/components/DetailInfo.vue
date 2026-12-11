@@ -45,6 +45,9 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { getDetailInfo } from '@/common/detailInfo';
+import { useI18n } from '@/i18n';
+
+const { t } = useI18n();
 
 interface Props {
   id: string;
@@ -66,8 +69,8 @@ const modelData = computed(() => {
   const detailInfo = getDetailInfo(props.id);
 
   const result = {
-    title: detailInfo?.title,
-    detail: detailInfo?.detail
+    title: detailInfo ? t(detailInfo.title) : undefined,
+    detail: detailInfo ? t(detailInfo.detail) : undefined
   }
 
   return result

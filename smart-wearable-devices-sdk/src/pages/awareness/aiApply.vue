@@ -9,7 +9,7 @@ import { applyAiLab } from '@/common/api/aiLab';
 import { formatBleErrorMessage } from '@/utils/bleError';
 
 const redirectError=ref('');
-const openV2Application=()=>{if(!isV13.value)return;redirectError.value='';uni.redirectTo({url:'/pagesA/mines/aiService',fail:()=>{redirectError.value='页面暂未打开，请重试';}});};
+const openV2Application=()=>{if(!isV13.value)return;redirectError.value='';uni.redirectTo({url:'/pagesA/mines/aiService',fail:()=>{redirectError.value=t('页面暂未打开，请重试');}});};
 onShow(openV2Application);
 const statusBarHeight = ref(0);
 const isSubmitting = ref(false);
@@ -63,10 +63,10 @@ const handleSuccess = () => {
 //   uni.$emit('refreshAiStatus');
 // };
 
-const handleFail = (msg: unknown = '申请失败') => {
+const handleFail = (msg: unknown = t('申请失败')) => {
   uni.hideLoading();
   uni.showToast({
-    title: formatBleErrorMessage(msg, '申请失败，请稍后重试'),
+    title: formatBleErrorMessage(msg, t('申请失败，请稍后重试')),
     icon: 'none',
     duration: 2000
   });
@@ -104,7 +104,7 @@ const goBack = () => {
 </script>
 
 <template>
-  <view v-if="isV13" class="v2-redirect"><text>{{redirectError||'正在打开小轻服务…'}}</text><button v-if="redirectError" @tap="openV2Application">重新打开</button><button @tap="goBack">返回</button></view>
+  <view v-if="isV13" class="v2-redirect"><text>{{redirectError||t('正在打开小轻服务…')}}</text><button v-if="redirectError" @tap="openV2Application">{{ t('重新打开') }}</button><button @tap="goBack">{{ t('返回') }}</button></view>
   <view v-else class="page-container">
     <!-- 自定义顶部导航栏 -->
     <view class="custom-nav-bar" :style="{ paddingTop: statusBarHeight + 'px' }">
@@ -125,9 +125,9 @@ const goBack = () => {
         </view>
     <view class="ai-hero-title">{{ t('AI智能体实验室') }}</view>
         <view class="ai-hero-desc">
-          基于QKeer轻刻Al戒指数据
+          {{ t('基于QKeer轻刻Al戒指数据') }}
           <br />
-          AI 智能体的应用
+          {{ t('AI 智能体的应用') }}
         </view>
       </view>
 
@@ -162,7 +162,7 @@ const goBack = () => {
     <!-- 底部固定按钮 -->
     <view class="apply-bottom">
       <button class="apply-btn" :disabled="isSubmitting" @click="handleApply">
-        {{ isSubmitting ? '提交中...' : '申请体验' }}
+        {{ isSubmitting ? t('提交中...') : t('申请体验') }}
       </button>
     </view>
   </view>

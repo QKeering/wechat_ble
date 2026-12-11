@@ -1,31 +1,33 @@
 <script setup lang="ts">
-import {ref,watch} from 'vue';import {useUserStore} from '@/stores/user';import {getFullUrl} from '@/utils/utils.js';import {onShow,onReachBottom} from '@dcloudio/uni-app';import {activityRequest} from '@/common/tiansuiActivities';
+import '@/pagesA/mines/i18n/pack';
+import {ref,watch} from 'vue';import {useI18n} from '@/i18n';import {useUserStore} from '@/stores/user';import {getFullUrl} from '@/utils/utils.js';import {onShow,onReachBottom} from '@dcloudio/uni-app';import {activityRequest} from '@/common/tiansuiActivities';
 const items=ref<any[]>([]),error=ref(''),more=ref(true),busy=ref(false);let generation=0;
-import {activityLabels as labels,activityTime} from './activityPresentation';
+import {activityStatusLabel,activityTime} from './activityPresentation';
+const { t } = useI18n();
 const failed=ref<Record<string,boolean>>({});
 const openActivity=(item:any)=>uni.navigateTo({url:item.provider==='qkeer'?'/pagesA/mines/activity-lottery?id='+encodeURIComponent(item.id):'/pagesA/mines/tiansui-activity-detail?id='+encodeURIComponent(item.id)});
 async function load(reset=false){if(busy.value&&!reset)return;const current=reset?++generation:generation;busy.value=true;error.value='';
  try{const data=await activityRequest('?offset='+(reset?0:items.value.length)+'&limit=20');if(current!==generation)return;items.value=reset?data.items:[...items.value,...data.items];more.value=data.has_more;}catch(e:any){if(current===generation)error.value=e.message;}finally{if(current===generation)busy.value=false;}}
 onShow(()=>load(true));onReachBottom(()=>{if(more.value)load();});
-const account=useUserStore();watch(()=>[account.token,account.userInfo?.id],()=>{generation++;items.value=[];error.value='账号已切换，请返回重新进入';});
+const account=useUserStore();watch(()=>[account.token,account.userInfo?.id],()=>{generation++;items.value=[];error.value=t('账号已切换，请返回重新进入');});
 </script>
 <template>
 <view class="page">
-  <view class="page-heading"><text class="eyebrow">QKEER · EVENTS</text><text class="page-title">好活动，在这里相遇</text><text class="page-caption">为你开放的会员礼遇与健康活动</text></view>
-  <view v-if="error" class="empty"><text>{{error}}</text><button @tap="load(true)">重新加载</button></view>
+  <view class="page-heading"><text class="eyebrow">QKEER · EVENTS</text><text class="page-title">{{ t('好活动，在这里相遇') }}</text><text class="page-caption">{{ t('为你开放的会员礼遇与健康活动') }}</text></view>
+  <view v-if="error" class="empty"><text>{{error}}</text><button @tap="load(true)">{{ t('重新加载') }}</button></view>
   <view v-for="item in items" :key="item.provider+item.id" class="card" :class="{'lottery-card':item.provider==='qkeer'}" @tap="openActivity(item)">
-    <view class="card-brand"><view class="brand-name"><text class="brand-icon" :class="{'partner-icon':item.provider!=='qkeer'}">{{item.provider==='qkeer'?'Q':'天'}}</text><text>{{item.provider==='qkeer'?'轻客 QKeer':'天岁健康'}}</text><text class="type-tag">{{item.provider==='qkeer'?'转盘抽奖':'健康活动'}}</text></view><text class="status" :class="item.status">{{labels[item.status]}}</text></view>
-    <view v-if="item.provider==='qkeer'" class="lottery-banner"><view class="banner-copy"><text class="banner-kicker">会员专属礼遇</text><text class="banner-title">转出一份幸运</text><text class="banner-amount">1500—2100<text class="banner-unit">元券</text></text><text class="banner-note">7档优惠券 · 每账号一次</text></view><view class="wheel-art"><view class="wheel-pointer"></view><view class="mini-wheel"><view class="wheel-spoke s1"></view><view class="wheel-spoke s2"></view><view class="wheel-spoke s3"></view><view class="wheel-spoke s4"></view><view class="mini-center">礼</view></view><view class="wheel-foot"></view></view></view>
+    <view class="card-brand"><view class="brand-name"><text class="brand-icon" :class="{'partner-icon':item.provider!=='qkeer'}">{{item.provider==='qkeer'?'Q':'天'}}</text><text>{{item.provider==='qkeer'?t('轻客 QKeer'):t('天岁健康')}}</text><text class="type-tag">{{item.provider==='qkeer'?t('转盘抽奖'):t('健康活动')}}</text></view><text class="status" :class="item.status">{{ activityStatusLabel(item.status) }}</text></view>
+    <view v-if="item.provider==='qkeer'" class="lottery-banner"><view class="banner-copy"><text class="banner-kicker">{{ t('会员专属礼遇') }}</text><text class="banner-title">{{ t('转出一份幸运') }}</text><text class="banner-amount">1500—2100<text class="banner-unit">{{ t('元券') }}</text></text><text class="banner-note">{{ t('7档优惠券 · 每账号一次') }}</text></view><view class="wheel-art"><view class="wheel-pointer"></view><view class="mini-wheel"><view class="wheel-spoke s1"></view><view class="wheel-spoke s2"></view><view class="wheel-spoke s3"></view><view class="wheel-spoke s4"></view><view class="mini-center">礼</view></view><view class="wheel-foot"></view></view></view>
     <image v-else-if="item.cover&&!failed[item.provider+item.id]" class="cover" :src="getFullUrl(item.cover)" mode="aspectFill" @error="failed[item.provider+item.id]=true"/>
-    <view v-else class="partner-banner"><text class="partner-banner-brand">天岁健康</text><text class="partner-banner-title">让健康，成为生活的一部分</text><text class="partner-banner-caption">健康相伴 · 相约美好生活</text></view>
-    <view class="content"><view class="title-row"><text class="title">{{item.title}}</text><text v-if="item.unread" class="unread">新活动</text></view>
-    <text class="meta">{{item.provider==='qkeer'&&!item.end_time?'开放参与 · 活动结束前均可参加':activityTime(item.start_time,item.end_time)}}</text>
-    <text v-if="item.format==='online'||item.location" class="meta">{{item.format==='online'?'线上活动':item.location}}</text>
+    <view v-else class="partner-banner"><text class="partner-banner-brand">{{ t('天岁健康') }}</text><text class="partner-banner-title">{{ t('让健康，成为生活的一部分') }}</text><text class="partner-banner-caption">{{ t('健康相伴 · 相约美好生活') }}</text></view>
+    <view class="content"><view class="title-row"><text class="title">{{item.title}}</text><text v-if="item.unread" class="unread">{{ t('新活动') }}</text></view>
+    <text class="meta">{{item.provider==='qkeer'&&!item.end_time?t('开放参与 · 活动结束前均可参加'):activityTime(item.start_time,item.end_time)}}</text>
+    <text v-if="item.format==='online'||item.location" class="meta">{{item.format==='online'?t('线上活动'):item.location}}</text>
     <text v-if="item.summary" class="summary">{{item.summary}}</text>
-    <view class="card-footer"><text class="footer-note">{{item.provider==='qkeer'?(item.order?'你的中奖凭证已保存':'抽奖结果即时揭晓'):'查看详情，了解参与方式'}}</text><view class="card-action"><text>{{item.provider==='qkeer'?(item.order?'查看我的礼遇':item.status==='ongoing'?'去转盘抽奖':'查看活动'):'了解活动'}}</text><text class="arrow">↗</text></view></view>
+    <view class="card-footer"><text class="footer-note">{{item.provider==='qkeer'?(item.order?t('你的中奖凭证已保存'):t('抽奖结果即时揭晓')):t('查看详情，了解参与方式')}}</text><view class="card-action"><text>{{item.provider==='qkeer'?(item.order?t('查看我的礼遇'):item.status==='ongoing'?t('去转盘抽奖'):t('查看活动')):t('了解活动')}}</text><text class="arrow">↗</text></view></view>
     </view>
   </view>
-  <view v-if="!items.length&&!busy&&!error" class="empty">暂无开放活动，新的礼遇会在这里与你见面</view><text v-if="busy" class="loading">正在加载…</text>
+  <view v-if="!items.length&&!busy&&!error" class="empty">{{ t('暂无开放活动，新的礼遇会在这里与你见面') }}</view><text v-if="busy" class="loading">{{ t('正在加载…') }}</text>
 </view>
 </template>
 <style scoped>

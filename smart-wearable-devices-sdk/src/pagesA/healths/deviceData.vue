@@ -1163,15 +1163,15 @@ onHide(async () => {
     ></uv-navbar>
 
     <view v-if="isV13 && !measurementRequested" class="measure-intro">
-      <text class="intro-copy">测量 · 以本轮设备返回为准</text>
-      <text class="intro-title">先确认支持的测量，<br/>再开始。</text>
-      <text v-if="measurementCancelled" class="intro-copy" role="status">本次已停止处理，不生成完整结果；戒指可能仍在结束采集，重新开始前会等待上一轮窗口释放。</text>
-      <text v-if="!measurementAvailable" class="intro-copy">当前设备与测量项目尚未确认，先核对设备与连接。</text><text v-else class="intro-copy">本轮沿用当前已接入的戒指测量流程。请稳定佩戴并保持手部静止，未收到的指标保留为空。</text>
-      <view v-for="item in measurementAvailable?measureStepItems:[]" :key="item.key" class="intro-project"><text>{{item.label}}</text><text>{{item.key==='heart-rate'?'次/分钟':item.key==='hrv'?'毫秒':item.key==='spo2'?'%':'°C'}}</text></view>
-      <text class="intro-copy">项目是否可用以实际设备协议与返回为准；测量不等于专业检测或医疗诊断。进入本页不会自动启动采集。</text>
-      <button v-if="measurementAvailable" class="measure-action measure-action--primary" :disabled="isStartingMeasurement" @tap="beginMeasurement">{{isStartingMeasurement?'正在结束上一轮…':'开始本次测量'}}</button>
-      <button v-else class="measure-action measure-action--primary" @tap="openDeviceStatus">查看设备与连接 →</button><button v-if="measurementAvailable" class="measure-device-link" @tap="openDeviceStatus">查看设备与连接 →</button>
-      <button class="measure-action measure-action--secondary" @tap="handleBack">先不测量，返回身体记录</button>
+      <text class="intro-copy">{{ t('测量 · 以本轮设备返回为准') }}</text>
+      <text class="intro-title">{{ t('先确认支持的测量，') }}<br/>{{ t('再开始。') }}</text>
+      <text v-if="measurementCancelled" class="intro-copy" role="status">{{ t('本次已停止处理，不生成完整结果；戒指可能仍在结束采集，重新开始前会等待上一轮窗口释放。') }}</text>
+      <text v-if="!measurementAvailable" class="intro-copy">{{ t('当前设备与测量项目尚未确认，先核对设备与连接。') }}</text><text v-else class="intro-copy">{{ t('本轮沿用当前已接入的戒指测量流程。请稳定佩戴并保持手部静止，未收到的指标保留为空。') }}</text>
+      <view v-for="item in measurementAvailable?measureStepItems:[]" :key="item.key" class="intro-project"><text>{{item.label}}</text><text>{{item.key==='heart-rate'?t('次/分钟'):item.key==='hrv'?t('毫秒'):item.key==='spo2'?'%':'°C'}}</text></view>
+      <text class="intro-copy">{{ t('项目是否可用以实际设备协议与返回为准；测量不等于专业检测或医疗诊断。进入本页不会自动启动采集。') }}</text>
+      <button v-if="measurementAvailable" class="measure-action measure-action--primary" :disabled="isStartingMeasurement" @tap="beginMeasurement">{{isStartingMeasurement?t('正在结束上一轮…'):t('开始本次测量')}}</button>
+      <button v-else class="measure-action measure-action--primary" @tap="openDeviceStatus">{{ t('查看设备与连接 →') }}</button><button v-if="measurementAvailable" class="measure-device-link" @tap="openDeviceStatus">{{ t('查看设备与连接 →') }}</button>
+      <button class="measure-action measure-action--secondary" @tap="handleBack">{{ t('先不测量，返回身体记录') }}</button>
     </view>
     <template v-else>
     <view class="measure-hero">
@@ -1235,7 +1235,7 @@ onHide(async () => {
         {{ preflightStage === 'settling' ? t('保持戒指连接，等待上一轮采集释放后自动重试') : t('保持戒指连接，仅重置本轮测量') }}
       </text>
     </view>
-    <button v-if="isV13 && preflightStage!=='completed'" class="measure-action measure-action--secondary" @tap="cancelMeasurement">停止本次测量</button>
+    <button v-if="isV13 && preflightStage!=='completed'" class="measure-action measure-action--secondary" @tap="cancelMeasurement">{{ t('停止本次测量') }}</button>
     </template>
   </view>
 </template>

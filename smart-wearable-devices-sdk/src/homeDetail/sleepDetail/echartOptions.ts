@@ -190,13 +190,13 @@ export const sleepRageOption: AnyEchartOption = {
       let value = '',
         time = '';
       if (name === '清醒') {
-        time = '0小时17分钟';
+        time = t('0小时17分钟');
       } else if (name === '快速眼动') {
-        time = '0小时13分钟';
+        time = t('0小时13分钟');
       } else if (name === '浅睡') {
-        time = '02小时12分钟';
+        time = t('02小时12分钟');
       } else if (name === '深睡') {
-        time = '06小时03分钟';
+        time = t('06小时03分钟');
       }
       return `{nameStyle|${t(name)}}{space|    }{timeStyle|${time}}`;
     },

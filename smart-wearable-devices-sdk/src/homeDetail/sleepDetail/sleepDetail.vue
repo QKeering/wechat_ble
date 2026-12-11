@@ -145,31 +145,28 @@ const sleepIcon = computed(() => {
   // 默认返回良好
   return '/static/images/homeDetail/normal.png';
 });
+const sleepStatus = computed(() => {
+  const level = sleepScore.value;
+  if (level < 60) return 'poor';
+  if (level >= 80 && level <= 100) return 'excellent';
+  // 默认按良好处理
+  return 'good';
+});
 const sleepText = computed(() => {
-  const sleepLevel = sleepScore.value;
-  // 严重
-  if (sleepLevel < 60) {
-    return '严重';
-  }
-  // 良好
-  else if (sleepLevel >= 60 && sleepLevel <= 79) {
-    return '良好';
-  }
-  // 优秀
-  else if (sleepLevel >= 80 && sleepLevel <= 100) {
-    return '优秀';
-  }
-
-  // 默认返回正常
-  return '优秀';
+  const labelMap: Record<string, string> = {
+    poor: t('严重'),
+    good: t('良好'),
+    excellent: t('优秀')
+  };
+  return labelMap[sleepStatus.value] || t('优秀');
 });
 const statusClass = computed(() => {
-  const classMap = {
-    严重: 'status-bad',
-    优秀: 'status-good',
-    良好: 'status-normal'
+  const classMap: Record<string, string> = {
+    poor: 'status-bad',
+    excellent: 'status-good',
+    good: 'status-normal'
   };
-  return classMap[sleepText.value] || 'status-good';
+  return classMap[sleepStatus.value] || 'status-good';
 });
 
 const change = async (index: number) => {
