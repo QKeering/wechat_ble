@@ -153,12 +153,12 @@ const hasHrvMetric = computed(() => {
 });
 const showHrvMetric = computed(() => !isHrvEmpty.value && hasHrvMetric.value);
 const hrvFallbackStatus = computed(() => {
-  if (isHrvProxy.value) return props.hrvData?.statusText || '趋势参考';
-  return props.hrvData?.statusText || '暂无数据';
+  if (isHrvProxy.value) return props.hrvData?.statusText || t('趋势参考');
+  return props.hrvData?.statusText || t('暂无数据');
 });
 const hrvFallbackTips = computed(() => {
   if (props.hrvData?.tips) return props.hrvData.tips;
-  return isHrvProxy.value ? '基于心率趋势估算，仅供参考' : '数据不足，暂无法估算';
+  return isHrvProxy.value ? t('基于心率趋势估算，仅供参考') : t('数据不足，暂无法估算');
 });
 const hrvYAxisMax = computed(() => {
   const values = (Array.isArray(props.hrvData?.chartData) ? props.hrvData.chartData : [])
@@ -677,7 +677,7 @@ onUnload(() => {
       </view>
     </view>
     <V2HrvContext v-if="isV13&&isHeartTate" :data="hrvData"/>
-    <button v-if="isV13&&isHeartTate&&!isHrvProxy&&showHrvMetric" class="v2-chart-toggle" :aria-expanded="showRecordChart" @tap="showRecordChart=!showRecordChart">{{showRecordChart?'收起记录曲线':'查看所选记录曲线'}} {{showRecordChart?'⌃':'⌄'}}</button>
+    <button v-if="isV13&&isHeartTate&&!isHrvProxy&&showHrvMetric" class="v2-chart-toggle" :aria-expanded="showRecordChart" @tap="showRecordChart=!showRecordChart">{{showRecordChart?t('收起记录曲线'):t('查看所选记录曲线')}} {{showRecordChart?'⌃':'⌄'}}</button>
     <view class="metric-body" @click="jumpDetail">
       <view v-if="showHrvMetric&&(!isV13||!isHeartTate)" class="metric-current">
         <uv-image src="/static/images/homeDetail/heartLove.png" width="44rpx" height="44rpx" mode="aspectFit"></uv-image>

@@ -49,14 +49,14 @@ const remarkSubmitting = ref(false)
 const unwrap = (value: any) => value?.data ?? value ?? {}
 const members = computed<AnyRecord[]>(() => home.value?.members || [])
 const familyScopeStatus=computed(()=>loading.value||loadFailed.value
- ?'亲友关系与共享状态尚未确认，请重新读取后核对。'
+ ?t('亲友关系与共享状态尚未确认，请重新读取后核对。')
  :pendingInvites.value.length
-  ?'有亲友邀请待你确认，尚未因此建立共享。'
+  ?t('有亲友邀请待你确认，尚未因此建立共享。')
   :!Array.isArray(home.value?.members)||!Array.isArray(home.value?.guardians)
- ?'共享范围信息尚未完整提供，请在共享管理中核对。'
+ ?t('共享范围信息尚未完整提供，请在共享管理中核对。')
  :home.value.guardians.length
-    ?'当前没有可查看的亲友记录。已分享给谁，请在共享管理中核对。'
-    :'当前未关联亲友，没有共享任何健康记录。');
+    ?t('当前没有可查看的亲友记录。已分享给谁，请在共享管理中核对。')
+    :t('当前未关联亲友，没有共享任何健康记录。'));
 const selectedMember = computed(() => members.value.find(item => String(item.id) === String(selectedId.value)) || members.value[0])
 const normalizedInviteCode = computed(() => inviteCode.value.trim().toUpperCase())
 const acceptDisabled = computed(() => (
@@ -98,13 +98,13 @@ const summary = computed(() => {
   const stepCount=pickNumber(overview.totalSteps,overview.steps,motion.steps,metrics.steps);
   const connected=allowed('deviceStatus')?(data.device?.connected??member.connected??member.isConnected):null;
   return {
-    sleep: !allowed('sleep')?'未共享':sleepParts?`${sleepParts.hours}小时${sleepParts.minutes}分`:'--',
+    sleep: !allowed('sleep')?t('未共享'):sleepParts?t('{hours}小时{minutes}分', { hours: sleepParts.hours, minutes: sleepParts.minutes }):'--',
     heartRate: allowed('vitalSigns')?pickNumber(overview.heartRateAvg,overview.heartRate, overview.avgHeartRate, vital.heartRate, vital.avgHeartRate, metrics.heartRate):null,
     spo2: allowed('vitalSigns')?pickNumber(overview.spo2Avg,overview.spo2, overview.avgSpo2, vital.spo2, vital.avgSpo2, metrics.spo2):null,
     steps: allowed('motion')&&stepCount!=null&&Number.isSafeInteger(stepCount)?stepCount:null,
-    emotion: '未共享自述感受，不从指标推断',
-    lastSync: allowed('deviceStatus')?(data.device?.lastSyncTime || member.lastSyncTime || member.syncTime || '同步时间未确认'):'未共享设备状态',
-    connected: connected===true,connectionText:connected===true?'设备已连接':connected===false?'设备未连接':'连接状态未确认'
+    emotion: t('未共享自述感受，不从指标推断'),
+    lastSync: allowed('deviceStatus')?(data.device?.lastSyncTime || member.lastSyncTime || member.syncTime || t('同步时间未确认')):t('未共享设备状态'),
+    connected: connected===true,connectionText:connected===true?t('设备已连接'):connected===false?t('设备未连接'):t('连接状态未确认')
   }
 })
 
@@ -119,7 +119,7 @@ async function loadDashboard(member?: AnyRecord) {
     const result = member.relationId
       ? await getFamilyRelationDashboard(member.relationId)
       : await getFamilyDashboard({ memberId: member.id })
-    if(id===dashboardRevision&&session===owner()){const value=unwrap(result);if(!value?.member||String(value.member.id)!==String(member.id)||(member.relationId&&String(value.member.relationId)!==String(member.relationId))||!value.member.permissions||typeof value.member.permissions!=='object'||Array.isArray(value.member.permissions))throw Error('亲友摘要对象未确认');dashboard.value=value;}
+    if(id===dashboardRevision&&session===owner()){const value=unwrap(result);if(!value?.member||String(value.member.id)!==String(member.id)||(member.relationId&&String(value.member.relationId)!==String(member.relationId))||!value.member.permissions||typeof value.member.permissions!=='object'||Array.isArray(value.member.permissions))throw Error(t('亲友摘要对象未确认'));dashboard.value=value;}
   } catch { if(id===dashboardRevision&&session===owner())dashboardFailed.value=true }
   finally { if(id===dashboardRevision)dashboardLoading.value = false }
 }
@@ -139,7 +139,7 @@ async function loadPage() {
     const [homeResult, inviteResult] = await Promise.all([getFamilyHome(), getFamilyInvites()])
     if(id!==pageRevision||session!==owner())return;
     const nextHome=unwrap(homeResult),inviteList=unwrap(inviteResult),invites=Array.isArray(inviteList)?inviteList:inviteList?.list;
-    if(!validFamilyRows(nextHome?.members,'members')||!validFamilyRows(nextHome?.guardians,'guardians')||!validFamilyRows(invites,'invites'))throw Error('亲友关系返回不完整');
+    if(!validFamilyRows(nextHome?.members,'members')||!validFamilyRows(nextHome?.guardians,'guardians')||!validFamilyRows(invites,'invites'))throw Error(t('亲友关系返回不完整'));
     home.value = nextHome
     pendingInvites.value = invites.filter((item: AnyRecord) => {
       const status = String(item.status ?? item.statusText ?? '').toLowerCase()
@@ -165,7 +165,7 @@ const goCareDetail = () => {
   const params = [
     `memberId=${encodeURIComponent(String(member.id || ''))}`,
     `relationId=${encodeURIComponent(String(member.relationId || ''))}`,
-    `name=${encodeURIComponent(String(member.name || member.nickname || '亲友'))}`,
+    `name=${encodeURIComponent(String(member.name || member.nickname || t('亲友')))}`,
   ]
   uni.navigateTo({ url: `/pages/family/careDetail?${params.join('&')}` })
 }
@@ -190,7 +190,7 @@ const loadInvitePreview = async (code = normalizedInviteCode.value) => {
   invitePreview.value = null
   inviteError.value = ''
   if (!normalizedCode) {
-    inviteError.value = '请输入有效的邀请码'
+    inviteError.value = t('请输入有效的邀请码')
     return
   }
   inviteCode.value = normalizedCode
@@ -200,10 +200,10 @@ const loadInvitePreview = async (code = normalizedInviteCode.value) => {
     if (!current() || normalizedInviteCode.value !== normalizedCode) return
     invitePreview.value = preview
     if (invitePreview.value?.canAccept === false) {
-      inviteError.value = invitePreview.value.disabledReason || '当前邀请不可接受'
+      inviteError.value = invitePreview.value.disabledReason || t('当前邀请不可接受')
     }
   } catch {
-    if(current()) inviteError.value = '邀请码无效或已失效'
+    if(current()) inviteError.value = t('邀请码无效或已失效')
   } finally {
     if(current()) inviteLoading.value = false
   }
@@ -231,7 +231,7 @@ const confirmAcceptInvite = async (code = normalizedInviteCode.value) => {
     await loadPage()
   } catch (error: any) {
     if(!current()) return
-    uni.showToast({ title: formatBleErrorMessage(error, '接受失败，请稍后重试'), icon: 'none' })
+    uni.showToast({ title: formatBleErrorMessage(error, t('接受失败，请稍后重试')), icon: 'none' })
   } finally {
     if(current()) inviteSubmitting.value = false
   }
@@ -258,7 +258,7 @@ const editMemberRemark = () => {
   uni.showModal({
     title: t('修改家人备注'),
     editable: true,
-    placeholderText: '请输入家人备注',
+    placeholderText: t('请输入家人备注'),
     content: currentName,
     confirmText: t('保存'),
     success: async (result: any) => {
@@ -274,7 +274,7 @@ const editMemberRemark = () => {
         member.name = displayName
         uni.showToast({ title: t('备注已更新'), icon: 'success' })
       } catch (error: any) {
-        uni.showToast({ title: formatBleErrorMessage(error, '修改失败，请稍后重试'), icon: 'none' })
+        uni.showToast({ title: formatBleErrorMessage(error, t('修改失败，请稍后重试')), icon: 'none' })
       } finally {
         remarkSubmitting.value = false
       }
@@ -301,16 +301,16 @@ const scanInviteCode = () => {
       if (/auth\s*den(y|ied)/i.test(errMsg)) {
         // Android/iOS App 首次拒绝相机权限后，再点扫码不会弹系统框，必须引导去设置。
         uni.showModal({
-          title: '提示',
-          content: '相机权限被拒绝，无法使用扫码功能',
-          confirmText: '去设置',
+          title: t('提示'),
+          content: t('相机权限被拒绝，无法使用扫码功能'),
+          confirmText: t('去设置'),
           success: (result) => {
             if (result.confirm) openPermissionSettings();
           }
         });
         return;
       }
-      uni.showToast({ title: '扫码失败，请重试', icon: 'none' });
+      uni.showToast({ title: t('扫码失败，请重试'), icon: 'none' });
     },
   })
 }
@@ -331,8 +331,8 @@ onPullDownRefresh(loadPage)
     <V13Header v-if="isV13" :title="t('亲友关怀')" back :back-action="goBack" />
     <view v-else class="nav"><text class="back" @tap="goBack">‹</text><text class="nav-title">{{ t('亲友关怀') }}</text><view class="nav-space" /></view>
 
-    <view v-if="isV13" class="family-intro"><text class="v13-copy">亲友关怀 · 按授权共享</text><text class="v13-heading">关心一个人，<br/>先尊重彼此的范围。</text><view v-if="!loading&&!loadFailed&&!members.length" class="family-scope-status"><text>{{user.token?familyScopeStatus:'请先登录，再核对亲友关系与共享范围。'}}</text></view><button class="family-info" :aria-expanded="sharingInfo" @tap="sharingInfo=!sharingInfo">邀请与共享需确认什么？ {{sharingInfo?'⌃':'⌄'}}</button><text v-if="sharingInfo" class="v13-copy">先核对共享对象与项目，再确认关系。生成邀请不代表对方已接受；有效共享范围可在共享管理中调整或撤回，关闭共享不删除原始记录。</text><button class="family-privacy" @tap="privacy">了解共享与隐私 →</button></view>
-    <view v-if="!user.token" class="state-card center"><text class="state-title">登录后查看亲友关怀</text><text class="state-desc">共享关系按账号与授权范围核对，登录不会自动接受邀请。</text><button class="minor-button" @tap="login">登录后继续</button></view>
+    <view v-if="isV13" class="family-intro"><text class="v13-copy">{{ t('亲友关怀') }} · {{ t('按授权共享') }}</text><text class="v13-heading">{{ t('关心一个人，') }}<br/>{{ t('先尊重彼此的范围。') }}</text><view v-if="!loading&&!loadFailed&&!members.length" class="family-scope-status"><text>{{user.token?familyScopeStatus:t('请先登录，再核对亲友关系与共享范围。')}}</text></view><button class="family-info" :aria-expanded="sharingInfo" @tap="sharingInfo=!sharingInfo">{{ t('邀请与共享需确认什么？') }} {{sharingInfo?'⌃':'⌄'}}</button><text v-if="sharingInfo" class="v13-copy">{{ t('先核对共享对象与项目，再确认关系。生成邀请不代表对方已接受；有效共享范围可在共享管理中调整或撤回，关闭共享不删除原始记录。') }}</text><button class="family-privacy" @tap="privacy">{{ t('了解共享与隐私 →') }}</button></view>
+    <view v-if="!user.token" class="state-card center"><text class="state-title">{{ t('登录后查看亲友关怀') }}</text><text class="state-desc">{{ t('共享关系按账号与授权范围核对，登录不会自动接受邀请。') }}</text><button class="minor-button" @tap="login">{{ t('登录后继续') }}</button></view>
     <view v-else-if="loading && !members.length" class="state-card"><view class="skeleton wide"/><view class="skeleton"/><view class="skeleton short"/></view>
     <view v-else-if="loadFailed" class="state-card center"><text class="state-title">{{ t('加载失败') }}</text><text class="state-desc">{{ t('请检查网络后重试') }}</text><button class="minor-button" @tap="loadPage">{{ t('重新加载') }}</button></view>
     <template v-else>
@@ -350,24 +350,24 @@ onPullDownRefresh(loadPage)
             @confirm="loadInvitePreview()"
           />
           <button class="accept-button" :disabled="acceptDisabled" :loading="inviteSubmitting" @tap="confirmAcceptInvite()">
-              {{ invitePreview?.inviteCode === normalizedInviteCode ? '确认接受邀请' : '查看邀请范围' }}
+              {{ invitePreview?.inviteCode === normalizedInviteCode ? t('确认接受邀请') : t('查看邀请范围') }}
           </button>
         </view>
         <view v-if="invitePreview" class="invite-preview">
-          <text class="preview-title">{{ invitePreview.inviterName }} 邀请你共享健康数据</text>
+          <text class="preview-title">{{ t('{name} 邀请你共享健康数据', { name: invitePreview.inviterName }) }}</text>
           <text class="preview-desc">{{ invitePreview.permissionSummary }}</text>
         </view>
         <text v-if="inviteError" class="invite-error">{{ inviteError }}</text>
         <button class="scan-button" :disabled="inviteLoading || inviteSubmitting" @tap="scanInviteCode">
-          {{ inviteLoading ? '正在确认邀请' : '扫码接受邀请' }}
+          {{ inviteLoading ? t('正在确认邀请') : t('扫码接受邀请') }}
         </button>
       </view>
       <view v-if="pendingInvites.length" class="card pending-card">
         <text class="card-title">{{ t('待处理邀请') }}</text>
         <view v-for="invite in pendingInvites" :key="invite.id || invite.inviteCode" class="pending-item">
-          <view class="pending-avatar">{{ (invite.inviterName || '亲').slice(0, 1) }}</view>
+          <view class="pending-avatar">{{ (invite.inviterName || t('亲')).slice(0, 1) }}</view>
           <view class="grow">
-            <text class="pending-name">{{ invite.inviterName || '亲友邀请' }}</text>
+            <text class="pending-name">{{ invite.inviterName || t('亲友邀请') }}</text>
             <text class="card-desc">{{ t('邀请你查看共享的健康数据') }}</text>
           </view>
           <button class="pending-accept" @tap="acceptPendingInvite(invite)">{{ t('查看') }}</button>
@@ -377,14 +377,14 @@ onPullDownRefresh(loadPage)
       <view v-if="!isV13||members.length" class="section-head"><text class="section-title">{{ t('我的亲友') }}</text></view>
       <view v-if="members.length" class="member-tabs">
         <view v-for="item in members" :key="item.id" class="member-pill" :class="{ active: String(item.id) === String(selectedId) }" @tap="selectMember(item)">
-          <view class="avatar">{{ (item.name || item.nickname || '亲').slice(0, 1) }}</view><text>{{ item.name || item.nickname || '亲友' }}</text>
+          <view class="avatar">{{ (item.name || item.nickname || t('亲')).slice(0, 1) }}</view><text>{{ item.name || item.nickname || t('亲友') }}</text>
         </view>
       </view>
 
       <view v-if="selectedMember" class="card health-card">
         <view class="health-head">
           <view class="health-title">
-            <text class="card-title">{{ selectedMember.name || selectedMember.nickname || '亲友' }}的健康摘要</text>
+            <text class="card-title">{{ t('{name}的健康摘要', { name: selectedMember.name || selectedMember.nickname || t('亲友') }) }}</text>
             <text class="card-desc">{{ summary.lastSync }}</text>
           </view>
           <view class="health-actions">
@@ -395,18 +395,18 @@ onPullDownRefresh(loadPage)
         </view>
         <view v-if="!readablePermission(selectedMember)" class="permission-empty"><text class="empty-icon">♡</text><text class="empty-title">{{ t('对方暂未开放健康数据') }}</text><text class="empty-desc">{{ t('授权后，健康摘要会显示在这里') }}</text></view>
         <view v-else-if="dashboardLoading" class="metric-grid"><view v-for="i in 6" :key="i" class="metric skeleton-box"/></view>
-        <view v-else-if="dashboardFailed" class="permission-empty"><text class="empty-title">本次摘要读取失败</text><button class="minor-button" @tap="loadDashboard(selectedMember)">重新读取该亲友摘要</button></view>
+        <view v-else-if="dashboardFailed" class="permission-empty"><text class="empty-title">{{ t('本次摘要读取失败') }}</text><button class="minor-button" @tap="loadDashboard(selectedMember)">{{ t('重新读取该亲友摘要') }}</button></view>
         <view v-else class="metric-grid">
           <view class="metric"><text class="metric-label">{{ t('睡眠') }}</text><text class="metric-value">{{ summary.sleep }}</text></view>
-          <view class="metric"><text class="metric-label">{{ t('平均心率') }}</text><text class="metric-value">{{ formatMetric(summary.heartRate, '次/分') }}</text></view>
+          <view class="metric"><text class="metric-label">{{ t('平均心率') }}</text><text class="metric-value">{{ formatMetric(summary.heartRate, t('次/分')) }}</text></view>
           <view class="metric"><text class="metric-label">{{ t('平均血氧') }}</text><text class="metric-value">{{ formatMetric(summary.spo2, '%') }}</text></view>
-          <view class="metric"><text class="metric-label">{{ t('今日步数') }}</text><text class="metric-value">{{ formatMetric(summary.steps, '步') }}</text></view>
-          <view class="metric metric-wide"><text class="metric-label">自述感受</text><text class="metric-value blue">{{ summary.emotion }}</text></view>
+          <view class="metric"><text class="metric-label">{{ t('今日步数') }}</text><text class="metric-value">{{ formatMetric(summary.steps, t('步')) }}</text></view>
+          <view class="metric metric-wide"><text class="metric-label">{{ t('自述感受') }}</text><text class="metric-value blue">{{ summary.emotion }}</text></view>
         </view>
       </view>
       <view v-else-if="!isV13" class="card empty-friends"><view class="empty-orbit">♡</view><text class="empty-title">{{ t('还没有共享数据的亲友') }}</text><text class="empty-desc">{{ t('可在上方输入邀请码或扫描小程序码接受邀请') }}</text></view>
 
-      <button v-if="isV13" class="family-info" :aria-expanded="manageOpen" @tap="manageOpen=!manageOpen">{{manageOpen?'收起邀请与共享管理':'邀请与共享管理'}} {{manageOpen?'⌃':'⌄'}}</button>
+      <button v-if="isV13" class="family-info" :aria-expanded="manageOpen" @tap="manageOpen=!manageOpen">{{manageOpen?t('收起邀请与共享管理'):t('邀请与共享管理')}} {{manageOpen?'⌃':'⌄'}}</button>
       <view v-if="!isV13||manageOpen" class="card share-card">
         <text class="card-title">{{ t('分享我的数据') }}</text>
         <text class="card-desc">{{ t('生成二维码和链接，邀请亲友查看我的健康摘要') }}</text>

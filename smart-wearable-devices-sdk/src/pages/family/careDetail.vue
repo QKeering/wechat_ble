@@ -48,7 +48,7 @@ const cacheKey = computed(() => `family-care-detail:${relationId.value || `membe
 const member = computed<AnyRecord>(() => dashboard.value?.member || {})
 const device = computed<AnyRecord>(() => dashboard.value?.device || {})
 const summary = computed<AnyRecord>(() => dashboard.value?.summary || {})
-const displayName = computed(() => member.value.name || routeName.value || '亲友')
+const displayName = computed(() => member.value.name || routeName.value || t('亲友'))
 const permissions = computed<Record<string, boolean> | null>(() => {
   const value = member.value.permissions
   return value && typeof value === 'object' ? value : null
@@ -56,27 +56,27 @@ const permissions = computed<Record<string, boolean> | null>(() => {
 const canRead = (key: string) => permissions.value ? permissions.value[key] !== false : true
 
 const modules = computed<Array<{ key: ModuleKey; label: string }>>(() => [
-  canRead('sleep') ? { key: 'sleep', label: '睡眠' } : null,
+  canRead('sleep') ? { key: 'sleep', label: t('睡眠') } : null,
   canRead('vitalSigns') ? { key: 'heart', label: t('心率') } : null,
-  canRead('vitalSigns') ? { key: 'oxygen', label: '血氧' } : null,
-  canRead('motion') ? { key: 'steps', label: '步数' } : null,
+  canRead('vitalSigns') ? { key: 'oxygen', label: t('血氧') } : null,
+  canRead('motion') ? { key: 'steps', label: t('步数') } : null,
 ].filter(Boolean) as Array<{ key: ModuleKey; label: string }>)
 
 const sharedLabels = computed(() => {
   const labels: string[] = []
-  if (canRead('sleep')) labels.push('睡眠')
-  if (canRead('vitalSigns')) labels.push('心率', '血氧')
-  if (canRead('motion')) labels.push('步数')
-  if (canRead('stress')) labels.push('情绪')
+  if (canRead('sleep')) labels.push(t('睡眠'))
+  if (canRead('vitalSigns')) labels.push(t('心率'), t('血氧'))
+  if (canRead('motion')) labels.push(t('步数'))
+  if (canRead('stress')) labels.push(t('情绪'))
   return labels
 })
 
 const lastSync = computed(() => device.value.lastSyncTime || member.value.lastSyncTime || '')
 const isFresh = computed(() => String(lastSync.value).slice(0, 10) === today())
 const lastSyncText = computed(() => {
-  if (!lastSync.value) return '暂无同步记录'
+  if (!lastSync.value) return t('暂无同步记录');
   const text = String(lastSync.value).replace('T', ' ')
-  return isFresh.value ? `今天 ${text.slice(11, 16)}` : text.slice(0, 16)
+  return isFresh.value ? t('今天 {time}', { time: text.slice(11, 16) }) : text.slice(0, 16);
 })
 
 function numberOf(...values: any[]) {
@@ -94,7 +94,7 @@ function minutesLabel(value: any) {
   if (!minutes) return '--'
   const hours = Math.floor(minutes / 60)
   const rest = minutes % 60
-  return hours ? `${hours}小时${rest}分` : `${rest}分钟`
+  return hours ? t('{hours}小时{minutes}分', { hours, minutes: rest }) : t('{minutes}分钟', { minutes: rest });
 }
 
 function timeLabel(value: any) {
@@ -118,23 +118,23 @@ const sleepSegments = computed(() => {
   const data = sleepData.value
   const total = Math.max(data.deep + data.light + data.rem + data.awake, 1)
   return [
-    { key: 'deep', label: '深睡', value: data.deep, width: `${Math.max(0, data.deep / total * 100)}%` },
-    { key: 'light', label: '浅睡', value: data.light, width: `${Math.max(0, data.light / total * 100)}%` },
-    { key: 'rem', label: '快速眼动', value: data.rem, width: `${Math.max(0, data.rem / total * 100)}%` },
-    { key: 'awake', label: '清醒', value: data.awake, width: `${Math.max(0, data.awake / total * 100)}%` },
+    { key: 'deep', label: t('深睡'), value: data.deep, width: `${Math.max(0, data.deep / total * 100)}%` },
+    { key: 'light', label: t('浅睡'), value: data.light, width: `${Math.max(0, data.light / total * 100)}%` },
+    { key: 'rem', label: t('快速眼动'), value: data.rem, width: `${Math.max(0, data.rem / total * 100)}%` },
+    { key: 'awake', label: t('清醒'), value: data.awake, width: `${Math.max(0, data.awake / total * 100)}%` },
   ]
 })
 const sleepTrend = computed(() => {
   const rows = Array.isArray(sleep.value.trend7d) ? sleep.value.trend7d : []
   const maximum = Math.max(...rows.map((item: AnyRecord) => Number(item.sleepDuration || 0)), 1)
-  const labels = ['日', '一', '二', '三', '四', '五', '六']
+  const labels = ['@week.sun', '@week.mon', '@week.tue', '@week.wed', '@week.thu', '@week.fri', '@week.sat']
   return rows.map((item: AnyRecord) => {
     const dateValue = String(item.date || '')
     const dateObject = new Date(`${dateValue}T00:00:00`)
     const duration = Number(item.sleepDuration || 0)
     return {
       date: dateValue,
-      day: dateValue === today() ? '今天' : `周${labels[dateObject.getDay()] || ''}`,
+      day: dateValue === today() ? t('今天') : t('周{day}', { day: t(labels[dateObject.getDay()] || '@week.sun') }),
       label: duration ? `${(duration / 60).toFixed(1)}h` : '--',
       height: `${Math.max(duration ? 12 : 3, duration / maximum * 100)}%`,
       today: dateValue === today(),
@@ -239,7 +239,7 @@ async function loadDetail(showLoading = true) {
     saveCache()
   } catch {
     loadFailed.value = !dashboard.value
-    if (showLoading) uni.showToast({ title: dashboard.value ? '网络异常，已显示上次数据' : '健康明细加载失败', icon: 'none' })
+    if (showLoading) uni.showToast({ title: dashboard.value ? t('网络异常，已显示上次数据') : t('健康明细加载失败'), icon: 'none' })
   } finally {
     loading.value = false
   }
@@ -375,7 +375,7 @@ onPullDownRefresh(async () => {
         <view class="section-head"><view><text class="section-title">{{ t('今日步数') }}</text><text class="section-subtitle">{{ t('活动完成情况') }}</text></view><text class="tag green">{{ stepPercent }}%</text></view>
         <template v-if="stepValue > 0">
           <view class="step-total"><text class="step-number">{{ stepValue }}</text><text class="step-unit">{{ t('步') }}</text></view>
-          <view class="progress-head"><text>目标 {{ stepTarget }} 步</text><text>{{ stepValue }} / {{ stepTarget }}</text></view>
+          <view class="progress-head"><text>{{ t('目标 {target} 步', { target: stepTarget }) }}</text><text>{{ stepValue }} / {{ stepTarget }}</text></view>
           <view class="progress"><view class="progress-value" :style="{ width: `${stepPercent}%` }" /></view>
           <view class="kpi-grid two">
             <view class="kpi"><text class="kpi-num">{{ rounded(calorie) }}</text><text class="kpi-label">{{ t('消耗（千卡）') }}</text></view>

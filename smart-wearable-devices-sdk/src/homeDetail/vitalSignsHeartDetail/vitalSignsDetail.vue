@@ -98,34 +98,31 @@ const heartRateIcon = computed(() => {
   return '/static/images/homeDetail/normal.png';
 });
 
-const heartRateText = computed(() => {
+const heartRateStatus = computed(() => {
   const rate = heartRate.value;
-  if (!Number.isFinite(rate) || rate <= 0) return '暂无';
-
-  // 心动过缓 (Bradycardia) - 心率过低
-  if (rate < 60) {
-    return '过缓';
-  }
-  // 正常心率 (Normal) - 理想的静息心率范围
-  else if (rate >= 60 && rate <= 100) {
-    return '正常';
-  }
-  // 心动过速 (Tachycardia) - 心率过高
-  else if (rate > 100) {
-    return '过速';
-  }
-
-  // 默认返回normal
-  return '正常';
+  if (!Number.isFinite(rate) || rate <= 0) return 'none';
+  if (rate < 60) return 'slow';
+  if (rate > 100) return 'fast';
+  // 正常静息心率
+  return 'normal';
+});
+const heartRateText = computed(() => {
+  const labelMap: Record<string, string> = {
+    none: t('暂无'),
+    slow: t('过缓'),
+    normal: t('正常'),
+    fast: t('过速')
+  };
+  return labelMap[heartRateStatus.value];
 });
 const statusClass = computed(() => {
-  const classMap = {
-    过缓: 'status-normal',
-    正常: 'status-good',
-    过速: 'status-normal',
-    暂无: 'status-normal'
+  const classMap: Record<string, string> = {
+    slow: 'status-normal',
+    normal: 'status-good',
+    fast: 'status-normal',
+    none: 'status-normal'
   };
-  return classMap[heartRateText.value] || 'status-good';
+  return classMap[heartRateStatus.value] || 'status-good';
 });
 const change = async (index: number) => {
   current.value = index;

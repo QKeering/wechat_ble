@@ -1,39 +1,41 @@
 <script setup lang="ts">
 import { useDisplayPreferences } from "./displayPreferences";
 const {displayStyle,motionClass}=useDisplayPreferences();
+const { t } = useI18n();
 import { computed } from 'vue';
 import V13Header from './V13Header.vue';
+import { useI18n } from '@/i18n';
 import { optionalNumber } from './preferences';
 const props = defineProps<{ summary?: any; sleepIndicators: any[]; activityIndicators: any[]; loading?: boolean; error?: string; updatedAt?: number }>();
 const emit = defineEmits<{ (event: 'back'): void; (event: 'select', item: any): void; (event: 'refresh'): void }>();
 const back = () => emit('back');
 const score = computed(() => { const value = optionalNumber(props.summary?.habitScore?.score); return value != null && value <= 100 ? value : null; });
-const sections = computed(() => [{ title: '睡眠习惯', items: props.sleepIndicators }, { title: '活动习惯', items: props.activityIndicators }]);
+const sections = computed(() => [{ title: t('睡眠习惯'), items: props.sleepIndicators }, { title: t('活动习惯'), items: props.activityIndicators }]);
 const updatedText = computed(() => {
   if (!props.updatedAt) return '';
   const date = new Date(props.updatedAt);
-  return `报告读取于 ${date.getMonth() + 1}月${date.getDate()}日 ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+  return t('报告读取于 {month}月{day}日 {time}', { month: date.getMonth() + 1, day: date.getDate(), time: `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}` });
 });
 </script>
 
 <template>
   <view :style="displayStyle" :class="motionClass" class="v13-page">
-    <V13Header title="生活习惯" back :back-action="back" />
+    <V13Header :title="t('生活习惯')" back :back-action="back" />
     <view class="v13-content">
-      <text class="v13-copy">{{ summary?.dateRange || '等待本周记录' }}</text>
-      <text v-if="loading" class="v13-copy">正在更新报告…</text>
+      <text class="v13-copy">{{ summary?.dateRange || t('等待本周记录') }}</text>
+      <text v-if="loading" class="v13-copy">{{ t('正在更新报告…') }}</text>
       <text v-if="updatedText" class="v13-copy">{{ updatedText }}</text>
       <text v-if="error" class="v13-habit__retry" role="button" @tap="emit('refresh')">{{ error }}</text>
-      <text class="v13-heading">了解近期的生活节奏</text>
-      <view class="v13-habit__score">{{ score ?? '—' }}<text v-if="score != null">分</text></view>
-      <text class="v13-copy">{{ score == null ? '暂无可用的生活习惯评分' : '生活习惯评分 · 来自近期记录' }}</text>
+      <text class="v13-heading">{{ t('了解近期的生活节奏') }}</text>
+      <view class="v13-habit__score">{{ score ?? '—' }}<text v-if="score != null">{{ t('分') }}</text></view>
+      <text class="v13-copy">{{ score == null ? t('暂无可用的生活习惯评分') : t('生活习惯评分 · 来自近期记录') }}</text>
       <text v-if="summary?.habitScore?.trend" class="v13-copy">{{ summary.habitScore.trend }}</text>
       <view v-for="section in sections" :key="section.title" class="v13-habit__section">
         <text class="v13-habit__heading">{{ section.title }}</text>
-        <view v-for="item in section.items" :key="item.name" class="v13-row" role="button" @tap="emit('select', item)"><view class="v13-habit__item"><view class="v13-habit__line"><text>{{ item.name }}</text><text>{{ item.current == null ? '暂无记录' : item.level }}</text></view><view v-if="item.current != null" class="v13-habit__track"><view :style="{ width: `${Math.max(0, Math.min(100, item.current))}%` }" /></view><text class="v13-row__caption">{{ item.avg == null ? '暂无前四周参考' : `前四周平均 ${item.avg}` }}</text></view><uv-icon name="arrow-right" color="#2459B8" size="15" /></view>
+        <view v-for="item in section.items" :key="item.name" class="v13-row" role="button" @tap="emit('select', item)"><view class="v13-habit__item"><view class="v13-habit__line"><text>{{ item.name }}</text><text>{{ item.current == null ? t('暂无记录') : item.level }}</text></view><view v-if="item.current != null" class="v13-habit__track"><view :style="{ width: `${Math.max(0, Math.min(100, item.current))}%` }" /></view><text class="v13-row__caption">{{ item.avg == null ? t('暂无前四周参考') : t('前四周平均 {avg}', { avg: item.avg }) }}</text></view><uv-icon name="arrow-right" color="#2459B8" size="15" /></view>
       </view>
-      <text class="v13-copy">缺少的指标不补零。习惯评分帮助回顾生活，不作为医疗诊断。</text>
-      <text class="v13-copy">评分依据当前可用记录；数据补齐或更新后可能调整。</text>
+      <text class="v13-copy">{{ t('缺少的指标不补零。习惯评分帮助回顾生活，不作为医疗诊断。') }}</text>
+      <text class="v13-copy">{{ t('评分依据当前可用记录；数据补齐或更新后可能调整。') }}</text>
     </view>
   </view>
 </template>

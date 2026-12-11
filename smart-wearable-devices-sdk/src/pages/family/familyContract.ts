@@ -1,3 +1,5 @@
+import { t } from '@/i18n';
+
 export function validFamilyRows(value:any,kind:'members'|'guardians'|'invites') {
   if(!Array.isArray(value))return false;
   const ids=new Set<string>();
@@ -23,9 +25,9 @@ export function validFamilyRows(value:any,kind:'members'|'guardians'|'invites') 
 }
 export function guardianSharingState(row:any):string {
   const relation=row?.relationStatus;
-  if(row?.status==='cancelled'||row?.status==='rejected'||relation===3||relation===4)return '关系已结束';
-  if(row?.status==='paused'||relation===2)return '共享已暂停';
-  if(row?.status==='pending'||relation===0)return '关系待确认，尚未建立共享';
-  if(row?.status==='active'&&relation===1)return '关系已生效';
-  return '关系状态待核对';
+  if(row?.status==='cancelled'||row?.status==='rejected'||relation===3||relation===4)return t('关系已结束');
+  if(row?.status==='paused'||relation===2)return t('共享已暂停');
+  if(row?.status==='pending'||relation===0)return t('关系待确认，尚未建立共享');
+  if(row?.status==='active'&&relation===1)return t('关系已生效');
+  return t('关系状态待核对');
 }

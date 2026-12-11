@@ -232,7 +232,7 @@ const loadHealthPageSnapshot = async (options: { waitForRing?: boolean } = {}) =
   if (options.waitForRing) {
     await ringRefresh;
   }
-  if (!loaded) throw new Error(reportError.value || '报告暂未加载');
+  if (!loaded) throw new Error(reportError.value || t('报告暂未加载'));
 };
 const jumpMeasureDetail = async () => {
   const entryToken=userStore.token;
@@ -241,7 +241,7 @@ const jumpMeasureDetail = async () => {
     boundDevice = await getBindInfo();
   } catch {
     if(userStore.token!==entryToken)return;
-    uni.showToast({title:'绑定状态暂未读取成功，请稍后重试',icon:'none'});
+    uni.showToast({title:t('绑定状态暂未读取成功，请稍后重试'),icon:'none'});
     return;
   }
 

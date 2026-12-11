@@ -60,9 +60,9 @@ export const useAppearance = () => ({
   isV13,
   applyTemplate(value: AppearanceTemplate) {
     // Persist first. A failed write must not look like a successful selection.
-    if (value !== 'classic' && value !== 'v13') throw Error('不支持的外观选择');
+    if (value !== 'classic' && value !== 'v13') throw Error(t('不支持的外观选择'));
     uni.setStorageSync(APPEARANCE_STORAGE_KEY, value);
-    if (uni.getStorageSync(APPEARANCE_STORAGE_KEY) !== value) throw Error('外观保存结果尚未确认');
+    if (uni.getStorageSync(APPEARANCE_STORAGE_KEY) !== value) throw Error(t('外观保存结果尚未确认'));
     template.value = value;
     updateNativeNavigation();
   }

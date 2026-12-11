@@ -48,13 +48,13 @@ const resolveActivityIntensityColor = (name?: string) => {
 // 分钟数转换为小时分钟格式的函数
 const formatMinutesToTime = (minutes: number): string => {
   if (isNaN(minutes) || minutes < 0) {
-    return '0小时00分钟';
+    return t('0小时00分钟');
   }
   // 计算小时和分钟
   const hours = Math.floor(minutes / 60);
   const remainingMinutes = minutes % 60;
   // 格式化输出，确保分钟数为两位数
-  return `${hours}小时${remainingMinutes.toString().padStart(2, '0')}分钟`;
+  return t('{hours}小时{minutes}分钟', { hours, minutes: remainingMinutes.toString().padStart(2, '0') });
 };
 // 判断数组对象的所有value属性是否等于'0'
 const areAllValuesZero = (dataArray: any[] = []): boolean => {
@@ -131,9 +131,9 @@ const getSecoundOption = () => {
         newOption.legend.data = legendData;
         newOption.legend.top = legendTop;
         newOption.legend.formatter = function (name: string) {
-          const time = timeMap[name] || '0小时00分钟';
+          const time = timeMap[name] || t('0小时00分钟');
           const percent = percentMap[name] || '0%'; // 获取比例值，默认为0%
-          return `{nameStyle|${name}}{space|    }{percentStyle|${percent}}{space|    }{timeStyle|${time}}`;
+          return `{nameStyle|${t(name)}}{space|    }{percentStyle|${percent}}{space|    }{timeStyle|${time}}`;
         };
       }
     };
@@ -199,7 +199,7 @@ const getFirstOption = () => {
     option.yAxis={...option.yAxis,min:0,max:maximum,interval:maximum/5,axisLabel:{show:true,fontSize:10,color:'#999'}};
   }else{
     option.yAxis={...option.yAxis,min:0,max:100,interval:100/3,
-      axisLabel:{show:true,fontSize:10,color:'#999',formatter:(value:number)=>['静息','低','中','高'][Math.round(value*3/100)]||''}};
+      axisLabel:{show:true,fontSize:10,color:'#999',formatter:(value:number)=>[t('静息'),t('低'),t('中'),t('高')][Math.round(value*3/100)]||''}};
   }
   return option;
 };
@@ -229,12 +229,12 @@ const initActivePie = async () => {
   <view class="p-30 bg-white r-50 mb-30">
     <view class="">
       <text class="fs-36">
-        全天活动趋势
+        {{ t('全天活动趋势') }}
       </text>
       <slot></slot>
     </view>
-    <view v-if="currentDate" class="activity-date">{{currentDate}} · 全天 00:00—24:00</view>
-    <view style="font-size:22rpx;color:#8a96a3;margin-top:16rpx">{{intensityPoints.length?(rawMode?'活动计数，按30分钟采样均值展示':'按30分钟内已记录采样的平均强度展示'):'暂无分时活动记录'}}</view>
+    <view v-if="currentDate" class="activity-date">{{currentDate}} · {{ t('全天 00:00—24:00') }}</view>
+    <view style="font-size:22rpx;color:#8a96a3;margin-top:16rpx">{{intensityPoints.length?(rawMode?t('活动计数，按30分钟采样均值展示'):t('按30分钟内已记录采样的平均强度展示')):t('暂无分时活动记录')}}</view>
     <view v-show="intensityPoints.length" class="flex ai-center jc-center mt-20">
       <l-echart ref="actIntensityRef" @finished="initActIntensity" style="width: 100%; height: 310rpx; margin: 0"></l-echart>
     </view>

@@ -1,6 +1,6 @@
 <template>
   <view class="ota-container" :style="isV13?displayStyle:{}" :class="[{ 'v13-page v13-subpage v13-mine-detail': isV13 },isV13?motionClass:'']">
-    <view v-if="isV13" class="operation-intro"><text class="operation-heading">设备操作，<br/>先看真实状态。</text><view v-if="!userStore.isConnected" class="operation-status">当前未连接戒指，无法读取实时固件版本。已保存的版本与服务端更新信息不代表设备当前状态。</view><button class="operation-explain" :aria-expanded="operationExplanation" @tap="operationExplanation=!operationExplanation">更新、解绑与清除如何区分？ {{operationExplanation?'⌃':'⌄'}}</button><text v-if="operationExplanation" class="operation-note">更新固件改变设备软件；解除绑定结束账号与设备的关联，不等于删除历史记录；清除设备数据是独立操作。请在设备管理中核对具体操作与确认提示。</text><button class="operation-return" :disabled="otaState.isUpgrading" @tap="returnToDevices">回到设备与同步 →</button></view>
+    <view v-if="isV13" class="operation-intro"><text class="operation-heading">{{ t('设备操作，') }}<br/>{{ t('先看真实状态。') }}</text><view v-if="!userStore.isConnected" class="operation-status">{{ t('当前未连接戒指，无法读取实时固件版本。已保存的版本与服务端更新信息不代表设备当前状态。') }}</view><button class="operation-explain" :aria-expanded="operationExplanation" @tap="operationExplanation=!operationExplanation">{{ t('更新、解绑与清除如何区分？') }} {{operationExplanation?'⌃':'⌄'}}</button><text v-if="operationExplanation" class="operation-note">{{ t('更新固件改变设备软件；解除绑定结束账号与设备的关联，不等于删除历史记录；清除设备数据是独立操作。请在设备管理中核对具体操作与确认提示。') }}</text><button class="operation-return" :disabled="otaState.isUpgrading" @tap="returnToDevices">{{ t('回到设备与同步 →') }}</button></view>
     <view class="card">
       <view class="header">
         <text class="title">{{ t('系统固件更新') }}</text>
@@ -85,18 +85,18 @@ const otaBaseInfo = ref({});
 const bindInfo = ref({});
 const isBootRecoveryMode = ref(false);
 const catalogState=ref('loading'),checkingCatalog=ref(false);
-const catalogLabel=computed(()=>({loading:'正在检查固件',available:'有可用固件',none:'暂无可用更新',missing_version:'尚未读取到当前版本',login:'登录后检查固件',error:'固件状态尚未确认'}[catalogState.value]||'固件状态尚未确认'));
+const catalogLabel=computed(()=>({loading:t('正在检查固件'),available:t('有可用固件'),none:t('暂无可用更新'),missing_version:t('尚未读取到当前版本'),login:t('登录后检查固件'),error:t('固件状态尚未确认')}[catalogState.value]||t('固件状态尚未确认')));
 let routeOptions={},catalogRevision=0;
 const confirmStartOta=()=>{
  if(pageDisposed||confirmationPending.value||otaState.value.isUpgrading||checkingCatalog.value||!hasUpgradePackage.value)return;
  const token=userStore.token,device=userStore.deviceInfo?.deviceId,packageUrl=firmwareUrl.value,revision=catalogRevision;
  confirmationPending.value=true;
- try{uni.showModal({title:'确认更新固件',content:`目标版本：${otaBaseInfo.value?.versionCode||'以固件包为准'}。请保持戒指靠近手机，升级过程中不要退出或断电。此操作不会代替解绑或删除账号记录。`,confirmText:'开始更新',success:result=>{
+ try{uni.showModal({title:t('确认更新固件'),content:t('目标版本：{version}。请保持戒指靠近手机，升级过程中不要退出或断电。此操作不会代替解绑或删除账号记录。',{version:otaBaseInfo.value?.versionCode||t('以固件包为准')}),confirmText:t('开始更新'),success:result=>{
   if(pageDisposed)return;
   if(!result.confirm)return;
-  if(revision!==catalogRevision||token!==userStore.token||device!==userStore.deviceInfo?.deviceId||packageUrl!==firmwareUrl.value||checkingCatalog.value){uni.showToast({title:'账号或设备已变化，请重新检查',icon:'none'});return;}
+  if(revision!==catalogRevision||token!==userStore.token||device!==userStore.deviceInfo?.deviceId||packageUrl!==firmwareUrl.value||checkingCatalog.value){uni.showToast({title:t('账号或设备已变化，请重新检查'),icon:'none'});return;}
   void startOtaProcess();
- },complete:()=>{confirmationPending.value=false;}});}catch{confirmationPending.value=false;uni.showToast({title:'无法打开更新确认，请重试',icon:'none'});}
+ },complete:()=>{confirmationPending.value=false;}});}catch{confirmationPending.value=false;uni.showToast({title:t('无法打开更新确认，请重试'),icon:'none'});}
 };
 const hasUpgradePackage = computed(() => Boolean(firmwareUrl.value && otaBaseInfo.value?.fileUrl));
 let otaScanDeviceFoundHandler = null;
@@ -927,10 +927,10 @@ const startOtaProcess = async () => {
     otaState.value.statusText = t('正在下载固件...');
     const hexContent = await downloadFirmware(firmwareUrl.value);
     console.log('[OTA] 固件大小:', hexContent.length);
-    otaState.value.statusText = '正在校验固件结构...';
+    otaState.value.statusText = t('正在校验固件结构...');
     const firmwareReport = inspectPhyHex(firmwareFileNameFromUrl(firmwareUrl.value), hexContent);
     if (firmwareReport.issues.length) {
-      throw new Error(`固件结构校验失败：${firmwareReport.issues.slice(0, 3).join('；')}`);
+      throw new Error(t('固件结构校验失败：{issues}', { issues: firmwareReport.issues.slice(0, 3).join('；') }));
     }
     appendRingDiagnosticLog('RING OTA', 'ota-firmware-structure-verified', {
       fileName: firmwareReport.fileName,
@@ -989,12 +989,12 @@ const startOtaProcess = async () => {
       // 固件传输的最后一个确认不等于升级流程结束；设备仍需重启。
       // 100% 只在页面最终给出成功结果时显示，避免用户误以为卡住。
       otaState.value.progress = percent >= 100 ? 96 : Math.min(percent, 95);
-      otaState.value.statusText = percent >= 100 ? '固件已写入，正在重启设备...' : step;
+      otaState.value.statusText = percent >= 100 ? t('固件已写入，正在重启设备...') : step;
     });
 
     const transferCompletedAt = Date.now();
     otaState.value.progress = 96;
-    otaState.value.statusText = '固件已写入，正在重启设备...';
+    otaState.value.statusText = t('固件已写入，正在重启设备...');
     appendRingDiagnosticLog('RING OTA', 'ota-transfer-complete', {
       platformDeviceId: bootDeviceId,
       targetVersion: otaBaseInfo.value?.versionCode || '',
@@ -1118,7 +1118,7 @@ const startOtaProcess = async () => {
     });
     otaState.value.error = true;
     otaState.value.statusText = t('升级失败：{reason}', {
-      reason: t(formatBleErrorMessage(err, '请稍后重试'))
+      reason: formatBleErrorMessage(err, t('请稍后重试'))
     });
   } finally {
     otaState.value.isUpgrading = false;
@@ -1140,7 +1140,7 @@ const loadUpgradeInfo=async (options={})=>{
   if(checkingCatalog.value||otaState.value.isUpgrading)return;
   const revision=++catalogRevision,token=userStore.token;
   checkingCatalog.value=true;catalogState.value='loading';firmwareUrl.value='';otaBaseInfo.value={};
-  otaState.value.success=false;otaState.value.error=false;otaState.value.statusText='正在检查固件信息';
+  otaState.value.success=false;otaState.value.error=false;otaState.value.statusText=t('正在检查固件信息');
   // Querying availability never starts an upgrade.
 
   if (!userStore.token) {catalogState.value='login';checkingCatalog.value=false;return;}
@@ -1163,8 +1163,8 @@ const loadUpgradeInfo=async (options={})=>{
         isUpgrading: false,
         progress: 0,
         statusText: isBootRecoveryMode.value
-          ? '已载入恢复固件；开始后将直接搜索 PPlusOTA 升级设备'
-          : '已载入 BLE 页面通过前置检查的测试固件',
+          ? t('已载入恢复固件；开始后将直接搜索 PPlusOTA 升级设备')
+          : t('已载入 BLE 页面通过前置检查的测试固件'),
         error: false,
         success: false
       });
@@ -1204,11 +1204,11 @@ const loadUpgradeInfo=async (options={})=>{
     otaBaseInfo.value = otaData;
 
     if (otaData.fileUrl) {
-      catalogState.value='available';otaState.value.statusText='已读取可用固件，确认后开始更新';
+      catalogState.value='available';otaState.value.statusText=t('已读取可用固件，确认后开始更新');
       firmwareUrl.value = buildFirmwareDownloadUrl(otaData.fileUrl);
       cleanup();
     } else {
-      if(otaData.hasUpdate!==false)throw Error('尚未获得明确的更新状态');
+      if(otaData.hasUpdate!==false)throw Error(t('尚未获得明确的更新状态'));
       catalogState.value='none';
       firmwareUrl.value = '';
       Object.assign(otaState.value, {
@@ -1221,9 +1221,9 @@ const loadUpgradeInfo=async (options={})=>{
     }
   } catch (err) {
     if(revision!==catalogRevision||token!==userStore.token)return;
-    catalogState.value='error';otaState.value.error=true;otaState.value.success=false;otaState.value.statusText=formatBleErrorMessage(err,'固件检查失败，请重试');
+    catalogState.value='error';otaState.value.error=true;otaState.value.success=false;otaState.value.statusText=formatBleErrorMessage(err,t('固件检查失败，请重试'));
     uni.showToast({
-      title: t(formatBleErrorMessage(err, '获取升级信息失败，请稍后重试')),
+      title: formatBleErrorMessage(err, t('获取升级信息失败，请稍后重试')),
       icon: 'none',
       duration: 3000
     });

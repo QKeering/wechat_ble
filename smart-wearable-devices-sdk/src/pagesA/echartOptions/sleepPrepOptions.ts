@@ -23,7 +23,7 @@ export const defaultEchartOption: AnyEchartOption = {
   },
   xAxis: {
     type: 'category',
-    data: ['10月', '11月', '12月'], // 月份标签
+    data: [t('10月'), t('11月'), t('12月')], // 月份标签
     axisLine: { show: false }, // 隐藏x轴线
     axisTick: { show: false }, // 隐藏x轴刻度
     axisLabel: {
@@ -84,7 +84,7 @@ export const defaultEchartOption: AnyEchartOption = {
 
 export const pressureOption: AnyEchartOption = {
   title: {
-    subtext: '强度\n比例',
+    subtext: t('强度\n比例'),
     subtextStyle: {
       fontSize: 14,
       fontWeight: 'normal',
@@ -104,9 +104,9 @@ export const pressureOption: AnyEchartOption = {
       radius: ['55%', '80%'],
       center: ['15%', '53%'],
       data: [
-        { value: 72, name: '户外光照', itemStyle: { color: '#ebf1ff', borderWidth: 1, borderColor: '#ffffff' } },
-        { value: 18, name: '室内灯光', itemStyle: { color: '#abc6fe', borderWidth: 1, borderColor: '#ffffff' } },
-        { value: 10, name: '室内昏暗', itemStyle: { color: '#2e70fc', borderWidth: 1, borderColor: '#ffffff' } }
+        { value: 72, name: t('户外光照'), itemStyle: { color: '#ebf1ff', borderWidth: 1, borderColor: '#ffffff' } },
+        { value: 18, name: t('室内灯光'), itemStyle: { color: '#abc6fe', borderWidth: 1, borderColor: '#ffffff' } },
+        { value: 10, name: t('室内昏暗'), itemStyle: { color: '#2e70fc', borderWidth: 1, borderColor: '#ffffff' } }
       ],
       label: { show: false },
       labelLine: { show: false }
@@ -120,22 +120,22 @@ export const pressureOption: AnyEchartOption = {
     itemHeight: 12,
     itemGap: 15,
     data: [
-      { name: '户外光照', icon: 'circle' },
-      { name: '室内灯光', icon: 'circle' },
-      { name: '室内昏暗', icon: 'circle' }
+      { name: t('户外光照'), icon: 'circle' },
+      { name: t('室内灯光'), icon: 'circle' },
+      { name: t('室内昏暗'), icon: 'circle' }
     ],
     formatter: function (name) {
       let value = '',
         time = '';
-      if (name === '户外光照') {
-        time = '21小时17分钟';
-      } else if (name === '室内灯光') {
-        time = '03小时13分钟';
-      } else if (name === '室内昏暗') {
-        time = '00小时40分钟';
+      if (name === t('户外光照')) {
+        time = t('21小时17分钟');
+      } else if (name === t('室内灯光')) {
+        time = t('03小时13分钟');
+      } else if (name === t('室内昏暗')) {
+        time = t('00小时40分钟');
       }
       // 修正富文本语法：用“|”分隔样式名和文本
-      return `{nameStyle|${name}}{space|}{timeStyle|${time}}`;
+      return `{nameStyle|${t(name)}}{space|}{timeStyle|${time}}`;
     },
     textStyle: {
       fontSize: 12,

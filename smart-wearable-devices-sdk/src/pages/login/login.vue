@@ -4,7 +4,7 @@ import { ref } from 'vue';
 import { updateUserInfo } from '@/common/api/user';
 const { t } = useI18n();
 const chosenNickname=ref('');
-async function saveChosenNickname(){const nickName=chosenNickname.value.trim();if(!nickName)return;try{await updateUserInfo({nickName});await userStore.fetchUserInfo();}catch{uni.showToast({title:'昵称未保存，请稍后修改',icon:'none'});}}
+async function saveChosenNickname(){const nickName=chosenNickname.value.trim();if(!nickName)return;try{await updateUserInfo({nickName});await userStore.fetchUserInfo();}catch{uni.showToast({title:t('昵称未保存，请稍后修改'),icon:'none'});}}
 import { useAppearancePage } from '@/appearance/useAppearance';
 import { useDisplayPreferences } from '@/appearance/displayPreferences';
 import V13Header from '@/appearance/V13Header.vue';
@@ -45,7 +45,7 @@ const showToast = (title) => {
 
 const getErrorMessage = (error, fallback) => formatBleErrorMessage(error, fallback);
 
-const withTimeout = (promise, timeout = 15000, message = '请求超时，请稍后重试') => {
+const withTimeout = (promise, timeout = 15000, message = t('请求超时，请稍后重试')) => {
   let timer;
   const timeoutPromise = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error(message)), timeout);
@@ -72,7 +72,7 @@ const finishLogin = async (response, loginOptions = {}) => {
   const lotteryReturn=uni.getStorageSync('qkeer-lottery-return');if(lotteryReturn&&/^[a-f0-9]{32}$/.test(lotteryReturn.id)&&Date.now()-lotteryReturn.at<1800000){uni.removeStorageSync('qkeer-lottery-return');uni.reLaunch({url:'/pagesA/mines/activity-lottery?id='+lotteryReturn.id});return;}if(isV13.value){await returnAfterLogin();return;}
   await withTimeout(new Promise((resolve, reject) => {
     uni.reLaunch({ url: '/pages/awareness/awareness', success: resolve, fail: reject });
-  }), 10000, '首页打开超时，请重新进入小程序');
+  }), 10000, t('首页打开超时，请重新进入小程序'));
   logLogin('login-home-open-success');
 };
 
@@ -87,26 +87,26 @@ const handleWechatLogin = async (event) => {
   }
   // #endif
   if (userStore.isUploading) {
-    showToast('请等待当前设备同步结束后再登录');
+    showToast(t('请等待当前设备同步结束后再登录'));
     return;
   }
   if (!agreementChecked.value) {
-    showToast('请先同意用户协议');
+    showToast(t('请先同意用户协议'));
     return;
   }
   const phoneCode = event?.detail?.code;
   if (!phoneCode) {
-    showToast('未获得手机号授权，可使用手机验证登录');
+    showToast(t('未获得手机号授权，可使用手机验证登录'));
     return;
   }
 
   isLoggingIn.value = true;
   try {
     uni.showLoading({ title: t('登录中') });
-    const wxResult = await withTimeout(wx.login(), 10000, '登录凭证获取超时');
+    const wxResult = await withTimeout(wx.login(), 10000, t('登录凭证获取超时'));
     if(!live)return;
     if (!wxResult?.code) {
-      throw new Error('登录凭证获取失败');
+      throw new Error(t('登录凭证获取失败'));
     }
     let response = await withTimeout(
       wechatLogin(
@@ -117,7 +117,7 @@ const handleWechatLogin = async (event) => {
         { custom: { auth: false } }
       ),
       15000,
-      '微信登录超时，请稍后重试'
+      t('微信登录超时，请稍后重试')
     );
     if(!live)return;
     const confirmation = response?.data?.requiresConfirmation ? response.data : response;
@@ -125,15 +125,15 @@ const handleWechatLogin = async (event) => {
       uni.hideLoading();
       const confirmed = await confirmWechatAccountSwitch(confirmation.oldPhone, confirmation.newPhone, logLogin);
       if (!confirmed || !live) return;
-      uni.showLoading({ title: '切换中' });
+      uni.showLoading({ title: t('切换中') });
       logLogin('switch-request-start');
       response = await withTimeout(wechatLogin({ switchTicket: confirmation.switchTicket, confirmSwitch: true }, { custom: { auth: false } }));
       logLogin('switch-request-success');
     }
     await finishLogin(response, { resetAccountContext: true });
   } catch (error) {
-    logLogin('login-flow-failed', { message: getErrorMessage(error, '微信登录失败') });
-    showToast(getErrorMessage(error, '微信登录失败'));
+    logLogin('login-flow-failed', { message: getErrorMessage(error, t('微信登录失败')) });
+    showToast(getErrorMessage(error, t('微信登录失败')));
   } finally {
     isLoggingIn.value = false;
     if(live)uni.hideLoading();
@@ -171,8 +171,8 @@ const leftClick = () => {
       </view>
 
       <view class="login-hero">
-        <view class="login-title">{{isV13?'回到自己的记录前，先确认账号。':'欢迎登录'}}</view>
-        <view class="login-subtitle">{{isV13?'选择适合你的登录方式':'轻刻智能戒指'}}</view>
+        <view class="login-title">{{isV13?t('回到自己的记录前，先确认账号。'):t('欢迎登录')}}</view>
+        <view class="login-subtitle">{{isV13?t('选择适合你的登录方式'):t('轻刻智能戒指')}}</view>
         <view v-if="!isV13" class="login-divider"></view>
       </view>
 
@@ -192,17 +192,17 @@ const leftClick = () => {
         <!-- #endif -->
       </view>
 
-      <view class="login-nickname"><text>昵称（选填）</text><input type="nickname" :value="chosenNickname" maxlength="32" :disabled="isLoggingIn" placeholder="请输入昵称" @input="chosenNickname=$event.detail.value" @blur="chosenNickname=$event.detail.value" @change="chosenNickname=$event.detail.value" /></view>
+      <view class="login-nickname"><text>{{ t('昵称（选填）') }}</text><input type="nickname" :value="chosenNickname" maxlength="32" :disabled="isLoggingIn" :placeholder="t('请输入昵称')" @input="chosenNickname=$event.detail.value" @blur="chosenNickname=$event.detail.value" @change="chosenNickname=$event.detail.value" /></view>
       <checkbox-group v-if="isV13" @change="changeAgreement"><view class="agreement-row account-agreement"><label><checkbox value="accepted" :checked="agreementChecked" :disabled="isLoggingIn" color="#225b83"/><text>{{ t('我已阅读并同意') }}</text></label><view class="agreement-text"><text class="agreement-link" @click="$uv.route('/pages/login/agreement?type=user')">{{ t('《用户协议》') }}</text>{{ t('和') }}<text class="agreement-link" @click="$uv.route('/pages/login/agreement?type=privacy')">{{ t('《隐私政策》') }}</text></view></view></checkbox-group>
-      <button v-if="isV13" class="account-privacy" @tap="$uv.route('/pagesA/mines/v2Center?section=privacy')">阅读隐私与权限说明 ›</button>
+      <button v-if="isV13" class="account-privacy" @tap="$uv.route('/pagesA/mines/v2Center?section=privacy')">{{ t('阅读隐私与权限说明 ›') }}</button>
       <view v-if="!isV13" @click="!isLoggingIn && (agreementChecked = !agreementChecked)" class="agreement-row" role="checkbox" :aria-checked="agreementChecked" :aria-disabled="isLoggingIn">
         <view :class="['agreement-checkbox', { checked: agreementChecked }]">
           <uv-icon v-if="agreementChecked" name="checkmark" color="#ffffff" size="13"></uv-icon>
         </view>
         <view class="agreement-text">
-          我已阅读并同意
+          {{ t('我已阅读并同意') }}
           <text class="agreement-link" @click.stop="$uv.route('/pages/login/agreement?type=user')">{{ t('《用户协议》') }}</text>
-          和
+          {{ t('和') }}
           <text class="agreement-link" @click.stop="$uv.route('/pages/login/agreement?type=privacy')">{{ t('《隐私政策》') }}</text>
         </view>
       </view>

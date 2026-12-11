@@ -2,13 +2,15 @@
 defineProps<{classic?:boolean}>();
 import {ref,watch,onMounted} from 'vue';import {onShow} from '@dcloudio/uni-app';
 import {useUserStore} from '@/stores/user';import {activityRequest} from '@/common/tiansuiActivities';
+import {useI18n} from '@/i18n';
+const {t}=useI18n();
 const user=useUserStore(),eligible=ref(false),unread=ref(0),error=ref('');let revision=0;
 async function refresh(){const current=++revision;eligible.value=false;unread.value=0;error.value='';if(!user.token)return;
- try{const data=await activityRequest('?limit=1');if(current===revision){eligible.value=data.eligible;unread.value=data.unread;}}catch(e:any){if(current===revision&&user.token)error.value=e.message||'活动暂不可用';}}
+ try{const data=await activityRequest('?limit=1');if(current===revision){eligible.value=data.eligible;unread.value=data.unread;}}catch(e:any){if(current===revision&&user.token)error.value=e.message||t('活动暂不可用');}}
 watch(()=>[user.token,user.userInfo?.id],refresh,{immediate:true});onShow(refresh);onMounted(refresh);
 const openActivities=()=>uni.navigateTo({url:'/pagesA/mines/tiansui-activities'});
 </script>
-<template><view class="activity-entry" :class="{classic}" role="button" @tap="openActivities"><view class="activity-icon" aria-hidden="true"><view class="activity-icon__bow left"/><view class="activity-icon__bow right"/><view class="activity-icon__lid"/><view class="activity-icon__box"/><view class="activity-icon__ribbon"/></view><text class="activity-title">轻刻活动</text><text v-if="eligible&&unread" class="badge">{{unread>99?'99+':unread}}</text><uv-icon name="arrow-right" color="#102640" size="15"/></view></template>
+<template><view class="activity-entry" :class="{classic}" role="button" @tap="openActivities"><view class="activity-icon" aria-hidden="true"><view class="activity-icon__bow left"/><view class="activity-icon__bow right"/><view class="activity-icon__lid"/><view class="activity-icon__box"/><view class="activity-icon__ribbon"/></view><text class="activity-title">{{ t('轻刻活动') }}</text><text v-if="eligible&&unread" class="badge">{{unread>99?'99+':unread}}</text><uv-icon name="arrow-right" color="#102640" size="15"/></view></template>
 <style scoped>
 .activity-entry{display:flex;align-items:center;flex-wrap:nowrap;gap:20rpx;padding:26rpx 0;min-height:100rpx;box-sizing:border-box;border-bottom:1rpx solid #dce5eb;color:#163348;font-size:var(--v2-body-size,32rpx)}
 .activity-title{flex:1 1 0;min-width:0;line-height:1.7;font-size:inherit;font-weight:400}

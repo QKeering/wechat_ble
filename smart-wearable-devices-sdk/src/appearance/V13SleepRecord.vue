@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { useDisplayPreferences } from './displayPreferences';
 const { displayStyle,motionClass}=useDisplayPreferences();
+const { t, tt } = useI18n();
 import { computed, ref, watch } from 'vue';
 import { durationText, durationParts, optionalNumber, dailySleepMinutes, invalidDailySleepMinutes } from './preferences';
 import { buildSleepFactors } from '@/homeDetail/sleepPage/sleepFactors';
 import { sleepBand } from './sleepBand';
 import { clock } from './sleepReview';
+import { useI18n } from '@/i18n';
 const props = defineProps<{ date: string; detail?: any; overview?: any; segment?: any; heartRate?: any; hrv?: any; temperature?: any; temperatureUnsupported?: boolean; expanded: boolean; returnLabel?: string }>();
 const emit = defineEmits<{ (event: 'calendar'): void; (event: 'expand'): void; (event: 'review'): void; (event: 'back'): void }>();
 const sourceOpen = ref(false),awakeOpen=ref(false);
@@ -17,9 +19,9 @@ const minutes = computed(() => dailySleepMinutes(props.detail?.sleepDuration));
 const sleepParts=computed(()=>durationParts(minutes.value));
 const goal = computed(() => optionalNumber(props.overview?.targetSleepMinutes));
 const difference = computed(() => {
-  if (!minutes.value || !goal.value) return '尚无可比较的睡眠目标';
+  if (!minutes.value || !goal.value) return t('尚无可比较的睡眠目标');
   const delta = Math.round(minutes.value - goal.value);
-  return delta === 0 ? '与设置的睡眠目标一致' : `比设置目标${delta < 0 ? '少' : '多'}${Math.abs(delta)}分钟`;
+  return delta === 0 ? t('与设置的睡眠目标一致') : delta < 0 ? t('比设置目标少{minutes}分钟', { minutes: Math.abs(delta) }) : t('比设置目标多{minutes}分钟', { minutes: Math.abs(delta) });
 });
 const factors = computed(() => buildSleepFactors(props.overview, props.segment, props.heartRate, props.hrv, props.temperature, props.temperatureUnsupported));
 const signals = computed(() => [factors.value[0], factors.value[3], factors.value[4]]);
@@ -30,30 +32,30 @@ const awakeMinutes=computed(()=>band.value.filter(item=>item.stage==='awake').re
 <template>
   <view :style="displayStyle" :class="motionClass" class="v13-page v13-sleep-record">
     <view class="v13-sleep-record__date" role="button" @tap="emit('calendar')"><text>{{ date }}</text><uv-icon name="calendar" size="18" color="#526b7c" /></view>
-    <text v-if="minutes" class="v13-copy">本晚事实可用 · 个人参考未确认</text>
-    <text class="v13-copy">本晚睡眠时长</text>
-    <view v-if="sleepParts" class="v13-sleep-record__total"><text>{{sleepParts.hours}}</text><text class="duration-unit">小时</text><text>{{sleepParts.minutes}}</text><text class="duration-unit">分</text></view><text v-else class="v13-copy">{{recordNeedsReview?"睡眠时长待核对":"暂无睡眠记录"}}</text>
-    <text v-if="minutes" class="v13-copy">目前尚未提供可核验的个人参考，先不显示“比你平时高或低”。</text>
+    <text v-if="minutes" class="v13-copy">{{ t('本晚事实可用 · 个人参考未确认') }}</text>
+    <text class="v13-copy">{{ t('本晚睡眠时长') }}</text>
+    <view v-if="sleepParts" class="v13-sleep-record__total"><text>{{sleepParts.hours}}</text><text class="duration-unit">{{ t('小时') }}</text><text>{{sleepParts.minutes}}</text><text class="duration-unit">{{ t('分') }}</text></view><text v-else class="v13-copy">{{recordNeedsReview?t('睡眠时长待核对'):t('暂无睡眠记录')}}</text>
+    <text v-if="minutes" class="v13-copy">{{ t('目前尚未提供可核验的个人参考，先不显示“比你平时高或低”。') }}</text>
 
     <text class="v13-copy">{{ difference }}</text>
-    <text v-if="goal" class="v13-copy">睡眠目标 {{ durationText(goal) }}</text>
-    <view v-if="minutes" class="v2-comparison"><text class="v13-copy">本晚 · 戒指估计</text><view class="v2-track"><view :style="{width: `${Math.min(100, minutes / Math.max(minutes,goal || 0,480) * 100)}%`}"/></view><template v-if="goal"><text class="v13-copy">自定目标 {{ durationText(goal) }}</text><view class="v2-track goal"><view :style="{width:`${Math.min(100,goal / Math.max(minutes,goal,480) * 100)}%`}"/></view></template><text class="v13-copy">自定目标不等于个人历史参考。</text></view>
+    <text v-if="goal" class="v13-copy">{{ t('睡眠目标 {duration}', { duration: durationText(goal) }) }}</text>
+    <view v-if="minutes" class="v2-comparison"><text class="v13-copy">{{ t('本晚 · 戒指估计') }}</text><view class="v2-track"><view :style="{width: `${Math.min(100, minutes / Math.max(minutes,goal || 0,480) * 100)}%`}"/></view><template v-if="goal"><text class="v13-copy">{{ t('自定目标 {duration}', { duration: durationText(goal) }) }}</text><view class="v2-track goal"><view :style="{width:`${Math.min(100,goal / Math.max(minutes,goal,480) * 100)}%`}"/></view></template><text class="v13-copy">{{ t('自定目标不等于个人历史参考。') }}</text></view>
     <view class="v13-sleep-record__timeline">
-      <text class="v13-sleep-record__band-title">记录区间不全是睡着</text>
+      <text class="v13-sleep-record__band-title">{{ t('记录区间不全是睡着') }}</text>
       <template v-if="band.length"><view class="v13-sleep-record__band"><view v-for="(item, index) in band" :key="index" :class="`v13-sleep-record__band--${item.stage}`" :style="item.style" /></view><view class="v13-sleep-record__clocks"><text>{{ clock(segment?.startTime) }}</text><text>{{ clock(segment?.endTime) }}</text></view></template>
-      <text v-else class="v13-copy">暂无可绘制的分段起止记录</text>
-      <view class="v13-sleep-record__legend"><text>蓝色 · 睡眠</text><text>灰蓝 · 清醒<template v-if="awakeMinutes"> {{durationText(awakeMinutes)}}</template></text></view><button v-if="band.length" class="v13-sleep-record__more quiet" :aria-expanded="awakeOpen" @tap="awakeOpen=!awakeOpen">{{awakeOpen?"收起清醒片段说明":"清醒片段包含什么？"}} {{awakeOpen?"⌃":"⌄"}}</button><text v-if="awakeOpen&&band.length" class="v13-copy">{{awakeMinutes?"仅合计已提供起止或时长、明确标为清醒的片段。":"当前分段中未提供明确的清醒片段，不代表整晚没有清醒。"}} 缺失时段不计入清醒；戒指估计与本人感受可能不同。</text>
-      <text class="v13-copy">按记录时长绘制，缺失时段留空；没有分段时不推测清醒。</text>
+      <text v-else class="v13-copy">{{ t('暂无可绘制的分段起止记录') }}</text>
+      <view class="v13-sleep-record__legend"><text>{{ t('蓝色 · 睡眠') }}</text><text>{{ t('灰蓝 · 清醒') }}<template v-if="awakeMinutes"> {{durationText(awakeMinutes)}}</template></text></view><button v-if="band.length" class="v13-sleep-record__more quiet" :aria-expanded="awakeOpen" @tap="awakeOpen=!awakeOpen">{{awakeOpen?t('收起清醒片段说明'):t('清醒片段包含什么？')}} {{awakeOpen?"⌃":"⌄"}}</button><text v-if="awakeOpen&&band.length" class="v13-copy">{{awakeMinutes?t('仅合计已提供起止或时长、明确标为清醒的片段。'):t('当前分段中未提供明确的清醒片段，不代表整晚没有清醒。')}} {{ t('缺失时段不计入清醒；戒指估计与本人感受可能不同。') }}</text>
+      <text class="v13-copy">{{ t('按记录时长绘制，缺失时段留空；没有分段时不推测清醒。') }}</text>
     </view>
-    <text class="v13-heading v13-sleep-record__signals-title">夜间信号</text>
-    <view v-for="item in signals" :key="item.label" class="v13-sleep-record__signal"><text>{{ item.label }}</text><text>{{ item.value }}</text></view>
-    <text class="v13-copy">指标来源随数据标识；缺失或估算不作为睡眠期实测值。</text>
-    <button class="v13-sleep-record__more" @tap="emit('back')">{{returnLabel||'返回刚才的记录'}} →</button>
-    <view class="v13-sleep-record__review" role="button" @tap="emit('review')"><text>回顾最近7晚</text><uv-icon name="arrow-right" size="16" color="#225b83" /></view>
-    <button v-if="minutes" class="v13-sleep-record__more" @tap="definitions">了解指标含义 →</button>
-    <button v-if="minutes" class="v13-sleep-record__more quiet" @tap="feelings">记录所选日期的感受 ›</button>
-    <view class="v13-row" @tap="sourceOpen = !sourceOpen"><text>来源与个人参考</text><text>{{ sourceOpen ? "收起" : "展开" }}</text></view><text v-if="sourceOpen" class="v13-copy">睡眠来自戒指估计。区间内缺失不推算为清醒，夜间信号不直接视为扣分因素；未提供有效个人历史参考时不补造比较值。</text>
-    <view class="v13-row" role="button" @tap="definitions"><text>指标定义与口径</text><text>查看 ›</text></view><button class="v13-sleep-record__more" @tap="emit('expand')">{{ expanded ? '收起更多指标' : '查看评分因素与更多指标' }}</button>
+    <text class="v13-heading v13-sleep-record__signals-title">{{ t('夜间信号') }}</text>
+    <view v-for="item in signals" :key="item.label" class="v13-sleep-record__signal"><text>{{ tt(item.label) }}</text><text>{{ tt(item.value) }}</text></view>
+    <text class="v13-copy">{{ t('指标来源随数据标识；缺失或估算不作为睡眠期实测值。') }}</text>
+    <button class="v13-sleep-record__more" @tap="emit('back')">{{returnLabel||t('返回刚才的记录')}} →</button>
+    <view class="v13-sleep-record__review" role="button" @tap="emit('review')"><text>{{ t('回顾最近7晚') }}</text><uv-icon name="arrow-right" size="16" color="#225b83" /></view>
+    <button v-if="minutes" class="v13-sleep-record__more" @tap="definitions">{{ t('了解指标含义 →') }}</button>
+    <button v-if="minutes" class="v13-sleep-record__more quiet" @tap="feelings">{{ t('记录所选日期的感受') }} ›</button>
+    <view class="v13-row" @tap="sourceOpen = !sourceOpen"><text>{{ t('来源与个人参考') }}</text><text>{{ sourceOpen ? t('收起') : t('展开') }}</text></view><text v-if="sourceOpen" class="v13-copy">{{ t('睡眠来自戒指估计。区间内缺失不推算为清醒，夜间信号不直接视为扣分因素；未提供有效个人历史参考时不补造比较值。') }}</text>
+    <view class="v13-row" role="button" @tap="definitions"><text>{{ t('指标定义与口径') }}</text><text>{{ t('查看') }} ›</text></view><button class="v13-sleep-record__more" @tap="emit('expand')">{{ expanded ? t('收起更多指标') : t('查看评分因素与更多指标') }}</button>
   </view>
 </template>
 

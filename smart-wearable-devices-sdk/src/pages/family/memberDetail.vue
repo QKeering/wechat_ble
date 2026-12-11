@@ -34,26 +34,26 @@ const summary=computed(()=>dashboard.value?.summary||{});
 const device=computed(()=>allowed('deviceStatus')?dashboard.value?.device||{}:{});
 const hasDeviceBinding=computed(()=>allowed('deviceStatus')&&hasBoundRingIdentity(device.value));
 const deviceIdentity=computed(()=>allowed('deviceStatus')?getBoundRingIdentity(device.value):'');
-const deviceStatusText=computed(()=>!ready.value?'设备状态尚未读取':!allowed('deviceStatus')?'未共享设备状态':hasDeviceBinding.value?`${device.value.deviceName||deviceIdentity.value} · 连接与完整同步另行核对`:'本次资料未提供明确绑定设备');
-const overallStatus=computed(()=>!ready.value?'共享资料尚未核对':member.value?.status!=='active'?'共享关系尚未生效或已暂停':alerts.value.length?'有提醒记录可核对':'已有授权资料可查看，不代表健康状态已评估');
+const deviceStatusText=computed(()=>!ready.value?t('设备状态尚未读取'):!allowed('deviceStatus')?t('未共享设备状态'):hasDeviceBinding.value?t('{name} · 连接与完整同步另行核对', { name: device.value.deviceName || deviceIdentity.value }):t('本次资料未提供明确绑定设备'));
+const overallStatus=computed(()=>!ready.value?t('共享资料尚未核对'):member.value?.status!=='active'?t('共享关系尚未生效或已暂停'):alerts.value.length?t('有提醒记录可核对'):t('已有授权资料可查看，不代表健康状态已评估'));
 const overallClass=computed(()=>'warn');
 const metricCards=computed(()=>{
- const metric=(label:string,key:string,permission:string,unit:string)=>{const raw=summary.value[key],value=(typeof raw==='number'||typeof raw==='string'&&raw.trim())?Number(raw):NaN;return {label,value:!allowed(permission)?'未共享':Number.isFinite(value)&&value>=0&&(!['sleepScore','motionScore','spo2Avg'].includes(key)||value<=100)?Math.round(value):'--',unit};};
- return [metric('心率','heartRateAvg','vitalSigns','次/分'),metric('血氧','spo2Avg','vitalSigns','%'),metric('睡眠评分','sleepScore','sleep','分'),metric('活动评分','motionScore','motion','分')];
+ const metric=(label:string,key:string,permission:string,unit:string)=>{const raw=summary.value[key],value=(typeof raw==='number'||typeof raw==='string'&&raw.trim())?Number(raw):NaN;return {label,value:!allowed(permission)?t('未共享'):Number.isFinite(value)&&value>=0&&(!['sleepScore','motionScore','spo2Avg'].includes(key)||value<=100)?Math.round(value):'--',unit};};
+ return [metric(t('心率'),'heartRateAvg','vitalSigns',t('次/分')),metric(t('血氧'),'spo2Avg','vitalSigns','%'),metric(t('睡眠评分'),'sleepScore','sleep',t('分')),metric(t('活动评分'),'motionScore','motion',t('分'))];
 });
 const fetchDashboard=async()=>{
  const id=++revision,session=owner();ready.value=false;dashboard.value=null;message.value='';loading.value=true;
  try{
-  if(!user.token)throw Error('请先登录，再从当前账号的亲友档案进入');
-  if(!Number.isSafeInteger(memberId.value)||memberId.value<0||!Number.isSafeInteger(relationId.value)||relationId.value<0||!memberId.value&&!relationId.value)throw Error('请从有效的亲友档案重新进入');
+  if(!user.token)throw Error(t('请先登录，再从当前账号的亲友档案进入'));
+  if(!Number.isSafeInteger(memberId.value)||memberId.value<0||!Number.isSafeInteger(relationId.value)||relationId.value<0||!memberId.value&&!relationId.value)throw Error(t('请从有效的亲友档案重新进入'));
   const result=await (relationId.value?getFamilyRelationDashboard(relationId.value):getFamilyDashboard({memberId:memberId.value}));
   if(!active||id!==revision||session!==owner())return;
-  if(!validFamilyRows([result?.member],'members')||memberId.value&&String(result.member.id)!==String(memberId.value)||relationId.value&&Number(result.member.relationId)!==relationId.value)throw Error('共享对象尚未核对一致，请重新进入');
+  if(!validFamilyRows([result?.member],'members')||memberId.value&&String(result.member.id)!==String(memberId.value)||relationId.value&&Number(result.member.relationId)!==relationId.value)throw Error(t('共享对象尚未核对一致，请重新进入'));
   dashboard.value=result;memberId.value=Number(result.member.id);ready.value=true;
- }catch(error){if(active&&id===revision)message.value=error instanceof Error?error.message:'共享资料暂未读取，请重试';}
+ }catch(error){if(active&&id===revision)message.value=error instanceof Error?error.message:t('共享资料暂未读取，请重试');}
  finally{if(active&&id===revision)loading.value=false;}
 };
-watch(owner,()=>{revision++;ready.value=false;dashboard.value=null;loading.value=false;removing.value=false;message.value='账号已切换，请从当前账号的亲友档案重新进入';},{flush:'sync'});
+watch(owner,()=>{revision++;ready.value=false;dashboard.value=null;loading.value=false;removing.value=false;message.value=t('账号已切换，请从当前账号的亲友档案重新进入');},{flush:'sync'});
 onUnload(()=>{active=false;revision++;});
 
 const openBind = () => {
@@ -77,10 +77,10 @@ const removeMember = () => {
   const target=memberId.value,session=owner(),epoch=revision;
   const current=()=>active&&session===owner()&&epoch===revision&&target===memberId.value;
   removing.value=true;
-  const name = member.value?.name || '这位家人';
+  const name = member.value?.name || t('这位家人');
   try { uni.showModal({
     title: t('移除家人'),
-    content: `移除后将取消与${name}的守护关系，不能继续查看健康数据。如需恢复，需要重新添加并申请。`,
+    content: t('移除后将取消与{name}的守护关系，不能继续查看健康数据。如需恢复，需要重新添加并申请。', { name }),
     confirmText: t('确认移除'), confirmColor: '#DC2626',
     fail:()=>{if(current())removing.value=false;},
     success: async (result) => {
@@ -90,11 +90,11 @@ const removeMember = () => {
         await removeFamilyMember({ memberId: target });
         if(!current())return;
         ready.value=false;dashboard.value=null;
-        message.value='已移除家人，正在返回亲友档案';
+        message.value=t('已移除家人，正在返回亲友档案');
         uni.showToast({ title: t('已移除家人'), icon: 'success' });
         setTimeout(() => {if(current())uni.redirectTo({ url: '/pages/family/family' });}, 500);
       } catch(error) {
-        if(current()){removing.value=false;uni.showToast({title:error instanceof Error?error.message:'移除结果尚未确认，请重新读取',icon:'none'});}
+        if(current()){removing.value=false;uni.showToast({title:error instanceof Error?error.message:t('移除结果尚未确认，请重新读取'),icon:'none'});}
       }
     }
   }); } catch {if(current())removing.value=false;}
@@ -126,14 +126,14 @@ onPullDownRefresh(async () => {
 
     <view v-if="loading && !dashboard" class="loading">{{ t('正在加载健康状态...') }}</view>
 
-    <view v-else-if="!ready" class="loading"><text>{{message||'共享资料尚未确认'}}</text><button @tap="fetchDashboard">重新读取</button></view>
+    <view v-else-if="!ready" class="loading"><text>{{message||t('共享资料尚未确认')}}</text><button @tap="fetchDashboard">{{ t('重新读取') }}</button></view>
     <template v-else>
       <view class="status-card" :class="overallClass">
         <view class="member-line">
-          <view class="avatar">{{ member?.name?.slice(0, 1) || '家' }}</view>
+          <view class="avatar">{{ member?.name?.slice(0, 1) || t('家') }}</view>
           <view>
-            <view class="name">{{ member?.name || '家人' }}</view>
-            <view class="sub">设备 {{ !allowed('deviceStatus') ? '未共享状态' : hasDeviceBinding ? '已读取绑定' : '待核对' }}</view>
+            <view class="name">{{ member?.name || t('家人') }}</view>
+            <view class="sub">{{ t('设备') }} {{ !allowed('deviceStatus') ? t('未共享状态') : hasDeviceBinding ? t('已读取绑定') : t('待核对') }}</view>
           </view>
         </view>
         <view class="status-text">{{ overallStatus }}</view>
@@ -147,10 +147,10 @@ onPullDownRefresh(async () => {
           </view>
         </view>
         <view class="device-actions">
-          <uv-button text="共享权限" color="#E8F0FF" :customStyle="{ width: '172rpx', height: '72rpx' }" :customTextStyle="{ color: '#2E70FC', fontSize: '28rpx' }" @click="openPermission" />
+          <uv-button :text="t('共享权限')" color="#E8F0FF" :customStyle="{ width: '172rpx', height: '72rpx' }" :customTextStyle="{ color: '#2E70FC', fontSize: '28rpx' }" @click="openPermission" />
           <view class="action-gap"></view>
           <uv-button
-            :text="hasDeviceBinding ? '已绑定设备' : '绑定设备'"
+            :text="hasDeviceBinding ? t('已绑定设备') : t('绑定设备')"
             :disabled="hasDeviceBinding"
             :color="hasDeviceBinding ? '#E5E7EB' : '#2E70FC'"
             :customStyle="{ width: '172rpx', height: '72rpx' }"
@@ -168,8 +168,8 @@ onPullDownRefresh(async () => {
       </view>
 
       <view class="section">
-        <view class="section-title">提醒记录</view>
-        <view v-if="alerts.length === 0" class="soft-text">{{allowed('alerts')?'当前没有返回提醒记录，不代表健康状态已评估。':'未共享提醒项目。'}}</view>
+        <view class="section-title">{{ t('提醒记录') }}</view>
+        <view v-if="alerts.length === 0" class="soft-text">{{allowed('alerts')?t('当前没有返回提醒记录，不代表健康状态已评估。'):t('未共享提醒项目。')}}</view>
         <view v-for="alert in alerts" :key="alert.alertType" class="alert-item" :class="alert.level">
           <view class="alert-title">{{ alert.title }}</view>
           <view class="alert-content">{{ alert.content }}</view>
@@ -179,7 +179,7 @@ onPullDownRefresh(async () => {
       <view class="remove-action">
         <uv-button
           :loading="removing"
-          text="移除家人"
+          :text="t('移除家人')"
           color="#FFF0F0"
           :customStyle="{ width: '100%', height: '92rpx' }"
           :customTextStyle="{ color: '#DC2626', fontSize: '32rpx', fontWeight: 700 }"

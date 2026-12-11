@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import type { MetabolicCapabilities, MetabolicOverview, MetabolicReport } from '@/api/metabolic';
 
 export const METABOLIC_TARGETS = [
@@ -55,22 +56,22 @@ export const metabolicCards = (report: MetabolicReport | null, cap: MetabolicCap
   const simulated = readable && report?.dataKind === 'synthetic' && cap?.dataKind === 'synthetic' &&
     Array.isArray(cap.allowedActions) && cap.allowedActions.includes('view_synthetic') && estimate?.status === 'simulated' && estimate.displayable === true &&
     (!report.provenance?.dataKind || report.provenance.dataKind === 'synthetic');
-  let estimateText = '暂不可用';
-  if (estimate?.status === 'model_not_ready') estimateText = '模型尚未开放，暂无估算';
-  if (estimate?.status === 'insufficient_data') estimateText = '当前数据不足，暂不可估算';
-  if (estimate?.status === 'research_estimate_unvalidated') estimateText = '研究方法尚未验证，暂不提供个人估算数值';
-  if (estimate?.status === 'simulated') estimateText = '模拟结果不可用于当前账号';
-  if (simulated && finite(estimate?.value) && estimate?.unit === def.unit) estimateText = `${estimate.value} ${estimate.unit}（模拟估算）`;
+  let estimateText = t('暂不可用');
+  if (estimate?.status === 'model_not_ready') estimateText = t('模型尚未开放，暂无估算');
+  if (estimate?.status === 'insufficient_data') estimateText = t('当前数据不足，暂不可估算');
+  if (estimate?.status === 'research_estimate_unvalidated') estimateText = t('研究方法尚未验证，暂不提供个人估算数值');
+  if (estimate?.status === 'simulated') estimateText = t('模拟结果不可用于当前账号');
+  if (simulated && finite(estimate?.value) && estimate?.unit === def.unit) estimateText = t('{value} {unit}（模拟估算）', { value: estimate.value, unit: estimate.unit });
   if (readable && isFormulaSimulation(report) && estimate?.status === 'simulated' && estimate.valueKind === 'formula_simulation' &&
       estimate.displayLabel === '公式模拟值' && estimate.displayable === true && finite(estimate.value) && estimate.unit === def.unit)
-    estimateText = `${estimate.value} ${estimate.unit}（公式模拟值）`;
+    estimateText = t('{value} {unit}（公式模拟值）', { value: estimate.value, unit: estimate.unit });
   if (readable && isPublicReference(report)) {
-    const label = ['systolic_bp', 'diastolic_bp', 'ppg_vascular_age'].includes(def.key) ? 'PPG研究估计' : '公开人群统计参考';
+    const label = t(['systolic_bp', 'diastolic_bp', 'ppg_vascular_age'].includes(def.key) ? 'PPG研究估计' : '公开人群统计参考');
     const available = def.key === 'ppg_vascular_age'
       ? finite(estimate?.value) && estimate?.diagnostics?.result_available !== false
       : estimate?.displayable === true;
     estimateText = available && finite(estimate?.value) && estimate.unit === def.unit
-      ? `${estimate.value} ${estimate.unit}（${label}）` : `本项暂不可估算${estimate?.statusLabel ? '：' + estimate.statusLabel : ''}`;
+      ? t('{value} {unit}（{label}）', { value: estimate.value, unit: estimate.unit, label }) : t('本项暂不可估算') + (estimate?.statusLabel ? t('：{status}', { status: estimate.statusLabel }) : '');
   }
   return {
     ...def,
@@ -80,15 +81,15 @@ export const metabolicCards = (report: MetabolicReport | null, cap: MetabolicCap
     matrix: readable ? measurement?.matrix || '' : '',
     method: readable ? measurement?.method || '' : '',
     ldlMethod: readable ? measurement?.ldlMethod || '' : '',
-    fastingText: readable && typeof measurement?.fasting === 'boolean' ? (measurement.fasting ? '空腹' : '非空腹') : '',
-    qcText: readable && measurement ? measurement.qcPass === false ? '质控未通过，不作健康评价' : measurement.qcPass === true ? '质控通过' : '未提供质控信息' : '',
-    estimateText: readable ? estimateText : '授权后查看状态',
+    fastingText: readable && typeof measurement?.fasting === 'boolean' ? (measurement.fasting ? t('空腹') : t('非空腹')) : '',
+    qcText: readable && measurement ? measurement.qcPass === false ? t('质控未通过，不作健康评价') : measurement.qcPass === true ? t('质控通过') : t('未提供质控信息') : '',
+    estimateText: readable ? estimateText : t('授权后查看状态'),
     statusLabel: readable ? estimate?.statusLabel || '' : '',
     displayWarning: readable ? estimate?.displayWarning || '' : '',
     reasons: readable && def.key === 'ppg_vascular_age'
       ? (finite(estimate?.value) && estimate?.diagnostics?.result_available !== false
-        ? (estimate?.diagnostics?.warnings || []).map(item => item.message || item.code || '参考提示')
-        : (estimate?.diagnostics?.errors || estimate?.diagnostics?.issues || []).map(item => item.message || item.code || '暂无结果'))
-      : readable && Array.isArray(estimate?.reasonCodes) ? estimate.reasonCodes.map(code => REASONS[code] || `当前条件暂不满足（${code}）`) : []
+        ? (estimate?.diagnostics?.warnings || []).map(item => item.message || item.code || t('参考提示'))
+        : (estimate?.diagnostics?.errors || estimate?.diagnostics?.issues || []).map(item => item.message || item.code || t('暂无结果')))
+      : readable && Array.isArray(estimate?.reasonCodes) ? estimate.reasonCodes.map(code => REASONS[code] ? t(REASONS[code]) : t('当前条件暂不满足（{code}）', { code })) : []
   };
 });

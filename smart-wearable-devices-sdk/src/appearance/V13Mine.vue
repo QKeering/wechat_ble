@@ -4,64 +4,66 @@ const ringImage = '/static/images/mine/logo3.png';
 import { useDisplayPreferences } from './displayPreferences';
 const { displayStyle,motionClass}=useDisplayPreferences();
 import V13Header from './V13Header.vue';
-import { ref,watch,onMounted,onUnmounted } from 'vue';
+import { useI18n } from '@/i18n';
+import { ref,computed,watch,onMounted,onUnmounted } from 'vue';
 import {onShow} from '@dcloudio/uni-app';
 import {useUserStore} from '@/stores/user';
-const showTools=ref(false),serviceCaption=ref('状态待核对');
+const { t } = useI18n();
+const showTools=ref(false),serviceCaption=ref(t('状态待核对'));
 const user=useUserStore();let serviceRevision=0,serviceFlight='';
 async function loadServiceStatus(){
  const token=user.token,owner=user.userInfo?.id,key=JSON.stringify([owner,token]);
  if(serviceFlight===key)return;const revision=++serviceRevision;
- if(!token||owner==null){serviceFlight='';serviceCaption.value='登录后查看';return;}
- serviceFlight=key;serviceCaption.value='正在读取…';
+ if(!token||owner==null){serviceFlight='';serviceCaption.value=t('登录后查看');return;}
+ serviceFlight=key;serviceCaption.value=t('正在读取…');
  const current=()=>revision===serviceRevision&&user.token===token&&user.userInfo?.id===owner;
  const base=String((import.meta as any).env?.VITE_API_BASE||'').replace(/\/$/,'');
  try{uni.request({url:base+'/app/aiLab/status',method:'GET',timeout:15000,header:{Authorization:token,token},success:r=>{
   if(!current())return;const payload=r.data as any,status=payload?.data?.status;
-  serviceCaption.value=r.statusCode===200&&payload?.code===200&&[-1,0,1,2].includes(status)?({'-1':'未申请','0':'审核中','1':'已开放','2':'未通过'} as Record<string,string>)[String(status)]:'状态待核对';
- },fail:()=>{if(current())serviceCaption.value='状态待核对';},complete:()=>{if(revision===serviceRevision)serviceFlight='';}});}catch{if(current()){serviceCaption.value='状态待核对';serviceFlight='';}}
+  serviceCaption.value=r.statusCode===200&&payload?.code===200&&[-1,0,1,2].includes(status)?({'-1':t('未申请'),'0':t('审核中'),'1':t('已开放'),'2':t('未通过')} as Record<string,string>)[String(status)]:t('状态待核对');
+ },fail:()=>{if(current())serviceCaption.value=t('状态待核对');},complete:()=>{if(revision===serviceRevision)serviceFlight='';}});}catch{if(current()){serviceCaption.value=t('状态待核对');serviceFlight='';}}
 }
 watch(()=>JSON.stringify([user.userInfo?.id,user.token]),loadServiceStatus,{flush:'sync'});
 onMounted(loadServiceStatus);onShow(loadServiceStatus);onUnmounted(()=>{serviceRevision++;});
-defineProps<{ nickname: string; connectedText: string; battery: string; loggedIn: boolean; version: string }>();
+defineProps<{ nickname: string; connectedText: string; connected?: boolean; battery: string; loggedIn: boolean; version: string }>();
 const emit = defineEmits<{ (e: 'navigate', path: string): void; (e: 'reconnect'): void }>();
-type V13MineMenuItem = { title: string; icon: string; path: string; caption?: string };
-const menus: V13MineMenuItem[] = [
-  { title: '小轻服务', icon: 'chat', caption: '开放状态与服务入口', path: '/pagesA/mines/aiService' },
-  { title: '目标设置', icon: 'setting', caption: '睡眠、步数与活动目标', path: '/pagesA/mines/setting' },
-  { title: '计划与提醒', icon: 'calendar', path: '/pagesA/mines/v2Center?section=plans' },
-  { title: '亲友关怀', icon: 'heart', caption: '按授权共享', path: '/pages/family/family' },
-  { title: '形象与显示', icon: 'grid', caption: '外观与阅读', path: '/pagesA/mines/appearance' },
-  { title: '帮助与反馈', icon: 'question-circle', path: '/pagesA/mines/v2Center?section=help' },
-  { title: '资料、隐私与权限', icon: 'lock', path: '/pagesA/mines/v2Center?section=privacy' },
-  { title: '消息与微信连接', icon: 'bell', path: '/pagesA/mines/v2Center?section=messages' },
-];
-const tools: V13MineMenuItem[] = [
-  { title: '戒号识别', icon: 'scan', path: '/pagesA/mines/ringSizeRecognition' },
-  { title: '在线反馈', icon: 'edit-pen', path: '/pagesA/mines/onlineFeedback?source=mine_menu' }
-];
+type V13MineMenuItem = { title: string; icon: string; path: string; caption?: string; service?: boolean };
+const menus = computed<V13MineMenuItem[]>(() => [
+  { title: t('小轻服务'), icon: 'chat', caption: t('开放状态与服务入口'), path: '/pagesA/mines/aiService', service: true },
+  { title: t('目标设置'), icon: 'setting', caption: t('睡眠、步数与活动目标'), path: '/pagesA/mines/setting' },
+  { title: t('计划与提醒'), icon: 'calendar', path: '/pagesA/mines/v2Center?section=plans' },
+  { title: t('亲友关怀'), icon: 'heart', caption: t('按授权共享'), path: '/pages/family/family' },
+  { title: t('形象与显示'), icon: 'grid', caption: t('外观与阅读'), path: '/pagesA/mines/appearance' },
+  { title: t('帮助与反馈'), icon: 'question-circle', path: '/pagesA/mines/v2Center?section=help' },
+  { title: t('资料、隐私与权限'), icon: 'lock', path: '/pagesA/mines/v2Center?section=privacy' },
+  { title: t('消息与微信连接'), icon: 'bell', path: '/pagesA/mines/v2Center?section=messages' },
+]);
+const tools = computed<V13MineMenuItem[]>(() => [
+  { title: t('戒号识别'), icon: 'scan', path: '/pagesA/mines/ringSizeRecognition' },
+  { title: t('在线反馈'), icon: 'edit-pen', path: '/pagesA/mines/onlineFeedback?source=mine_menu' }
+]);
 </script>
 
 <template>
   <view :style="displayStyle" :class="motionClass" class="v13-page">
-    <V13Header title="我的" />
+    <V13Header :title="t('我的')" />
     <view class="v13-content">
 
       <view class="v13-mine__profile" role="button" @tap="emit('navigate', loggedIn ? '/pagesA/mines/profile' : '/pages/login/login')">
-        <uv-icon name="account" color="#526b7c" size="20"/><text class="v13-mine__name">账户与登录</text><text class="v13-mine__meta">{{ loggedIn ? nickname || '已登录' : '登录 / 注册' }}</text>
+        <uv-icon name="account" color="#526b7c" size="20"/><text class="v13-mine__name">{{ t('账户与登录') }}</text><text class="v13-mine__meta">{{ loggedIn ? nickname || t('已登录') : t('登录 / 注册') }}</text>
         <uv-icon name="arrow-right" color="#163348" size="15" />
       </view>
       <view class="v13-mine__ring" role="button" @tap="emit('navigate', '/pagesA/mines/device')">
         <image class="v13-mine__ring-image" :src="ringImage" mode="aspectFit"/>
-        <view class="v13-mine__ring-info"><text class="v13-mine__label">我的戒指</text><text class="v13-mine__status">{{connectedText}}</text><text class="v13-mine__status">{{battery && connectedText.includes('已连接') ? '电量'+battery : '电量尚未确认'}}</text></view>
+        <view class="v13-mine__ring-info"><text class="v13-mine__label">{{ t('我的戒指') }}</text><text class="v13-mine__status">{{connectedText}}</text><text class="v13-mine__status">{{battery && connected ? t('电量 {battery}', { battery }) : t('电量尚未确认')}}</text></view>
         <uv-icon name="arrow-right" color="#526b7c" size="15"/>
       </view>
       <TiansuiActivityEntry />
-      <view v-for="item in menus" :key="item.path" class="v13-row" role="button" @tap="emit('navigate', item.path)"><uv-icon :name="item.icon" color="#526b7c" size="20"/><text class="v13-mine__label">{{ item.title }}</text><text v-if="item.caption" class="v13-mine__meta">{{ item.title==='小轻服务'?serviceCaption:item.caption }}</text><uv-icon name="arrow-right" color="#102640" size="15" /></view>
-      <button class="v13-mine__tools-toggle" :aria-expanded="showTools" @tap="showTools=!showTools"><text>更多工具与设置</text><uv-icon :name="showTools?'arrow-up':'arrow-down'" color="#163348" size="15"/></button>
+      <view v-for="item in menus" :key="item.path" class="v13-row" role="button" @tap="emit('navigate', item.path)"><uv-icon :name="item.icon" color="#526b7c" size="20"/><text class="v13-mine__label">{{ item.title }}</text><text v-if="item.caption" class="v13-mine__meta">{{ item.service ? serviceCaption : item.caption }}</text><uv-icon name="arrow-right" color="#102640" size="15" /></view>
+      <button class="v13-mine__tools-toggle" :aria-expanded="showTools" @tap="showTools=!showTools"><text>{{ t('更多工具与设置') }}</text><uv-icon :name="showTools?'arrow-up':'arrow-down'" color="#163348" size="15"/></button>
       <view v-if="showTools" class="v13-mine__tools">
         <view v-for="item in tools" :key="item.path" class="v13-row" role="button" @tap="emit('navigate',item.path)"><uv-icon :name="item.icon" color="#526b7c" size="20"/><view class="v13-mine__tool-label"><text>{{item.title}}</text><text v-if="item.caption" class="v13-row__caption">{{item.caption}}</text></view><uv-icon name="arrow-right" color="#163348" size="15"/></view>
-        <view class="v13-mine__connection-actions"><button @tap="emit('reconnect')">重新连接当前戒指</button><button @tap="emit('navigate','/pagesA/mines/connectDevice')">连接新戒指</button></view>
+        <view class="v13-mine__connection-actions"><button @tap="emit('reconnect')">{{ t('重新连接当前戒指') }}</button><button @tap="emit('navigate','/pagesA/mines/connectDevice')">{{ t('连接新戒指') }}</button></view>
       </view>
       <text class="v13-mine__version">{{ version }}</text>
     </view>

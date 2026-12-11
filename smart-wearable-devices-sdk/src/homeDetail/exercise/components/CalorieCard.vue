@@ -110,7 +110,7 @@ const getProcessedOption = () => {
   const cutoff=props.currentDate&&props.currentDate<today?1440:now.getHours()*60+now.getMinutes();
   const samples=(props.motionCalorieObj?.motionCalorieChart||[]).map(item=>({time:item.time,value:normalizeCalorie(item.value)}));
   const points=intervalCalorieTrend(samples,basalCalorie.value,cutoff);
-  option.series=[{...option.series[0],name:'每30分钟热量消耗（含估算）',data:points}];
+  option.series=[{...option.series[0],name:t('每30分钟热量消耗（含估算）'),data:points}];
   applyTrendAxis(option);
   option.grid={...option.grid,left:'10%',right:'7%',bottom:'5%',containLabel:false};
   option.xAxis.axisLabel.show=false;
@@ -119,9 +119,9 @@ const getProcessedOption = () => {
   option.yAxis.interval=option.yAxis.max/5;
   option.tooltip={show:true,trigger:'axis',formatter:(items:any[])=>{
     const item=items?.[0],point=item?.data;
-    if(!point||point[1]===null)return '该时段暂无完整采样';
+    if(!point||point[1]===null)return t('该时段暂无完整采样');
     const label=(minute:number)=>`${String(Math.floor(minute/60)).padStart(2,'0')}:${String(minute%60).padStart(2,'0')}`;
-    return `${label(point[0]-15)}—${label(point[0]+15)}\n约 ${point[1]} 千卡`;
+    return `${label(point[0]-15)}—${label(point[0]+15)}\n${t('约 {value} 千卡', { value: point[1] })}`;
   }};
   return option;
 };
@@ -171,7 +171,7 @@ const initChart = async () => {
       <l-echart ref="chartRef" @finished="initChart" style="width: 100%; height: 324rpx; margin: 0"></l-echart>
     </view>
     <view class="calorie-time-axis"><text v-for="clock in ['00:00','06:00','12:00','18:00','24:00']" :key="clock">{{clock}}</text></view>
-    <view class="fs-28 ta-c" style="color: #ff5d7c">每30分钟消耗，含基础代谢估算。</view>
+    <view class="fs-28 ta-c" style="color: #ff5d7c">{{ t('每30分钟消耗，含基础代谢估算。') }}</view>
   </view>
 </template>
 

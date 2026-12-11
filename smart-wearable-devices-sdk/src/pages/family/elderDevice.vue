@@ -28,13 +28,13 @@ const owner=()=>JSON.stringify([userStore.userInfo?.id,userStore.token]);
 const device=computed(()=>elderBoundSnapshot(bindingReady.value?boundDevice.value:null,ring.deviceInfo.value,ring.metrics.value,ring.isConnected.value&&ring.businessDataAgeMs.value!==null&&!ring.isBusinessDataStale.value));
 const deviceIdentity=computed(()=>getBoundRingIdentity(device.value)||'');
 const hasDevice=computed(()=>bindingReady.value&&hasBoundRingIdentity(device.value));
-const deviceName=computed(()=>typeof device.value?.deviceName==='string'&&device.value.deviceName||typeof device.value?.name==='string'&&device.value.name||'智能穿戴设备');
+const deviceName=computed(()=>typeof device.value?.deviceName==='string'&&device.value.deviceName||typeof device.value?.name==='string'&&device.value.name||t('智能穿戴设备'));
 const lastSyncText=computed(()=>elderSyncText(device.value));
 const batteryValue=computed(()=>{const value=device.value?.battery??device.value?.electricity??device.value?.power;if(typeof value!=='number'&&(typeof value!=='string'||!value.trim()))return null;const parsed=Number(value);return Number.isFinite(parsed)&&parsed>=0&&parsed<=100?parsed:null;});
 const batteryText=computed(()=>elderBatteryText(device.value));
-const statusText=computed(()=>!userStore.token?'登录后查看设备':!bindingReady.value?'设备绑定状态待核对':!hasDevice.value?'当前未读取到绑定设备':batteryValue.value!==null&&batteryValue.value<=20?'记录电量较低，请核对设备':'已读取绑定记录，连接与同步另行核对');
+const statusText=computed(()=>!userStore.token?t('登录后查看设备'):!bindingReady.value?t('设备绑定状态待核对'):!hasDevice.value?t('当前未读取到绑定设备'):batteryValue.value!==null&&batteryValue.value<=20?t('记录电量较低，请核对设备'):t('已读取绑定记录，连接与同步另行核对'));
 const statusClass=computed(()=>batteryValue.value!==null&&batteryValue.value<=20?'danger':'warn');
-const helperText=computed(()=>!guardiansReady.value?'共享关系尚未核对，请到共享管理页查看。':guardians.value.length?`已关联${guardians.value.length}位家人，可查看项目以当前共享授权为准。`:'当前没有已确认的共享关系。');
+const helperText=computed(()=>!guardiansReady.value?t('共享关系尚未核对，请到共享管理页查看。'):guardians.value.length?t('已关联{count}位家人，可查看项目以当前共享授权为准。', { count: guardians.value.length }):t('当前没有已确认的共享关系。'));
 const fetchData=async()=>{
  const id=++readRevision,session=owner();loading.value=true;bindingReady.value=false;guardiansReady.value=false;
  if(!userStore.token){boundDevice.value=null;guardians.value=[];loading.value=false;return;}
@@ -88,15 +88,15 @@ onPullDownRefresh(async () => {
 
     <view class="status-card" :class="statusClass">
       <view class="eyebrow">{{ t('设备状态') }}</view>
-      <view class="status-title">{{ loading ? '正在读取绑定记录' : statusText }}</view>
-      <view class="status-desc">{{ !bindingReady ? '绑定、连接和完整同步状态需分别核对。' : '绑定记录不代表已连接，请到设备页核对读取和上传状态。' }}</view>
+      <view class="status-title">{{ loading ? t('正在读取绑定记录') : statusText }}</view>
+      <view class="status-desc">{{ !bindingReady ? t('绑定、连接和完整同步状态需分别核对。') : t('绑定记录不代表已连接，请到设备页核对读取和上传状态。') }}</view>
     </view>
 
     <view class="device-card">
-      <view class="device-name">{{ !bindingReady ? '设备状态待核对' : hasDevice ? deviceName : '未读取到绑定设备' }}</view>
-          <view class="device-id">{{ !bindingReady ? '登录并读取绑定信息后再核对设备' : hasDevice ? deviceIdentity : '可在亲友共享中核对设备绑定' }}</view>
+      <view class="device-name">{{ !bindingReady ? t('设备状态待核对') : hasDevice ? deviceName : t('未读取到绑定设备') }}</view>
+          <view class="device-id">{{ !bindingReady ? t('登录并读取绑定信息后再核对设备') : hasDevice ? deviceIdentity : t('可在亲友共享中核对设备绑定') }}</view>
       <view class="info-row">
-        <view class="info-label">同步记录</view>
+        <view class="info-label">{{ t('同步记录') }}</view>
         <view class="info-value">{{ lastSyncText }}</view>
       </view>
       <view class="info-row">
@@ -108,20 +108,20 @@ onPullDownRefresh(async () => {
     <view class="guide-card">
       <view class="guide-title">{{ t('怎么使用') }}</view>
       <view class="guide-line">{{ t('1. 每天佩戴设备。') }}</view>
-      <view class="guide-line">2. 进入设备页，核对连接后再选择同步。</view>
-      <view class="guide-line">3. 读取、上传和共享状态分别核对。</view>
+      <view class="guide-line">{{ t('2. 进入设备页，核对连接后再选择同步。') }}</view>
+      <view class="guide-line">{{ t('3. 读取、上传和共享状态分别核对。') }}</view>
       <view class="guide-note">{{ t('健康提醒只作日常照护参考，不作为医疗诊断。') }}</view>
     </view>
 
     <view class="family-card" @click="openShareManage">
       <view class="family-title">{{ t('家人协助') }}</view>
       <view class="family-desc">{{ helperText }}</view>
-      <view class="family-action">查看共享对象与项目</view>
+      <view class="family-action">{{ t('查看共享对象与项目') }}</view>
     </view>
 
     <view class="bottom-action">
       <uv-button
-        :text="!userStore.token ? '登录后查看设备' : !bindingReady ? '重新读取设备状态' : hasDevice ? '核对设备与同步' : '查看设备绑定说明'"
+        :text="!userStore.token ? t('登录后查看设备') : !bindingReady ? t('重新读取设备状态') : hasDevice ? t('核对设备与同步') : t('查看设备绑定说明')"
         :color="hasDevice ? '#2E70FC' : '#16A34A'"
         :customStyle="{ height: '116rpx' }"
         :customTextStyle="{ fontSize: '40rpx', fontWeight: 800 }"

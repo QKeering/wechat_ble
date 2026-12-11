@@ -92,7 +92,7 @@ const phone = ref('');
 const code = ref('');
 const handlePhoneLogin = async () => {
   if (isLoggingIn.value||sendingCode.value) return;
-  if(userStore.isUploading){showToast('请等待当前设备同步结束后再登录');return;}
+  if(userStore.isUploading){showToast(t('请等待当前设备同步结束后再登录'));return;}
   // 校验手机号
   if (!phone.value) {
     showToast(t('请输入手机号'));
@@ -183,13 +183,13 @@ const leftClick = () => {
           <view class="fs-48">{{ isV13 ? t('先确认账号。') : t('登录/注册') }}</view>
         </view>
         <view>
-          <text v-if="isV13" class="account-label">手机号</text>
+          <text v-if="isV13" class="account-label">{{ t('手机号') }}</text>
           <view class="form-row flex ai-center r-50 bg-white p-40">
             <view v-if="!isV13" class="country-code fs-36">+86</view>
             <view v-if="!isV13" class="ml-30 mr-30">|</view>
             <input v-model="phone" :disabled="isLoggingIn || sendingCode" type="number" :placeholder="t('请输入手机号')" class="input-phone flex-1 fs-36" :maxlength="11" />
           </view>
-          <text v-if="isV13" class="account-label">验证码</text>
+          <text v-if="isV13" class="account-label">{{ t('验证码') }}</text>
           <view class="form-row flex ai-center r-50 bg-white p-40 mt-50">
             <input v-model="code" :disabled="isLoggingIn" type="number" :placeholder="t('请输入验证码')" class="input-code flex-1 fs-36" :maxlength="6" />
             <uv-toast ref="toast"></uv-toast>
@@ -206,7 +206,7 @@ const leftClick = () => {
           </view>
 
           <checkbox-group v-if="isV13" @change="changeAgreement"><view class="agreement-row account-agreement">
-            <label><checkbox value="accepted" :checked="agreementChecked" :disabled="isLoggingIn" color="#225b83"/><text>我已阅读并同意</text></label><view class="fs-24"><text class="t-2e70fc" @click="$uv.route('/pages/login/agreement?type=user')">《用户协议》</text>和<text class="t-2e70fc" @click="$uv.route('/pages/login/agreement?type=privacy')">《隐私政策》</text></view>
+            <label><checkbox value="accepted" :checked="agreementChecked" :disabled="isLoggingIn" color="#225b83"/><text>{{ t('我已阅读并同意') }}</text></label><view class="fs-24"><text class="t-2e70fc" @click="$uv.route('/pages/login/agreement?type=user')">{{ t('《用户协议》') }}</text>{{ t('和') }}<text class="t-2e70fc" @click="$uv.route('/pages/login/agreement?type=privacy')">{{ t('《隐私政策》') }}</text></view>
           </view></checkbox-group>
           <text v-if="loginError" class="login-status" role="status">{{loginError}}</text>
           <view class="flex jc-center ai-center mt-60">
@@ -225,7 +225,7 @@ const leftClick = () => {
             </view>
           </view>
         </view>
-        <button v-if="isV13" class="account-privacy" @tap="$uv.route('/pagesA/mines/v2Center?section=privacy')">阅读隐私与权限说明 ›</button>
+        <button v-if="isV13" class="account-privacy" @tap="$uv.route('/pagesA/mines/v2Center?section=privacy')">{{ t('阅读隐私与权限说明 ›') }}</button>
         <view v-if="!isV13" @click="!isLoggingIn && (agreementChecked = !agreementChecked)" role="checkbox" :aria-checked="agreementChecked" class="agreement-row flex ai-center jc-center footer" style="bottom: 100rpx">
           <view :class="['agreement-checkbox', { checked: agreementChecked }]">
             <text v-if="agreementChecked" class="agreement-checkmark">✓</text>

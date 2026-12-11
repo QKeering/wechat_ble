@@ -28,12 +28,12 @@ const guardians = ref<FamilyGuardian[]>([]);
 const invites = ref<FamilyInvite[]>([]);
 const hasDeviceBinding = computed(() => hasBoundRingIdentity(device.value));
 const pendingInviteCount = computed(() => invites.value.filter((item) => Number(item.status) === 0 && (item.direction === 'received' || item.isReceived === true)).length);
-const sharingText=computed(()=>!guardiansReady.value?'共享状态尚未核对':guardians.value.length?`已关联${guardians.value.length}位家人，共享项目请到管理页核对`:'当前没有已确认的共享关系');
+const sharingText=computed(()=>!guardiansReady.value?t('共享状态尚未核对'):guardians.value.length?t('已关联{count}位家人，共享项目请到管理页核对', { count: guardians.value.length }):t('当前没有已确认的共享关系'));
 const lastSyncText=computed(()=>elderSyncText(device.value));
 const batteryText=computed(()=>elderBatteryText(device.value));
 const metrics=computed(()=>elderMetricRows(vital.value,sleep.value,motion.value,deviceReady.value,hasDeviceBinding.value,batteryText.value));
-const todayStatus=computed(()=>!user.token?'登录后查看记录':metrics.value.some(item=>item.status==='已记录')?'已有记录可查看':'健康记录待核对');
-const statusClass=computed(()=>todayStatus.value==='已有记录可查看'?'good':'warn');
+const todayStatus=computed(()=>!user.token?t('登录后查看记录'):metrics.value.some(item=>item.recorded)?t('已有记录可查看'):t('健康记录待核对'));
+const statusClass=computed(()=>metrics.value.some(item=>item.recorded)?'good':'warn');
 const fetchData=async()=>{
  const id=++readRevision,session=owner();loading.value=true;deviceReady.value=false;guardiansReady.value=false;
  if(!user.token){vital.value=null;sleep.value=null;motion.value=null;device.value=null;guardians.value=[];invites.value=[];loading.value=false;return;}
@@ -98,28 +98,28 @@ onPullDownRefresh(async () => {
 
     <view class="status" :class="statusClass">
       <view class="hello">{{ t('您好') }}</view>
-      <view class="status-title">{{ loading ? '正在读取已有记录' : todayStatus }}</view>
-      <view class="status-sub">{{ !deviceReady ? '绑定状态尚未核对' : hasDeviceBinding ? '设备已绑定，连接和同步请到设备页核对' : '当前未读取到绑定设备' }}</view>
+      <view class="status-title">{{ loading ? t('正在读取已有记录') : todayStatus }}</view>
+      <view class="status-sub">{{ !deviceReady ? t('绑定状态尚未核对') : hasDeviceBinding ? t('设备已绑定，连接和同步请到设备页核对') : t('当前未读取到绑定设备') }}</view>
       <view class="device-line">
         <view>{{ lastSyncText }}</view>
         <view>{{ batteryText }}</view>
       </view>
       <view class="share-line">{{ sharingText }}</view>
       <view v-if="pendingInviteCount > 0" class="invite-alert" @click="callChild">
-        有 {{ pendingInviteCount }} 个家人邀请待处理，点这里查看
+        {{ t('有 {count} 个家人邀请待处理，点这里查看', { count: pendingInviteCount }) }}
       </view>
     </view>
 
     <view class="sync-action">
       <uv-button
-        :text="!user.token ? '登录后查看设备' : !deviceReady ? '重新读取设备状态' : hasDeviceBinding ? '核对设备与同步' : '查看设备绑定说明'"
+        :text="!user.token ? t('登录后查看设备') : !deviceReady ? t('重新读取设备状态') : hasDeviceBinding ? t('核对设备与同步') : t('查看设备绑定说明')"
         :color="hasDeviceBinding ? '#2E70FC' : '#9CA3AF'"
         :customStyle="{ height: '116rpx' }"
         :customTextStyle="{ fontSize: '40rpx', fontWeight: 800 }"
         @click="openMeasure"
       />
       <view class="sync-help">
-        {{ hasDeviceBinding ? '先到设备页核对连接、读取和上传状态。' : '设备由子女先绑定好后，您只需要佩戴并打开小程序。' }}
+        {{ hasDeviceBinding ? t('先到设备页核对连接、读取和上传状态。') : t('设备由子女先绑定好后，您只需要佩戴并打开小程序。') }}
       </view>
     </view>
 
@@ -135,10 +135,10 @@ onPullDownRefresh(async () => {
     </view>
 
     <view class="action-grid">
-      <uv-button text="家人邀请" color="#16A34A" :customStyle="{ height: '100rpx' }" :customTextStyle="{ fontSize: '34rpx' }" @click="callChild" />
-      <uv-button text="共享管理" color="#E8F0FF" :customStyle="{ height: '100rpx' }" :customTextStyle="{ color: '#2E70FC', fontSize: '34rpx' }" @click="openShareManage" />
+      <uv-button :text="t('家人邀请')" color="#16A34A" :customStyle="{ height: '100rpx' }" :customTextStyle="{ fontSize: '34rpx' }" @click="callChild" />
+      <uv-button :text="t('共享管理')" color="#E8F0FF" :customStyle="{ height: '100rpx' }" :customTextStyle="{ color: '#2E70FC', fontSize: '34rpx' }" @click="openShareManage" />
       <view class="action-wide">
-        <uv-button text="我的设备" color="#FFFFFF" :customStyle="{ height: '100rpx', border: '2rpx solid #BFDBFE' }" :customTextStyle="{ color: '#1D4ED8', fontSize: '34rpx', fontWeight: 800 }" @click="openDevice" />
+        <uv-button :text="t('我的设备')" color="#FFFFFF" :customStyle="{ height: '100rpx', border: '2rpx solid #BFDBFE' }" :customTextStyle="{ color: '#1D4ED8', fontSize: '34rpx', fontWeight: 800 }" @click="openDevice" />
       </view>
     </view>
 
@@ -147,12 +147,12 @@ onPullDownRefresh(async () => {
         <view class="sharing-title">{{ t('家人共享状态') }}</view>
         <uv-icon name="arrow-right" color="#9CA3AF" size="18"></uv-icon>
       </view>
-      <view v-if="guardians.length === 0" class="sharing-desc">{{guardiansReady?'当前没有已确认的共享关系。':'共享状态尚未核对，请到共享管理页查看。'}}</view>
+      <view v-if="guardians.length === 0" class="sharing-desc">{{guardiansReady?t('当前没有已确认的共享关系。'):t('共享状态尚未核对，请到共享管理页查看。')}}</view>
       <view v-for="guardian in guardians" :key="guardian.memberId" class="guardian-row">
-        <view class="guardian-avatar">{{ (guardian.guardianName || guardian.guardianPhoneMasked || '家').slice(0, 1) }}</view>
+        <view class="guardian-avatar">{{ (guardian.guardianName || guardian.guardianPhoneMasked || t('家')).slice(0, 1) }}</view>
         <view class="guardian-info">
-          <view class="guardian-name">{{ guardian.guardianName || guardian.guardianPhoneMasked || '家人' }}</view>
-          <view class="guardian-desc">{{guardianSharingState(guardian)}}；共享项目以管理页当前授权为准</view>
+          <view class="guardian-name">{{ guardian.guardianName || guardian.guardianPhoneMasked || t('家人') }}</view>
+          <view class="guardian-desc">{{guardianSharingState(guardian)}}；{{ t('共享项目以管理页当前授权为准') }}</view>
         </view>
       </view>
     </view>

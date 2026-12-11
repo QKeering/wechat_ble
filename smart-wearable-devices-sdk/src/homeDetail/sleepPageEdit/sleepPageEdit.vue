@@ -104,14 +104,14 @@ onLoad((options) => {
       <l-drag :list="list" @change="change" :column="1">
         <template #grid="{ active, content }">
           <view class="flex jc-between ai-center pb-35 border-b w-full">
-            <text>{{ content.name }}</text>
+            <text>{{ t(content.name) }}</text>
             <uv-switch v-model="form[content.value]" inactive-color="#f3f4f6" active-color="#2e70fc"></uv-switch>
           </view>
         </template>
       </l-drag>
     </view>
     <view class="purchase-section p-30">
-      <uv-button @click="handleOk" text="保存" shape="circle" color="#2e70fc"></uv-button>
+      <uv-button @click="handleOk" :text="t('保存')" shape="circle" color="#2e70fc"></uv-button>
       <uv-safe-bottom></uv-safe-bottom>
     </view>
   </view>

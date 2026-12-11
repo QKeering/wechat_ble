@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '@/pagesA/mines/i18n/pack';
 import { ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { useDisplayPreferences } from '@/appearance/displayPreferences';
@@ -6,9 +7,11 @@ const {displayStyle,motionClass}=useDisplayPreferences();
 import V13Header from '@/appearance/V13Header.vue';
 import V2XiaoqingManage from './components/V2XiaoqingManage.vue';
 import { useAppearance } from '@/appearance/useAppearance';
+import { useI18n } from '@/i18n';
 import type { AppearanceTemplate } from '@/appearance/preferences';
 
 const { template, applyTemplate } = useAppearance();
+const { t } = useI18n();
 const selected = ref<AppearanceTemplate>(template.value);
 const saving = ref(false);
 const dirty=ref(false);
@@ -23,36 +26,36 @@ const save = () => {
   try {
     applyTemplate(selected.value);
     dirty.value=false;
-    uni.showToast({ title: '外观已切换', icon: 'success' });
+    uni.showToast({ title: t('外观已切换'), icon: 'success' });
     back();
   } catch {
-    uni.showToast({ title: '外观保存失败，请重试', icon: 'none' });
+    uni.showToast({ title: t('外观保存失败，请重试'), icon: 'none' });
   } finally { saving.value = false; }
 };
 </script>
 
 <template>
   <view :style="displayStyle" :class="motionClass" class="v13-page appearance-page">
-    <V13Header title="形象与显示" back :back-action="back" />
+    <V13Header :title="t('形象与显示')" back :back-action="back" />
     <view class="v13-content">
-      <text class="v13-heading">选一个喜欢的日常</text>
-      <text class="v13-copy">两套外观，同一份健康记录。随时可以切换回来。</text>
-      <view class="appearance-options" role="radiogroup" aria-label="小程序外观模板">
-        <view id="appearance-classic" class="appearance-option" :class="{ 'appearance-option--selected': selected === 'classic' }" role="radio" :aria-checked="selected === 'classic'" aria-label="经典外观" @tap="chooseTemplate('classic')">
-          <view class="appearance-preview appearance-preview--classic"><image class="appearance-preview__background" src="/static/images/bg01.png" mode="aspectFill" /><text class="appearance-preview__title">感知</text><view class="appearance-preview__card"><text>睡眠</text><text class="appearance-preview__placeholder">你的睡眠记录</text></view><view class="appearance-preview__card"><text>活动与生命体征</text></view></view>
-          <view class="appearance-option__label"><text>经典外观</text><uv-icon :name="selected === 'classic' ? 'checkmark-circle-fill' : 'checkmark-circle'" :color="selected === 'classic' ? '#2459B8' : '#586A7D'" size="22" /></view>
-          <text class="appearance-option__caption">熟悉的卡片与布局</text><text v-if="template === 'classic'" class="appearance-option__current">当前使用</text>
+      <text class="v13-heading">{{ t('选一个喜欢的日常') }}</text>
+      <text class="v13-copy">{{ t('两套外观，同一份健康记录。随时可以切换回来。') }}</text>
+      <view class="appearance-options" role="radiogroup" :aria-label="t('小程序外观模板')">
+        <view id="appearance-classic" class="appearance-option" :class="{ 'appearance-option--selected': selected === 'classic' }" role="radio" :aria-checked="selected === 'classic'" :aria-label="t('经典外观')" @tap="chooseTemplate('classic')">
+          <view class="appearance-preview appearance-preview--classic"><image class="appearance-preview__background" src="/static/images/bg01.png" mode="aspectFill" /><text class="appearance-preview__title">{{ t('感知') }}</text><view class="appearance-preview__card"><text>{{ t('睡眠') }}</text><text class="appearance-preview__placeholder">{{ t('你的睡眠记录') }}</text></view><view class="appearance-preview__card"><text>{{ t('活动与生命体征') }}</text></view></view>
+          <view class="appearance-option__label"><text>{{ t('经典外观') }}</text><uv-icon :name="selected === 'classic' ? 'checkmark-circle-fill' : 'checkmark-circle'" :color="selected === 'classic' ? '#2459B8' : '#586A7D'" size="22" /></view>
+          <text class="appearance-option__caption">{{ t('熟悉的卡片与布局') }}</text><text v-if="template === 'classic'" class="appearance-option__current">{{ t('当前使用') }}</text>
         </view>
-        <view id="appearance-v13" class="appearance-option" :class="{ 'appearance-option--selected': selected === 'v13' }" role="radio" :aria-checked="selected === 'v13'" aria-label="轻刻 V.2 外观" @tap="chooseTemplate('v13')">
-          <view class="appearance-preview appearance-preview--v13"><view class="appearance-preview__lake"><image class="appearance-preview__background" src="/static/appearance-v13/morning-lake.jpg" mode="aspectFill" /><text class="appearance-preview__title">轻刻</text><text class="appearance-preview__lake-copy">从昨晚，到今天</text></view><text class="appearance-preview__question">今天感觉怎么样？</text><text class="appearance-preview__small">给身体，多一点关注</text></view>
-          <view class="appearance-option__label"><text>轻刻 V.2</text><uv-icon :name="selected === 'v13' ? 'checkmark-circle-fill' : 'checkmark-circle'" :color="selected === 'v13' ? '#2459B8' : '#586A7D'" size="22" /></view>
-          <text class="appearance-option__caption">晨间湖面 · 留白与轻阅读</text><text v-if="template === 'v13'" class="appearance-option__current">当前使用</text>
+        <view id="appearance-v13" class="appearance-option" :class="{ 'appearance-option--selected': selected === 'v13' }" role="radio" :aria-checked="selected === 'v13'" :aria-label="t('轻刻 V.2 外观')" @tap="chooseTemplate('v13')">
+          <view class="appearance-preview appearance-preview--v13"><view class="appearance-preview__lake"><image class="appearance-preview__background" src="/static/appearance-v13/morning-lake.jpg" mode="aspectFill" /><text class="appearance-preview__title">{{ t('轻刻') }}</text><text class="appearance-preview__lake-copy">{{ t('从昨晚，到今天') }}</text></view><text class="appearance-preview__question">{{ t('今天感觉怎么样？') }}</text><text class="appearance-preview__small">{{ t('给身体，多一点关注') }}</text></view>
+          <view class="appearance-option__label"><text>{{ t('轻刻 V.2') }}</text><uv-icon :name="selected === 'v13' ? 'checkmark-circle-fill' : 'checkmark-circle'" :color="selected === 'v13' ? '#2459B8' : '#586A7D'" size="22" /></view>
+          <text class="appearance-option__caption">{{ t('晨间湖面 · 留白与轻阅读') }}</text><text v-if="template === 'v13'" class="appearance-option__current">{{ t('当前使用') }}</text>
         </view>
       </view>
-      <text class="v13-copy appearance-note">预览仅展示外观。切换后保留账号、戒指连接与健康数据；本机记住你的选择。</text>
-      <V2XiaoqingManage appearance/><text class="v13-copy">三个形象，同一个小轻。形象选择不改变服务资格、资料范围或长期记忆。</text>
-      <button class="display-entry" @tap="openDisplay">文字大小与减少动态 ›</button>
-      <button class="appearance-save" :disabled="saving" @tap="save">{{ selected === template ? '使用当前外观' : '使用此外观' }}</button>
+      <text class="v13-copy appearance-note">{{ t('预览仅展示外观。切换后保留账号、戒指连接与健康数据；本机记住你的选择。') }}</text>
+      <V2XiaoqingManage appearance/><text class="v13-copy">{{ t('三个形象，同一个小轻。形象选择不改变服务资格、资料范围或长期记忆。') }}</text>
+      <button class="display-entry" @tap="openDisplay">{{ t('文字大小与减少动态 ›') }}</button>
+      <button class="appearance-save" :disabled="saving" @tap="save">{{ selected === template ? t('使用当前外观') : t('使用此外观') }}</button>
     </view>
   </view>
 </template>

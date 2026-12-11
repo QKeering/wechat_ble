@@ -96,38 +96,34 @@ const heartRateIcon = computed(() => {
   // 默认返回normal
   return '/static/images/homeDetail/normal.png';
 });
+const oxyGenStatus = computed(() => {
+  const level = oxyGen.value;
+  if (!Number.isFinite(level) || level <= 0) return 'none';
+  if (level < 85) return 'severe';
+  if (level >= 85 && level <= 89) return 'moderate';
+  if (level >= 90 && level <= 94) return 'mild';
+  // 正常血氧
+  return 'normal';
+});
 const oxyGenText = computed(() => {
-  const oxygenLevel = oxyGen.value;
-  if (!Number.isFinite(oxygenLevel) || oxygenLevel <= 0) return '\u6682\u65e0';
-  // 重度缺氧 - 血氧过低（低于85%）
-  if (oxygenLevel < 85) {
-    return '严重缺氧';
-  }
-  // 中度缺氧 - 血氧偏低（85%-89%）
-  else if (oxygenLevel >= 85 && oxygenLevel <= 89) {
-    return '中度缺氧';
-  }
-  // 轻度缺氧 - 血氧偏低（90%-94%）
-  else if (oxygenLevel >= 90 && oxygenLevel <= 94) {
-    return '轻度缺氧';
-  }
-  // 正常血氧 - 正常范围（95%-100%）
-  else if (oxygenLevel >= 95 && oxygenLevel <= 100) {
-    return '正常';
-  }
-
-  // 默认返回正常
-  return '正常';
+  const labelMap: Record<string, string> = {
+    none: t('暂无'),
+    severe: t('严重缺氧'),
+    moderate: t('中度缺氧'),
+    mild: t('轻度缺氧'),
+    normal: t('正常')
+  };
+  return labelMap[oxyGenStatus.value];
 });
 const statusClass = computed(() => {
-  const classMap = {
-    严重缺氧: 'status-bad',
-    中度缺氧: 'status-bad',
-    轻度缺氧: 'status-normal',
-    正常: 'status-good',
-    暂无: 'status-normal'
+  const classMap: Record<string, string> = {
+    severe: 'status-bad',
+    moderate: 'status-bad',
+    mild: 'status-normal',
+    normal: 'status-good',
+    none: 'status-normal'
   };
-  return classMap[oxyGenText.value] || 'status-good';
+  return classMap[oxyGenStatus.value] || 'status-good';
 });
 const change = async (index: number) => {
   current.value = index;

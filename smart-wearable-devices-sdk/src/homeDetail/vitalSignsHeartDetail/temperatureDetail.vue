@@ -30,11 +30,10 @@ const getVitalDetailSilentRequestConfig = (): HistoryPageSilentRequestConfig => 
 const chartRefT = ref<any>(null);
 
 // 滑动日期相关
-const list = ref<string[]>(['日', '周', '月']);
+const list = computed(() => [t('日'), t('周'), t('月')]);
 const current = ref<number>(0);
 const currentName = ref('day');
 const currentList = ref<string[]>(['day', 'week', 'month']);
-list.value = ['日', '周', '月'];
 const offset = ref<number>(0);
 
 const scrollTop = ref<number>(0);
@@ -46,8 +45,8 @@ const temperature = ref(0);
 const currentDate = ref(new Date());
 
 const heartRateList = ref([
-  { label: '平均皮肤温度', value: '43' },
-  { label: '平均范围', value: '76' }
+  { label: t('平均皮肤温度'), value: '43' },
+  { label: t('平均范围'), value: '76' }
 ]);
 
 const heartRateObj = ref<heartRateDetail>({});
@@ -104,33 +103,32 @@ const temperatureIcon = computed(() => {
   // 默认返回normal
   return '/static/images/homeDetail/normal.png';
 });
-const temperatureText = computed(() => {
+const temperatureStatus = computed(() => {
   const temp = temperature.value;
-  if (!Number.isFinite(temp) || temp <= 0) return '暂无';
-
-  // 低体温 - 体温过低
-  if (temp < 36) {
-    return '偏低';
-  }
-  // 正常体温 - 正常范围
-  else if (temp >= 36 && temp <= 37.5) {
-    return '正常';
-  }
-  // 高体温 - 体温过高
-  else if (temp > 37.5) {
-    return '偏高';
-  }
-
-  // 默认返回正常
-  return '正常';
+  if (!Number.isFinite(temp) || temp <= 0) return 'unknown';
+  // 低体温
+  if (temp < 36) return 'low';
+  // 高体温
+  if (temp > 37.5) return 'high';
+  // 正常范围
+  return 'normal';
+});
+const temperatureText = computed(() => {
+  const labelMap: Record<string, string> = {
+    unknown: t('暂无'),
+    low: t('偏低'),
+    normal: t('正常'),
+    high: t('偏高')
+  };
+  return labelMap[temperatureStatus.value];
 });
 const statusClass = computed(() => {
   const classMap: Record<string, string> = {
-    偏低: 'status-bad',
-    正常: 'status-good',
-    偏高: 'status-normal'
+    low: 'status-bad',
+    normal: 'status-good',
+    high: 'status-normal'
   };
-  return classMap[temperatureText.value] || 'status-good';
+  return classMap[temperatureStatus.value] || 'status-good';
 });
 const change = async (index: number) => {
   current.value = index;
@@ -168,7 +166,7 @@ const nextDay = async () => {
       initChart(chartRefT.value.chartRef);
     }
   } else {
-    (uni as any).$uv.toast('不能导航到未来的日期');
+    (uni as any).$uv.toast(t('不能导航到未来的日期'));
   }
 };
 const getProcessedOption = () => {
@@ -309,8 +307,8 @@ const getTemperatureDetail = async () => {
   if (res) {
     heartRateObj.value = res;
     heartRateList.value = [
-      { label: '平均皮肤温度', value: formatTemperatureDisplayMetric(heartRateObj.value.avgValue, '--') },
-      { label: '平均范围', value: formatTemperatureRangeDisplayMetric(heartRateObj.value.avgValueRange, '--') }
+      { label: t('平均皮肤温度'), value: formatTemperatureDisplayMetric(heartRateObj.value.avgValue, '--') },
+      { label: t('平均范围'), value: formatTemperatureRangeDisplayMetric(heartRateObj.value.avgValueRange, '--') }
     ];
     chartData.value = heartRateObj.value.chartData || [];
     const latestPoint = [...chartData.value].reverse().find((item) => normalizeTemperatureDisplay(item.value) > 0);
@@ -318,8 +316,8 @@ const getTemperatureDetail = async () => {
       heartRateObj.value.newValue ?? latestPoint?.value ?? heartRateObj.value.avgValue ?? (requestedType === 'day' ? temperature.value : undefined)
     );
     heartRateList.value = [
-      { label: '平均皮肤温度', value: formatTemperatureDisplayMetric(heartRateObj.value.avgValue, '--') },
-      { label: '平均范围', value: formatTemperatureRangeDisplayMetric(heartRateObj.value.avgValueRange, '--') }
+      { label: t('平均皮肤温度'), value: formatTemperatureDisplayMetric(heartRateObj.value.avgValue, '--') },
+      { label: t('平均范围'), value: formatTemperatureRangeDisplayMetric(heartRateObj.value.avgValueRange, '--') }
     ];
   }
 };
@@ -328,7 +326,7 @@ const leftClick = () => {
 };
 onLoad(async (options) => {
   if (isCurrentRwRing()) {
-    uni.showToast({ title: '当前 RW 戒指不支持体温测量', icon: 'none' });
+    uni.showToast({ title: t('当前 RW 戒指不支持体温测量'), icon: 'none' });
     uni.navigateBack();
     return;
   }
@@ -389,7 +387,7 @@ onUnload(() => {
       <view class="mt-30">
         <homeHeartChart
           ref="chartRefT"
-          card-title="指标数据"
+          :card-title="t('指标数据')"
           :stats="heartRateList"
           :showRigntBox="false"
           :showChartTitle="false"

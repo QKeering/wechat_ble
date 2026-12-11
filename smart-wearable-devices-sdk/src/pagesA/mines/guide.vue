@@ -57,7 +57,7 @@ const displayedQuestionItems = computed(() => {
 });
 
 const openDetail = (item: FqaGuidItem | LocalGuideItem) => {
-  const title = encodeURIComponent(item.title || '使用指南');
+  const title = encodeURIComponent(t(item.title || '使用指南'));
   if ('local' in item && item.local) {
     (uni as any).$uv.route(`/pagesA/mines/detail?local=${item.id}&title=${title}`);
     return;
@@ -92,12 +92,12 @@ onLoad(async () => {
       @click="openDetail(item)"
       class="bg-white p-40 r-50 flex jc-between ai-center mb-30"
     >
-      <view class="fs-36">{{ item.title }}</view>
+      <view class="fs-36">{{ t(item.title) }}</view>
       <uv-icon name="arrow-right" color="#010101" size="14"></uv-icon>
     </view>
     <view v-if="!loading && guideList.length === 0" class="fallback-card">
       <view v-for="(item, index) in fallbackGuideItems" :key="item" class="fallback-item">
-        {{ index + 1 }}. {{ item }}
+        {{ index + 1 }}. {{ t(item) }}
       </view>
     </view>
 
@@ -107,7 +107,7 @@ onLoad(async () => {
       @click="openDetail(item)"
       class="bg-white p-40 r-50 flex jc-between ai-center mb-30"
     >
-      <view class="fs-36">{{ item.title }}</view>
+      <view class="fs-36">{{ t(item.title) }}</view>
       <uv-icon name="arrow-right" color="#010101" size="14"></uv-icon>
     </view>
 

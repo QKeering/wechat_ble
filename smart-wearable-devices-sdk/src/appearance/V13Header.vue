@@ -2,6 +2,8 @@
 import { ref } from 'vue';
 import { onShow, onResize } from '@dcloudio/uni-app';
 import { readHeaderGeometry } from './headerGeometry';
+import { useI18n } from '@/i18n';
+const { t } = useI18n();
 const props = defineProps<{ title: string; inverse?: boolean; back?: boolean; backAction?: () => void }>();
 const goBack = () => props.backAction ? props.backAction() : uni.navigateBack();
 const geometry = ref(readHeaderGeometry(uni));
@@ -13,7 +15,7 @@ onResize(refreshGeometry);
 <template>
   <view class="v13-header" :class="{ 'v13-header--inverse': inverse }" :style="{ paddingTop: `${geometry.statusHeight}px`, paddingRight: `${geometry.capsuleInset}px` }">
     <view class="v13-header__line" :style="{ minHeight: `${geometry.lineHeight}px` }">
-      <view v-if="back" class="v13-header__back" role="button" aria-label="返回" @tap="goBack"><uv-icon name="arrow-left" :color="inverse ? '#ffffff' : '#102640'" size="22" /></view>
+      <view v-if="back" class="v13-header__back" role="button" :aria-label="t('返回')" @tap="goBack"><uv-icon name="arrow-left" :color="inverse ? '#ffffff' : '#102640'" size="22" /></view>
       <text class="v13-header__title">{{ title }}</text>
     </view>
   </view>

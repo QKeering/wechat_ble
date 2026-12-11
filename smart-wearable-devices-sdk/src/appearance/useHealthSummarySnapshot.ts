@@ -3,6 +3,7 @@ import { getHealthSummary } from '@/common/api/heatlthSummary';
 import { useUserStore } from '@/stores/user';
 import type { HabitAnalysisData } from '@/types/api/healthSummary';
 import { localDate } from './useBodyRecords';
+import { t } from '@/i18n';
 
 const CACHE_MAX_AGE_MS = 5 * 60 * 1000;
 /** A cache is a dated, bounded fallback, not an alternate scoring source. */
@@ -48,7 +49,7 @@ export const useHealthSummarySnapshot = () => {
       return true;
     }).catch(() => {
       if (!disposed && request === version && identity() === requestKey) {
-        error.value = summary.value ? '报告更新失败，仍显示下方时间已加载的记录，点击重试' : '生活习惯报告暂未加载，点击重试';
+        error.value = summary.value ? t('报告更新失败，仍显示下方时间已加载的记录，点击重试') : t('生活习惯报告暂未加载，点击重试');
       }
       return false;
     }).finally(() => { if (request === version) { loading.value = false; pending = null; } });

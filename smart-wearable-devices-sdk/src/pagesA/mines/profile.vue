@@ -67,49 +67,49 @@ const handleAvatarError = () => {
 };
 const profileFields = computed(() => [
   {
-    label: '昵称',
+    label: t('昵称'),
     value: userInfo.value.nickName || t('未填写'),
     editable: true,
     key: 'nickName'
   },
   {
-    label: '生日',
+    label: t('生日'),
     value: userInfo.value.birthday || t('未填写'),
     editable: true,
     key: 'birthday'
   },
   {
-    label: '性别',
+    label: t('性别'),
     value: userInfo.value.sex == '0' ? t('男') : userInfo.value.sex == '1' ? t('女') : t('未知'),
     editable: true,
     key: 'sex'
   },
   {
-    label: '身高',
+    label: t('身高'),
     value: userInfo.value.height ? t('{value}厘米', { value: userInfo.value.height }) : t('未填写'),
     editable: true,
     key: 'height'
   },
   {
-    label: '体重',
+    label: t('体重'),
     value: userInfo.value.weight ? t('{value}公斤', { value: userInfo.value.weight }) : t('未填写'),
     editable: true,
     key: 'weight'
   },
   {
-    label: '腰围',
+    label: t('腰围'),
     value: userInfo.value.waist ? t('{value}厘米', { value: userInfo.value.waist }) : t('未填写'),
     editable: true,
     key: 'waist'
   },
   {
-    label: '身体测量时间',
+    label: t('身体测量时间'),
     value: userStore.userInfo.profileMeasuredAt ? String(userStore.userInfo.profileMeasuredAt).slice(0, 16).replace('T', ' ') : t('未填写'),
     key: 'profileMeasuredAt', editable: true
   },
   {
     label: 'ID',
-    value: IP.value || '未分配',
+    value: IP.value || t('未分配'),
     editable: false,
     key: 'id'
   }
@@ -292,20 +292,20 @@ const handleClick = (item) => {
   if (item.key === 'profileMeasuredAt') { measurementDatePicker.value.open(); return; }
   if (item.key === 'waist') {
     uni.showModal({
-      title: '腰围（厘米）', editable: true,
+      title: t('腰围（厘米）'), editable: true,
       content: userInfo.value.waist ? String(userInfo.value.waist) : '',
-      placeholderText: '40—200，最多一位小数',
+      placeholderText: t('40—200，最多一位小数'),
       success: async (res) => {
         if (!res.confirm) return;
         const raw = String(res.content || '').trim();
         const waist = Number(raw);
         if (!/^\d+(\.\d)?$/.test(raw) || waist < 40 || waist > 200) {
-          uni.showToast({ title: '请输入40—200厘米，最多一位小数', icon: 'none' }); return;
+          uni.showToast({ title: t('请输入40—200厘米，最多一位小数'), icon: 'none' }); return;
         }
         try {
           await userStore.refreshUserInfo({ waist });
           userInfo.value.waist = waist;
-        } catch (_) { uni.showToast({ title: '腰围保存失败，请重试', icon: 'none' }); }
+        } catch (_) { uni.showToast({ title: t('腰围保存失败，请重试'), icon: 'none' }); }
       }
     });
     return;
@@ -352,7 +352,7 @@ const handleClick = (item) => {
 const measurementDatePicker = ref(null);
 const confirmMeasurementDate = async (e) => {
   try { await userStore.refreshUserInfo({ profileMeasuredAt: new Date(e.value).toISOString() }); }
-  catch (_) { uni.showToast({ title: '测量日期保存失败', icon: 'none' }); }
+  catch (_) { uni.showToast({ title: t('测量日期保存失败'), icon: 'none' }); }
 };
 const datetimePicker = ref(null);
 const value = ref(new Date());
@@ -404,13 +404,13 @@ const confirm = async (e) => {
           <view class="info-value flex ai-center">
             <view class="text-ellipsis">{{ item.value }}</view>
             <view class="ml-20" v-if="item.editable !== false">
-              <uv-icon :name="item.label == '昵称' ? 'arrow-right' : 'arrow-down'" color="#010101" size="14"></uv-icon>
+              <uv-icon :name="item.key === 'nickName' ? 'arrow-right' : 'arrow-down'" color="#010101" size="14"></uv-icon>
             </view>
           </view>
         </view>
       </view>
       <view class="info-note fs-24 t-979797">
-        注: 性别、身高、体重、腰围和出生日期将用于个性化计算您的卡消耗量和运动时的心率范围等指标。我们尊重您的隐私和数据安全，这些信息仅用于为您提供更加准确的数据。
+        {{ t('注: 性别、身高、体重、腰围和出生日期将用于个性化计算您的卡消耗量和运动时的心率范围等指标。我们尊重您的隐私和数据安全，这些信息仅用于为您提供更加准确的数据。') }}
       </view>
     </view>
 
@@ -433,7 +433,7 @@ const confirm = async (e) => {
       <uv-safe-bottom></uv-safe-bottom>
     </view>
 
-    <uv-datetime-picker ref="measurementDatePicker" :minDate="minDate" :maxDate="maxDate" v-model="value" mode="datetime" @confirm="confirmMeasurementDate" title="实际身体测量时间" confirmColor="#2e70fc"></uv-datetime-picker>
+    <uv-datetime-picker ref="measurementDatePicker" :minDate="minDate" :maxDate="maxDate" v-model="value" mode="datetime" @confirm="confirmMeasurementDate" :title="t('实际身体测量时间')" confirmColor="#2e70fc"></uv-datetime-picker>
     <uv-datetime-picker ref="datetimePicker" :minDate="minDate" :maxDate="maxDate" v-model="value" mode="date" @confirm="confirmDate" confirmColor="#2e70fc"></uv-datetime-picker>
     <uv-picker ref="picker" :columns="columns" @confirm="confirm" :title="type == 'height' ? t('请选择身高(厘米)') : t('请选择体重(公斤)')" confirmColor="#2e70fc"></uv-picker>
   </view>

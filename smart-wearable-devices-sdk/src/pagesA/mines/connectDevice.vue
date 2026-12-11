@@ -83,28 +83,28 @@ const showBluetoothPrivacyPrompt = () => {
   bluetoothPrivacyPromptShown = true;
   uni.showModal({
     title: t('需要隐私授权'),
-    content: `${BLUETOOTH_PRIVACY_REQUIRED_HINT}。如未出现授权窗口，请重新进入小程序后再试。`,
+    content: t('{hint}。如未出现授权窗口，请重新进入小程序后再试。', { hint: t(BLUETOOTH_PRIVACY_REQUIRED_HINT) }),
     showCancel: false,
     confirmText: t('我知道了')
   });
 };
 
 const picker = ref<any>(null);
-const columns = ref([['全部']]);
+const columns = ref([[t('全部')]]);
 const type = ref<string[]>([]);
 const selectedTypeLabel = ref('');
 const tx = (...codes: number[]) => String.fromCharCode(...codes);
-const copy = {
-  all: tx(20840, 37096),
-  searchResult: tx(25628, 32034, 32467, 26524),
-  specifiedModel: tx(25351, 23450, 22411, 21495),
-  connect: tx(36830, 25509),
-  cancel: tx(21462, 28040),
-  unknownDevice: tx(26032, 35774, 22791),
-  bindNewDevice: tx(26159, 21542, 32465, 23450, 26032, 35774, 22791),
-  noDeviceTip: `1. ${tx(26410, 26816, 27979, 21040, 30446, 26631, 35774, 22791, 65292, 35831, 28857, 20987, 37325, 26032, 25628, 32034, 12290)}`,
-  nearTip: `2. ${tx(35831, 30830, 35748, 25106, 25351, 24050, 24320, 26426, 24182, 38752, 36817, 25163, 26426, 12290)}`
-};
+const copy = computed(() => ({
+  all: t('全部'),
+  searchResult: t('搜索结果'),
+  specifiedModel: t('指定型号'),
+  connect: t('连接'),
+  cancel: t('取消'),
+  unknownDevice: t('新设备'),
+  bindNewDevice: t('是否绑定新设备'),
+  noDeviceTip: t('1. 未检测到目标设备，请点击重新搜索。'),
+  nearTip: t('2. 请确认戒指已开机并靠近手机。')
+}));
 
 const FALLBACK_DEVICE_MODEL_KEYS = ['L19', 'RW', 'SY03', 'SY15', 'BH3', 'S01', 'QK'];
 const normalizeModelSearchText = (value: unknown) =>
@@ -475,15 +475,15 @@ const scanBusinessDevices = (options: { force?: boolean; reason?: string; preser
     const privacyBlocked = isBluetoothPrivacyError(error) || isWechatBluetoothPrivacyScopeBlocked();
     const details = describeBleConnectionError(error);
     const message = privacyBlocked ? BLUETOOTH_PRIVACY_REQUIRED_HINT
-      : formatBleErrorMessage(error, '手机未能启动蓝牙搜索，请重试');
+      : formatBleErrorMessage(error, t('手机未能启动蓝牙搜索，请重试'));
     autoReconnectMessage.value = message;
     if (!scanErrorPromptVisible) {
       scanErrorPromptVisible = true;
       const code = details.errCode ?? details.errno ?? details.code;
       const rawMessage = String(details.errMsg || details.message || '').slice(0, 240);
       uni.showModal({
-        title: '蓝牙搜索启动失败',
-        content: [message, code !== undefined ? `错误码：${code}` : '', rawMessage ? `系统返回：${rawMessage}` : ''].filter(Boolean).join('\n'),
+        title: t('蓝牙搜索启动失败'),
+        content: [message, code !== undefined ? t('错误码：{code}', { code }) : '', rawMessage ? t('系统返回：{raw}', { raw: rawMessage }) : ''].filter(Boolean).join('\n'),
         showCancel: false,
         confirmText: t('我知道了'),
         complete: () => { scanErrorPromptVisible = false; }
@@ -758,10 +758,10 @@ const confirmConnect = async () => {
       const details = describeBleConnectionError(err);
       const code = details.errCode ?? details.errno ?? details.code;
       uni.showModal({
-        title: '连接未完成',
-        content: [errorMessage, code !== undefined ? `错误码：${code}` : ''].filter(Boolean).join('\n'),
+        title: t('连接未完成'),
+        content: [errorMessage, code !== undefined ? t('错误码：{code}', { code }) : ''].filter(Boolean).join('\n'),
         confirmText: t('重新搜索'),
-        cancelText: '关闭',
+        cancelText: t('关闭'),
         success: result => {
           if (!result.confirm || pageUnloaded) return;
           cancelConnect(true);
@@ -860,12 +860,12 @@ const openPicker = () => {
   picker.value.open();
 };
 const confirmType = (e: any) => {
-  if (e.value[0] == copy.all) {
+  if (e.value[0] == copy.value.all) {
     type.value = [];
-    selectedTypeLabel.value = copy.all;
+    selectedTypeLabel.value = copy.value.all;
   } else {
     type.value = e.value;
-    selectedTypeLabel.value = e.value[0] || copy.specifiedModel;
+    selectedTypeLabel.value = e.value[0] || copy.value.specifiedModel;
   }
   scanBusinessDevices({ force: true, reason: 'filter-change' });
 };
@@ -876,10 +876,10 @@ const loadDeviceModelsSafely = async () => {
     deviceModels.value = remoteModels;
     const remoteKeys = remoteModels.map((item) => item.modelKey || item.modelName).filter(Boolean);
     const mergedKeys = Array.from(new Set([...remoteKeys, ...FALLBACK_DEVICE_MODEL_KEYS]));
-    columns.value = [[copy.all, ...mergedKeys]];
+    columns.value = [[copy.value.all, ...mergedKeys]];
   } catch {
     deviceModels.value = [];
-    columns.value = [[copy.all, ...FALLBACK_DEVICE_MODEL_KEYS]];
+    columns.value = [[copy.value.all, ...FALLBACK_DEVICE_MODEL_KEYS]];
   }
 };
 
@@ -899,7 +899,7 @@ onLoad(async (query = {}) => {
   scanTarget.value = invalidQuery?'':target;
   scanTargetName.value = invalidQuery?'':name;
   directScan.value = !invalidQuery && (queryRecord.directScan === '1' || queryRecord.directScan === 'true');
-  if(invalidQuery)uni.showToast({title:'二维码信息无法识别，请重新扫码或手动搜索',icon:'none'});
+  if(invalidQuery)uni.showToast({title:t('二维码信息无法识别，请重新扫码或手动搜索'),icon:'none'});
   if (directScan.value && scanTarget.value) {
     autoReconnectStatus.value = 'connecting';
     autoReconnectMessage.value = '';
@@ -929,26 +929,26 @@ onUnload(() => {
 
 <template>
   <view class="p-30 bg-white min-h-screen" :class="[{ 'v13-page v13-subpage v13-mine-detail v13-connect': isV13 },isV13?motionClass:'']" :style="isV13?displayStyle:undefined">
-    <view v-if="isV13" class="connect-intro"><text class="connect-copy">戒指连接 · 按需权限</text><text class="connect-heading">先找到你的戒指，<br/>再由你确认连接。</text><text class="connect-copy">搜索前确认蓝牙权限。绑定、连接和同步分别反馈，不自动绑定未知设备。</text><button class="connect-primary" :aria-expanded="searchExplanation" @tap="searchExplanation=!searchExplanation">{{searchExplanation?'收起搜索说明':'查看搜索说明'}} {{searchExplanation?'⌃':'→'}}</button><text v-if="searchExplanation" class="connect-copy">保持戒指靠近手机，核对搜索结果中的名称与设备地址后再连接。搜索不到或连接失败不会删除已有历史；权限提示以手机实际返回为准。</text><button v-if="!searchRequested" class="connect-primary" :disabled="!boundInfoLoaded||boundInfoFailed" @tap="beginConnectionSearch">{{boundInfoLoaded?'开始搜索':'正在核对绑定信息…'}}</button><button class="connect-link" @tap="returnToDevices">返回设备管理</button><button class="connect-link" @tap="openPermissionHelp">权限被拒绝时 ›</button></view>
-    <view v-if="isV13&&boundInfoFailed" class="connect-copy">绑定信息读取失败，尚未开始搜索。<button class="connect-link" @tap="loadBoundInfo">重新读取绑定信息</button></view>
+    <view v-if="isV13" class="connect-intro"><text class="connect-copy">{{ t('戒指连接 · 按需权限') }}</text><text class="connect-heading">{{ t('先找到你的戒指，') }}<br/>{{ t('再由你确认连接。') }}</text><text class="connect-copy">{{ t('搜索前确认蓝牙权限。绑定、连接和同步分别反馈，不自动绑定未知设备。') }}</text><button class="connect-primary" :aria-expanded="searchExplanation" @tap="searchExplanation=!searchExplanation">{{searchExplanation?t('收起搜索说明'):t('查看搜索说明')}} {{searchExplanation?'⌃':'→'}}</button><text v-if="searchExplanation" class="connect-copy">{{ t('保持戒指靠近手机，核对搜索结果中的名称与设备地址后再连接。搜索不到或连接失败不会删除已有历史；权限提示以手机实际返回为准。') }}</text><button v-if="!searchRequested" class="connect-primary" :disabled="!boundInfoLoaded||boundInfoFailed" @tap="beginConnectionSearch">{{boundInfoLoaded?t('开始搜索'):t('正在核对绑定信息…')}}</button><button class="connect-link" @tap="returnToDevices">{{ t('返回设备管理') }}</button><button class="connect-link" @tap="openPermissionHelp">{{ t('权限被拒绝时 ›') }}</button></view>
+    <view v-if="isV13&&boundInfoFailed" class="connect-copy">{{ t('绑定信息读取失败，尚未开始搜索。') }}<button class="connect-link" @tap="loadBoundInfo">{{ t('重新读取绑定信息') }}</button></view>
     <view v-if="!isV13 && (!boundInfoLoaded || boundInfoFailed)" class="bound-reconnect-card r-50 p-40">
-      <view class="bound-title fs-40">{{ boundInfoFailed ? '暂未读取到设备信息' : '正在读取设备信息…' }}</view>
-      <view class="bound-desc fs-30 mt-20">{{ boundInfoFailed ? '请检查网络后重试，已有绑定和记录会保留。' : '读取完成后即可搜索或连接戒指。' }}</view>
-      <button v-if="boundInfoFailed" class="mt-30" @tap="loadBoundInfo">重新读取</button>
-      <button class="mt-20" @tap="returnToDevices">返回设备管理</button>
+      <view class="bound-title fs-40">{{ boundInfoFailed ? t('暂未读取到设备信息') : t('正在读取设备信息…') }}</view>
+      <view class="bound-desc fs-30 mt-20">{{ boundInfoFailed ? t('请检查网络后重试，已有绑定和记录会保留。') : t('读取完成后即可搜索或连接戒指。') }}</view>
+      <button v-if="boundInfoFailed" class="mt-30" @tap="loadBoundInfo">{{ t('重新读取') }}</button>
+      <button class="mt-20" @tap="returnToDevices">{{ t('返回设备管理') }}</button>
     </view>
     <template v-if="!isV13||searchRequested">
     <view v-if="showBoundReconnect" class="bound-reconnect-card r-50 p-40">
       <view class="bound-status-icon" :class="autoReconnectStatus"></view>
-      <view class="bound-title fs-40 mt-30">{{ autoReconnectTitle }}</view>
-      <view class="bound-desc fs-30 mt-20">{{ autoReconnectDesc }}</view>
+      <view class="bound-title fs-40 mt-30">{{ t(autoReconnectTitle) }}</view>
+      <view class="bound-desc fs-30 mt-20">{{ t(autoReconnectDesc) }}</view>
       <view class="bound-device mt-30">
         <view class="bound-device-name">{{ getRingBusinessDeviceName(boundInfo || {}) || copy.unknownDevice }}</view>
         <view class="bound-device-id mt-10">{{ getRingBusinessDeviceTail(boundInfo || {}) || '-' }}</view>
       </view>
       <view v-if="autoReconnectStatus === 'failed'" class="bound-actions flex jc-center mt-40">
         <uv-button
-          text="重试连接"
+          :text="t('重试连接')"
           shape="circle"
           :color="isV13 ? '#2459B8' : '#2E70FC'"
           :customTextStyle="{ 'font-size': '34rpx' }"
@@ -959,15 +959,15 @@ onUnload(() => {
     </view>
     <view v-else-if="isDirectScanMode" class="bound-reconnect-card r-50 p-40">
       <view class="bound-status-icon" :class="directScanStatusClass"></view>
-      <view class="bound-title fs-40 mt-30">{{ directScanTitle }}</view>
-      <view class="bound-desc fs-30 mt-20">{{ directScanDesc }}</view>
+      <view class="bound-title fs-40 mt-30">{{ t(directScanTitle) }}</view>
+      <view class="bound-desc fs-30 mt-20">{{ t(directScanDesc) }}</view>
       <view class="bound-device mt-30">
         <view class="bound-device-name">{{ scanTargetName || copy.unknownDevice }}</view>
         <view class="bound-device-id mt-10">{{ scanTarget }}</view>
       </view>
       <view v-if="!isScanning && !connecting" class="bound-actions flex jc-center mt-40">
         <uv-button
-          text="重新查找"
+          :text="t('重新查找')"
           shape="circle"
           :color="isV13 ? '#2459B8' : '#2E70FC'"
           :customTextStyle="{ 'font-size': '34rpx' }"
@@ -985,13 +985,13 @@ onUnload(() => {
     >
       <uv-image src="/static/images/mine/logo3.png" width="260rpx" height="260rpx" mode="aspectFit" observe-lazy-load></uv-image>
       <view class="loading-title-row flex ai-center jc-center">
-        <view class="loading-title fs-36">{{ isScanning ? '正在搜索戒指…' : '搜索已结束，点击重新搜索' }}</view>
+        <view class="loading-title fs-36">{{ isScanning ? t('正在搜索戒指…') : t('搜索已结束，点击重新搜索') }}</view>
         <view v-if="isScanning" class="loading-title-spinner">
           <uv-loading-icon mode="circle" :color="isV13 ? '#2459B8' : '#2E70FC'" size="22"></uv-loading-icon>
         </view>
       </view>
       <view class="loading-desc t-979797 mt-10">
-        {{ isScanning ? '正在查找附近可用戒指，请保持戒指靠近手机。' : '未找到目标设备时，请靠近戒指后点这里重新搜索。' }}
+        {{ isScanning ? t('正在查找附近可用戒指，请保持戒指靠近手机。') : t('未找到目标设备时，请靠近戒指后点这里重新搜索。') }}
       </view>
       <view v-if="!isScanning" class="retry-search-button mt-24" @click.stop="handleSearchAreaClick">{{ t('重新搜索') }}</view>
     </view>
@@ -1074,7 +1074,7 @@ onUnload(() => {
           ></uv-button>
           <view style="width: 30rpx"></view>
           <uv-button
-            :text="connecting ? '连接中...' : copy.connect"
+            :text="connecting ? t('连接中...') : copy.connect"
             shape="circle"
             :color="isV13 ? '#2459B8' : '#2E70FC'"
             :customTextStyle="{ 'font-size': '36rpx' }"

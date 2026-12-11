@@ -4,15 +4,16 @@ import { getSleepOverview, getMotionOverview, getVitalSign } from '@/common/api/
 import { getGoalInfo } from '@/common/api/user';
 import { useUserStore } from '@/stores/user';
 import { getSleepGoalMinutes } from '@/utils/goalSettings';
+import { t } from '@/i18n';
 
 export const localDate = () => {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 };
 const unwrap = (response:any) => {
-  if(!response||typeof response!=='object'||Array.isArray(response)||('code' in response&&![0,200].includes(response.code)))throw Error('身体记录返回异常');
+  if(!response||typeof response!=='object'||Array.isArray(response)||('code' in response&&![0,200].includes(response.code)))throw Error(t('身体记录返回异常'));
   const value='data' in response?response.data:'result' in response?response.result:response;
-  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('身体记录返回异常');
+  if(!value||typeof value!=='object'||Array.isArray(value))throw Error(t('身体记录返回异常'));
   return value;
 };
 
@@ -42,7 +43,7 @@ export const useBodyRecords = (initialDate=localDate()) => {
     const requestKey = key();
     if (!user.token) {
       version += 1; pending = null; owner = ''; clear();
-      loading.value = false; error.value = '登录后查看你的身体记录';
+      loading.value = false; error.value = t('登录后查看你的身体记录');
       return Promise.resolve();
     }
     if (pending?.key === requestKey) return pending.promise;
@@ -67,7 +68,7 @@ export const useBodyRecords = (initialDate=localDate()) => {
       if (results[3].status === 'fulfilled') goal.value = getSleepGoalMinutes(results[3].value);
       failed.value = { sleep: results[0].status === 'rejected', vital: results[1].status === 'rejected', activity: results[2].status === 'rejected', goal: results[3].status === 'rejected' };
       if (results.some(result => result.status === 'rejected')) {
-        error.value = '部分记录更新失败；已加载的数据保留，点击重试';
+        error.value = t('部分记录更新失败；已加载的数据保留，点击重试');
       }
     }).finally(() => {
       if (request === version) { loading.value = false; pending = null; }

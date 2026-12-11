@@ -27,17 +27,17 @@ const acceptDisabled = computed(() => (
 ))
 function goBack(){const fallback=()=>uni.redirectTo({url:'/pages/family/family',fail:()=>uni.switchTab({url:'/pages/mine/mine'})});try{if(getCurrentPages().length<=1){fallback();return;}uni.navigateBack({fail:fallback});}catch{fallback();}}
 
-function returnToFamily(){uni.redirectTo({url:'/pages/family/family',fail:()=>uni.showToast({title:'返回暂未完成，请重试',icon:'none'})});}
+function returnToFamily(){uni.redirectTo({url:'/pages/family/family',fail:()=>uni.showToast({title:t('返回暂未完成，请重试'),icon:'none'})});}
 async function loadPreview(){
  if(submitting.value||accepted.value)return;
  const code=normalizedCode.value,id=++revision,session=owner();preview.value=null;errorText.value='';
- if(!user.token){loading.value=false;errorText.value='请先登录，再核对邀请对象与共享范围';return;}
+ if(!user.token){loading.value=false;errorText.value=t('请先登录，再核对邀请对象与共享范围');return;}
  if(!code){loading.value=false;return;}
  loading.value=true;const current=()=>active&&id===revision&&session===owner()&&normalizedCode.value===code;
  try{const result=await getFamilyInvitePreview(code);if(!current())return;
- if(!result||result.inviteCode!==code||typeof result.canAccept!=='boolean'||['inviterName','permissionSummary','expireTime'].some(key=>typeof (result as any)[key]!=='string'))throw Error('邀请范围尚未完整返回，请重新核对');
+ if(!result||result.inviteCode!==code||typeof result.canAccept!=='boolean'||['inviterName','permissionSummary','expireTime'].some(key=>typeof (result as any)[key]!=='string'))throw Error(t('邀请范围尚未完整返回，请重新核对'));
  preview.value=result;
- }catch(error){if(current())errorText.value=error instanceof Error?error.message:'邀请状态暂未读取，请重试';}
+ }catch(error){if(current())errorText.value=error instanceof Error?error.message:t('邀请状态暂未读取，请重试');}
  finally{if(current())loading.value=false;}
 }
 async function confirmAccept(){
@@ -45,7 +45,7 @@ async function confirmAccept(){
  const code=normalizedCode.value,id=revision,session=owner();const current=()=>active&&id===revision&&session===owner()&&normalizedCode.value===code;
  submitting.value=true;
  try{await acceptFamilyInvite(code);if(!current())return;accepted.value=true;uni.showToast({title:t('已接受邀请'),icon:'success'});setTimeout(()=>{if(current())returnToFamily();},800);}
- catch(error){if(current())uni.showToast({title:formatBleErrorMessage(error,'接受失败，请稍后重试'),icon:'none'});}
+ catch(error){if(current())uni.showToast({title:formatBleErrorMessage(error,t('接受失败，请稍后重试')),icon:'none'});}
  finally{if(current())submitting.value=false;}
 }
 watch(normalizedCode,()=>{revision++;accepted.value=false;preview.value=null;loading.value=false;errorText.value='';},{flush:'sync'});
@@ -66,18 +66,18 @@ onLoad((options) => {
       <text class="label">{{ t('邀请码') }}</text>
       <view class="code-row">
         <input v-model="inviteCode" :disabled="submitting || accepted" class="code-input" maxlength="16" :placeholder="t('请输入邀请码')" @blur="loadPreview" />
-        <button class="lookup" :disabled="loading || submitting || accepted || !normalizedCode" @tap="loadPreview">{{ loading ? '查询中' : '查询' }}</button>
+        <button class="lookup" :disabled="loading || submitting || accepted || !normalizedCode" @tap="loadPreview">{{ loading ? t('查询中') : t('查询') }}</button>
       </view>
       <text v-if="errorText" class="error">{{ errorText }}</text>
     </view>
 
     <view v-if="preview" class="card detail-card">
-      <text class="inviter">{{ preview.inviterName }} 邀请你共享健康数据</text>
+      <text class="inviter">{{ t('{name} 邀请你共享健康数据', { name: preview.inviterName }) }}</text>
       <text class="summary">{{ preview.permissionSummary }}</text>
-      <text class="expire">有效期至 {{ preview.expireTime }}</text>
-      <view v-if="!preview.canAccept" class="disabled-tip">{{ preview.disabledReason || '当前邀请不可接受' }}</view>
-      <button class="accept" :disabled="acceptDisabled" :loading="submitting" @tap="confirmAccept">{{accepted?'已接受邀请':'接受邀请'}}</button>
-      <button v-if="accepted" class="accept" @tap="returnToFamily">返回亲友档案</button>
+      <text class="expire">{{ t('有效期至 {time}', { time: preview.expireTime }) }}</text>
+      <view v-if="!preview.canAccept" class="disabled-tip">{{ preview.disabledReason || t('当前邀请不可接受') }}</view>
+      <button class="accept" :disabled="acceptDisabled" :loading="submitting" @tap="confirmAccept">{{accepted?t('已接受邀请'):t('接受邀请')}}</button>
+      <button v-if="accepted" class="accept" @tap="returnToFamily">{{ t('返回亲友档案') }}</button>
     </view>
   </view>
 </template>

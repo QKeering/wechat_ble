@@ -28,16 +28,16 @@ const miniProgramCodeUrl = ref('');
 const bindingLoading = ref(true);
 const hasBoundDevice = ref(false);
 
-const scopeItems=[{key:'vitalSigns',label:'生命体征'},{key:'sleep',label:'睡眠数据'},{key:'motion',label:'活动数据'},{key:'alerts',label:'提醒记录'},{key:'aiSummary',label:'AI 摘要'},{key:'deviceStatus',label:'设备状态'}];
-const newScope=()=>Object.fromEntries(scopeItems.map(item=>[item.key,false]));
+const scopeItems=computed(()=>[{key:'vitalSigns',label:t('生命体征')},{key:'sleep',label:t('睡眠数据')},{key:'motion',label:t('活动数据')},{key:'alerts',label:t('提醒记录')},{key:'aiSummary',label:t('AI 摘要')},{key:'deviceStatus',label:t('设备状态')}]);
+const newScope=()=>Object.fromEntries(scopeItems.value.map(item=>[item.key,false]));
 const permissionScope=ref<Record<string,boolean>>(newScope());
 const issuedScope=ref('');
 const targetPhone=ref('');
-const scopeLabel=(value:Record<string,boolean>)=>scopeItems.filter(item=>value[item.key]).map(item=>item.label).join('、')||'不共享任何项目';
+const scopeLabel=(value:Record<string,boolean>)=>scopeItems.value.filter(item=>value[item.key]).map(item=>item.label).join('、')||t('不共享任何项目');
 const changeScope=(key:string,event:any)=>{if(!inviting.value)permissionScope.value[key]=event.detail.value===true;};
 const hasGuardians = computed(() => guardians.value.length > 0);
 
-const guardianName = (item: FamilyGuardian) => item.guardianName || item.guardianPhoneMasked || item.name || '亲友';
+const guardianName = (item: FamilyGuardian) => item.guardianName || item.guardianPhoneMasked || item.name || t('亲友');
 
 function goFamilyHome() {
   uni.redirectTo({
@@ -64,7 +64,7 @@ async function loadGuardians() {
   loading.value = true;loadFailed.value=false;guardians.value=[];
   try {
     const result=await getFamilyGuardians();
-    if(id===revision&&read===guardiansRevision&&session===owner()){if(!validFamilyRows(result,'guardians'))throw Error('共享关系返回不完整');guardians.value=result;}
+    if(id===revision&&read===guardiansRevision&&session===owner()){if(!validFamilyRows(result,'guardians'))throw Error(t('共享关系返回不完整'));guardians.value=result;}
   } catch (error) {
     if(id!==revision||read!==guardiansRevision||session!==owner())return;
     loadFailed.value=true;
@@ -97,19 +97,19 @@ async function createInvite() {
     return;
   }
   const id=revision,session=owner(),scope={...permissionScope.value},phone=targetPhone.value.trim();
-  if(phone&&!/^1[0-9]{10}$/.test(phone)){uni.showToast({title:'请填写11位接收人手机号或留空',icon:'none'});return;}
+  if(phone&&!/^1[0-9]{10}$/.test(phone)){uni.showToast({title:t('请填写11位接收人手机号或留空'),icon:'none'});return;}
   inviting.value = true;
   try{
     const cap:any=await (uni as any).$uv.http.get('/app/family/invite/capabilities',{custom:{toast:false,catch:true}});
     if(id!==revision||session!==owner())return;
     if(cap?.scopeProtocol!=='family-scope-v1')throw Error('unsupported');
-  }catch{if(id===revision){inviting.value=false;uni.showToast({title:'后台暂不支持自选范围，请更新后重试',icon:'none'});}return;}
-  const confirmed=await new Promise<boolean>(resolve=>uni.showModal({title:'确认邀请范围',content:`接收人：${phone?'指定手机号（尾号'+phone.slice(-4)+'）':'持邀请码且接受邀请的亲友'}。允许查看：${scopeLabel(scope)}。共享持续至撤回，不按日期自动到期。生成邀请不等于对方已接受。`,confirmText:t('生成邀请'),success:r=>resolve(r.confirm===true),fail:()=>resolve(false)}));
+  }catch{if(id===revision){inviting.value=false;uni.showToast({title:t('后台暂不支持自选范围，请更新后重试'),icon:'none'});}return;}
+  const confirmed=await new Promise<boolean>(resolve=>uni.showModal({title:t('确认邀请范围'),content:t('接收人：{recipient}。允许查看：{scope}。共享持续至撤回，不按日期自动到期。生成邀请不等于对方已接受。', { recipient: phone?t('指定手机号（尾号{tail}）', { tail: phone.slice(-4) }):t('持邀请码且接受邀请的亲友'), scope: scopeLabel(scope) }),confirmText:t('生成邀请'),success:r=>resolve(r.confirm===true),fail:()=>resolve(false)}));
   if(!confirmed||id!==revision||session!==owner()){if(id===revision)inviting.value=false;return;}
   try {
     const result = await createFamilyInvite({ inviteType: 1,scopeProtocol:'family-scope-v1',permissionScope:scope,...(phone?{targetPhone:phone}:{}) });
     if(id!==revision||session!==owner())return;
-    if(result.scopeProtocol!=='family-scope-v1'||scopeItems.some(item=>result.permissionScope?.[item.key]!==scope[item.key]))throw Error('未获得一致的邀请范围回执');
+    if(result.scopeProtocol!=='family-scope-v1'||scopeItems.value.some(item=>result.permissionScope?.[item.key]!==scope[item.key]))throw Error(t('未获得一致的邀请范围回执'));
     issuedScope.value=scopeLabel(scope);
     inviteCode.value = result.inviteCode;
     expireTime.value = result.expireTime;
@@ -140,7 +140,7 @@ function cancelShare(item: FamilyGuardian) {
   const id=revision,session=owner();
   uni.showModal({
     title: t('取消共享'),
-    content: `取消后，${guardianName(item)} 将不能继续查看你的健康数据；如需再次共享，需要重新申请。`,
+    content: t('取消后，{name} 将不能继续查看你的健康数据；如需再次共享，需要重新申请。', { name: guardianName(item) }),
     confirmText: t('确认取消'),
     confirmColor: '#ef4444',
     success: async ({ confirm }) => {
@@ -177,9 +177,9 @@ onPullDownRefresh(async () => {
 
     <view class="section-card">
       <view class="section-title">{{ t('我的共享') }}</view>
-      <view class="section-desc">在此核对亲友关系与共享状态。取消后需要重新申请才能恢复。</view>
+      <view class="section-desc">{{ t('在此核对亲友关系与共享状态。取消后需要重新申请才能恢复。') }}</view>
       <view v-if="loading" class="state-text">{{ t('正在加载...') }}</view>
-      <view v-else-if="loadFailed" class="state-text">共享关系读取失败，不能确认当前范围。<button @tap="loadGuardians">重新读取</button></view>
+      <view v-else-if="loadFailed" class="state-text">{{ t('共享关系读取失败，不能确认当前范围。') }}<button @tap="loadGuardians">{{ t('重新读取') }}</button></view>
       <view v-else-if="!hasGuardians" class="empty-row">{{ t('暂未分享给任何亲友') }}</view>
       <view v-else class="guardian-list">
         <view v-for="item in guardians" :key="item.relationId || item.memberId" class="guardian-row">
@@ -196,11 +196,11 @@ onPullDownRefresh(async () => {
     <view class="invite-card">
       <view class="invite-icon">{{ t('邀') }}</view>
       <view class="invite-title">{{ t('邀请亲友关注你') }}</view>
-      <view class="invite-desc">先核对共享项目，再生成邀请。对方接受后建立共享关系，可随时在此撤回。</view>
+      <view class="invite-desc">{{ t('先核对共享项目，再生成邀请。对方接受后建立共享关系，可随时在此撤回。') }}</view>
       <view class="scope-options">
         <view v-for="item in scopeItems" :key="item.key" class="scope-option"><text>{{ item.label }}</text><switch :disabled="inviting" :checked="permissionScope[item.key]" color="#225b83" @change="changeScope(item.key,$event)"/></view>
-        <input v-model="targetPhone" :disabled="inviting" type="number" maxlength="11" placeholder="限定接收人手机号（可选）"/>
-        <text class="scope-note">默认不选择任何项目。邀请范围以生成时为准；调整开关只影响下一份邀请。现有邀请仍以原范围生效。</text>
+        <input v-model="targetPhone" :disabled="inviting" type="number" maxlength="11" :placeholder="t('限定接收人手机号（可选）')"/>
+        <text class="scope-note">{{ t('默认不选择任何项目。邀请范围以生成时为准；调整开关只影响下一份邀请。现有邀请仍以原范围生效。') }}</text>
       </view>
       <button
         v-if="!inviteCode"
@@ -209,20 +209,20 @@ onPullDownRefresh(async () => {
         :disabled="bindingLoading || !hasBoundDevice"
         :loading="inviting || bindingLoading"
         @click="createInvite"
-      >{{ hasBoundDevice ? '生成邀请' : '请先绑定设备' }}</button>
+      >{{ hasBoundDevice ? t('生成邀请') : t('请先绑定设备') }}</button>
       <view
         v-if="!bindingLoading && !hasBoundDevice"
         class="bind-guide"
         @click="goBindDevice"
       >{{ t('去绑定设备') }}</view>
       <view v-if="inviteCode" class="result-panel">
-        <view class="result-label">本份邀请允许查看：{{ issuedScope }}</view>
+        <view class="result-label">{{ t('本份邀请允许查看：{scope}', { scope: issuedScope }) }}</view>
         <view class="result-label">{{ t('方式一：微信扫码进入小程序') }}</view>
         <view class="qr-box">
           <image v-if="miniProgramCodeUrl" class="mini-code" :src="miniProgramCodeUrl" mode="aspectFit" />
           <view v-else class="code-loading">{{ t('小程序码生成中...') }}</view>
         </view>
-        <view class="result-expire">小程序码有效期至 {{ expireTime || '7 天后' }}</view>
+        <view class="result-expire">{{ t('小程序码有效期至 {time}', { time: expireTime || t('7 天后') }) }}</view>
         <view class="result-label manual-label">{{ t('方式二：输入邀请码') }}</view>
         <view class="result-code">{{ inviteCode }}</view>
         <button class="primary-button" @click="copyInvite">{{ t('复制邀请码') }}</button>

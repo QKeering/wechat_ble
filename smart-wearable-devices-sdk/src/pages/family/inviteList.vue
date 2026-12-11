@@ -24,11 +24,11 @@ async function loadInvites(){
  const id=++revision,session=owner(),current=()=>active&&id===revision&&session===owner();
  loading.value=true;ready.value=false;invites.value=[];message.value='';
  try{
-  if(!user.token)throw Error('请先登录，再查看当前账号的邀请');
+  if(!user.token)throw Error(t('请先登录，再查看当前账号的邀请'));
   const result=await getFamilyInvites();if(!current())return;
-  if(!validFamilyRows(result,'invites')||result.some(item=>typeof item.inviteCode!=='string'||!item.inviteCode.trim()))throw Error('邀请资料尚未完整返回，请重新读取');
+  if(!validFamilyRows(result,'invites')||result.some(item=>typeof item.inviteCode!=='string'||!item.inviteCode.trim()))throw Error(t('邀请资料尚未完整返回，请重新读取'));
   invites.value=result;ready.value=true;
- }catch(error){if(current())message.value=error instanceof Error?error.message:'邀请暂未读取，请重试';}
+ }catch(error){if(current())message.value=error instanceof Error?error.message:t('邀请暂未读取，请重试');}
  finally{if(current())loading.value=false;}
 }
 async function handleInvite(item:FamilyInvite,accept:boolean){
@@ -37,10 +37,10 @@ async function handleInvite(item:FamilyInvite,accept:boolean){
  if(accept){uni.navigateTo({url:`/pages/family/acceptInvite?code=${encodeURIComponent(code)}`});return;}
  processingId.value=item.id;
  try{await rejectFamilyInvite(code);if(!current())return;uni.showToast({title:t('已拒绝邀请'),icon:'success'});processingId.value=null;await loadInvites();}
- catch(error){if(current())uni.showToast({title:'处理结果尚未确认，请重新读取邀请',icon:'none'});}
+ catch(error){if(current())uni.showToast({title:t('处理结果尚未确认，请重新读取邀请'),icon:'none'});}
  finally{if(active&&session===owner())processingId.value=null;}
 }
-watch(owner,()=>{revision++;invites.value=[];ready.value=false;loading.value=false;processingId.value=null;message.value='账号已切换，请重新读取邀请';},{flush:'sync'});
+watch(owner,()=>{revision++;invites.value=[];ready.value=false;loading.value=false;processingId.value=null;message.value=t('账号已切换，请重新读取邀请');},{flush:'sync'});
 onUnload(()=>{active=false;revision++;});
 
 onShow(loadInvites);
@@ -55,7 +55,7 @@ onPullDownRefresh(async () => {
     <V13Header v-if="isV13" :title="t('亲友邀请')" back :backAction="goBack" />
     <uv-navbar v-else placeholder :title="t('亲友邀请')" bgColor="transparent" :autoBack="false" @leftClick="goBack" />
     <view v-if="loading" class="state-card">{{ t('正在加载邀请...') }}</view>
-    <view v-else-if="!ready" class="state-card"><text>{{message}}</text><button @tap="loadInvites">重新读取</button></view>
+    <view v-else-if="!ready" class="state-card"><text>{{message}}</text><button @tap="loadInvites">{{ t('重新读取') }}</button></view>
     <view v-else-if="pendingInvites.length === 0" class="state-card">
       <view class="empty-icon">✓</view>
       <view class="empty-title">{{ t('暂无待处理邀请') }}</view>
@@ -72,11 +72,11 @@ onPullDownRefresh(async () => {
         </view>
         <view class="scope-title">{{ t('共享内容') }}</view>
         <view class="scope-list">
-          <text>请进入邀请详情，核对本次实际共享范围后再决定。</text>
+          <text>{{ t('请进入邀请详情，核对本次实际共享范围后再决定。') }}</text>
         </view>
         
-        <view class="expire">邀请有效期至 {{ item.expireTime || '尚未提供有效期' }}</view>
-        <button class="accept-button" :loading="processingId === item.id" :disabled="processingId !== null || item.canHandle !== true" @click="handleInvite(item, true)">查看邀请并确认</button>
+        <view class="expire">{{ t('邀请有效期至 {time}', { time: item.expireTime || t('尚未提供有效期') }) }}</view>
+        <button class="accept-button" :loading="processingId === item.id" :disabled="processingId !== null || item.canHandle !== true" @click="handleInvite(item, true)">{{ t('查看邀请并确认') }}</button>
         <button class="reject-button" :disabled="processingId !== null || item.canHandle !== true" @click="handleInvite(item, false)">{{ t('暂不接受') }}</button>
       </view>
     </view>

@@ -192,14 +192,14 @@ onLoad(async (e) => {
     <view v-if="localFaq === LOCAL_RING_CONNECT_FAILED_FAQ" class="faq-card">
       <view class="faq-title">{{ t('连接不上戒指') }}</view>
       <view class="faq-desc">
-        如果戒指一直连接不上，通常不是单一原因。可以先按下面几个方向排查，也可以直接点击自检按钮，让小程序测试当前绑定戒指的蓝牙连接通道。
+        {{ t('如果戒指一直连接不上，通常不是单一原因。可以先按下面几个方向排查，也可以直接点击自检按钮，让小程序测试当前绑定戒指的蓝牙连接通道。') }}
       </view>
 
       <view class="section-title">{{ t('可能存在的问题') }}</view>
       <view class="cause-list">
         <view v-for="item in ringConnectPossibleCauses" :key="item" class="cause-item">
           <text class="cause-dot"></text>
-          <text>{{ item }}</text>
+          <text>{{ t(item) }}</text>
         </view>
       </view>
 
@@ -223,7 +223,7 @@ onLoad(async (e) => {
       <view class="cause-list">
         <view v-for="item in chargingCaseIndicatorItems" :key="item" class="cause-item">
           <text class="cause-dot"></text>
-          <text>{{ item }}</text>
+          <text>{{ t(item) }}</text>
         </view>
       </view>
     </view>

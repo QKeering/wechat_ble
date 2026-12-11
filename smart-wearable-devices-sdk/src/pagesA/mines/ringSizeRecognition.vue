@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '@/pagesA/mines/i18n/pack';
 import { useAppearancePage } from '@/appearance/useAppearance';
 const { isV13 } = useAppearancePage();
 import {useDisplayPreferences} from '@/appearance/displayPreferences';
@@ -6,22 +7,24 @@ const {displayStyle,motionClass}=useDisplayPreferences();
 import { computed, nextTick, ref } from 'vue';
 import { recognizeRingSizePhoto, submitRingSizeCorrection, type RingSizeRecognitionResult } from '@/api/ringSizeRecognition';
 import { appendRingDiagnosticLog } from '@/utils/ringDiagnosticLog';
+import { useI18n } from '@/i18n';
 
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
+const { t } = useI18n();
 type HandSide = 'left' | 'right';
 type FingerName = 'thumb' | 'index' | 'middle' | 'ring' | 'little';
 
-const HAND_OPTIONS: Array<{ value: HandSide; label: string }> = [
-  { value: 'left', label: '左手' },
-  { value: 'right', label: '右手' }
-];
-const FINGER_OPTIONS: Array<{ value: FingerName; label: string }> = [
-  { value: 'thumb', label: '拇指' },
-  { value: 'index', label: '食指' },
-  { value: 'middle', label: '中指' },
-  { value: 'ring', label: '无名指' },
-  { value: 'little', label: '小指' }
-];
+const HAND_OPTIONS = computed<Array<{ value: HandSide; label: string }>>(() => [
+  { value: 'left', label: t('左手') },
+  { value: 'right', label: t('右手') }
+]);
+const FINGER_OPTIONS = computed<Array<{ value: FingerName; label: string }>>(() => [
+  { value: 'thumb', label: t('拇指') },
+  { value: 'index', label: t('食指') },
+  { value: 'middle', label: t('中指') },
+  { value: 'ring', label: t('无名指') },
+  { value: 'little', label: t('小指') }
+]);
 const RING_SIZE_OPTIONS = [6, 7, 8, 9, 10, 11, 12, 13];
 
 const imagePath = ref('');
@@ -29,7 +32,7 @@ const isRecognizing = ref(false);
 const isChoosingPhoto = ref(false);
 const result = ref<RingSizeRecognitionResult | null>(null);
 const lastRecognitionDetails = ref<RingSizeRecognitionResult | null>(null);
-const recognitionMessage = ref('拍摄后将自动识别，无需点击照片标点。');
+const recognitionMessage = ref(t('拍摄后将自动识别，无需点击照片标点。'));
 const showExample = ref(false);
 const selectedHand = ref<HandSide | ''>('');
 const selectedFinger = ref<FingerName | ''>('');
@@ -39,13 +42,13 @@ const isSubmittingCorrection = ref(false);
 const correctionSubmitted = ref(false);
 const targetFinger = computed(() => selectedHand.value && selectedFinger.value ? `${selectedHand.value}_${selectedFinger.value}` : '');
 const targetFingerLabel = computed(() => {
-  const hand = HAND_OPTIONS.find(item => item.value === selectedHand.value)?.label || '';
-  const finger = FINGER_OPTIONS.find(item => item.value === selectedFinger.value)?.label || '';
+  const hand = HAND_OPTIONS.value.find(item => item.value === selectedHand.value)?.label || '';
+  const finger = FINGER_OPTIONS.value.find(item => item.value === selectedFinger.value)?.label || '';
   return hand && finger ? `${hand}${finger}` : '';
 });
 const photoStatusMessage = computed(() => {
   if (imagePath.value && !isRecognizing.value && !result.value) {
-    return '本次照片未完成识别，请查看下方提示后重试。';
+    return t('本次照片未完成识别，请查看下方提示后重试。');
   }
   return recognitionMessage.value;
 });
@@ -53,7 +56,7 @@ const correctionPickerIndex = computed(() => {
   const index = RING_SIZE_OPTIONS.indexOf(correctionRingSize.value || RING_SIZE_OPTIONS[0]);
   return Math.max(0, index);
 });
-const correctionPickerText = computed(() => correctionRingSize.value ? `实际合适：${correctionRingSize.value} 号` : '请选择实际合适的戒号');
+const correctionPickerText = computed(() => correctionRingSize.value ? t('实际合适：{size} 号', { size: correctionRingSize.value }) : t('请选择实际合适的戒号'));
 
 const hasSingleJointMeasurement = (recognized: RingSizeRecognitionResult) =>
   recognized.calculationVersion === 'local-card-v2' || recognized.calculationVersion === 'local-card-v3';
@@ -70,7 +73,7 @@ const toPublicRecognitionMessage = (message: string | undefined, fallback: strin
   // Older server deployments can return the vision model's raw field names and
   // speculative explanations. They do not help a user take a better picture.
   if (/(fingerWidthPx|knuckleWidthPx|referenceLengthPx|usable|模型内部|同一平面|一个平面|皮肤横向宽度)/i.test(text)) {
-    return '暂时未能稳定定位待测手指和标准卡片的测量点，请调整拍摄位置后再试。';
+    return t('暂时未能稳定定位待测手指和标准卡片的测量点，请调整拍摄位置后再试。');
   }
   return text || fallback;
 };
@@ -124,7 +127,7 @@ const selectFinger = (finger: FingerName) => {
 
 const recognizePhoto = async (path: string) => {
   if (!targetFinger.value) {
-    recognitionMessage.value = '请先选择待测手指，再拍照识别。';
+    recognitionMessage.value = t('请先选择待测手指，再拍照识别。');
     return;
   }
   isRecognizing.value = true;
@@ -133,8 +136,8 @@ const recognizePhoto = async (path: string) => {
   correctionRingSize.value = null;
   correctionNote.value = '';
   correctionSubmitted.value = false;
-  recognitionMessage.value = `正在自动识别${targetFingerLabel.value}和参照物，请稍候…`;
-  uni.showLoading({ title: '正在自动识别', mask: true });
+  recognitionMessage.value = t('正在自动识别{finger}和参照物，请稍候…', { finger: targetFingerLabel.value });
+  uni.showLoading({ title: t('正在自动识别'), mask: true });
   try {
     const recognized = await recognizeRingSizePhoto(path, targetFinger.value);
     lastRecognitionDetails.value = recognized;
@@ -142,24 +145,24 @@ const recognizePhoto = async (path: string) => {
       if (recognized.calculationVersion === 'local-card-v3'
         && (recognized.recognitionRelease !== 'ring-size-20261028.3'
           || recognized.measurementRelease !== 'ring-outline-20261028.3')) {
-        recognitionMessage.value = '识别服务正在更新，本次结果暂不可用，请稍后重试。';
+        recognitionMessage.value = t('识别服务正在更新，本次结果暂不可用，请稍后重试。');
         return;
       }
       if (!hasKnuckleBasedResult(recognized)) {
-        recognitionMessage.value = '识别服务正在更新，请稍后重新识别。';
+        recognitionMessage.value = t('识别服务正在更新，请稍后重新识别。');
         return;
       }
       result.value = recognized;
-      recognitionMessage.value = toPublicRecognitionMessage(recognized.message, '已完成自动识别。');
+      recognitionMessage.value = toPublicRecognitionMessage(recognized.message, t('已完成自动识别。'));
       showExample.value = false;
       void scrollToRecognitionResult();
       return;
     }
-    recognitionMessage.value = toPublicRecognitionMessage(recognized.message, '无法可靠识别本次照片，请重新拍摄。');
+    recognitionMessage.value = toPublicRecognitionMessage(recognized.message, t('无法可靠识别本次照片，请重新拍摄。'));
   } catch (error) {
     recognitionMessage.value = toPublicRecognitionMessage(
       error instanceof Error ? error.message : '',
-      '自动识别失败，请稍后重试。'
+      t('自动识别失败，请稍后重试。')
     );
   } finally {
     isRecognizing.value = false;
@@ -198,24 +201,24 @@ const selectCorrectionRingSize = (event: { detail?: { value?: string | number } 
 const submitCorrection = async () => {
   if (!result.value || isSubmittingCorrection.value || correctionSubmitted.value) return;
   if (!correctionRingSize.value) {
-    uni.showToast({ title: '请选择实际合适的戒号', icon: 'none' });
+    uni.showToast({ title: t('请选择实际合适的戒号'), icon: 'none' });
     return;
   }
   if (correctionRingSize.value === result.value.ringSize) {
-    uni.showToast({ title: '与自动推荐一致，无需提交修正', icon: 'none' });
+    uni.showToast({ title: t('与自动推荐一致，无需提交修正'), icon: 'none' });
     return;
   }
   isSubmittingCorrection.value = true;
   try {
     if (!result.value.referenceRecordId) {
-      throw new Error('本次个人测量记录未保存，请重新识别后再提交修正');
+      throw new Error(t('本次个人测量记录未保存，请重新识别后再提交修正'));
     }
     await submitRingSizeCorrection(result.value.referenceRecordId, correctionRingSize.value, correctionNote.value);
     correctionSubmitted.value = true;
-    uni.showToast({ title: '修正结果已提交', icon: 'success' });
+    uni.showToast({ title: t('修正结果已提交'), icon: 'success' });
   } catch (error) {
     uni.showToast({
-      title: error instanceof Error ? error.message : '修正结果提交失败，请稍后重试',
+      title: error instanceof Error ? error.message : t('修正结果提交失败，请稍后重试'),
       icon: 'none',
       duration: 2600,
     });
@@ -227,7 +230,7 @@ const submitCorrection = async () => {
 const chooseImage = () => {
   if (isRecognizing.value || isChoosingPhoto.value) return;
   if (!targetFinger.value) {
-    uni.showToast({ title: '请先选择待测手指', icon: 'none' });
+    uni.showToast({ title: t('请先选择待测手指'), icon: 'none' });
     return;
   }
   const fail = (error: unknown) => {
@@ -247,20 +250,20 @@ const chooseImage = () => {
       // 取不到平台信息时按小程序文案处理
     }
     const deniedGuide = isAppRuntime
-      ? '请在系统设置中允许本应用使用相机和相册，再返回重试。'
-      : '请检查微信中的小程序权限，以及 iPhone「设置 → 微信」中的相机和照片权限，再返回重试。';
+      ? t('请在系统设置中允许本应用使用相机和相册，再返回重试。')
+      : t('请检查微信中的小程序权限，以及 iPhone「设置 → 微信」中的相机和照片权限，再返回重试。');
     const content = declaration
-      ? '小程序拍照权限配置尚未完善，请反馈客服处理后重试。'
+      ? t('小程序拍照权限配置尚未完善，请反馈客服处理后重试。')
       : denied ? deniedGuide
-      : '未能打开相机或相册，请重新尝试；若仍失败，请更新微信后再试。';
+      : t('未能打开相机或相册，请重新尝试；若仍失败，请更新微信后再试。');
     recognitionMessage.value = content;
-    uni.showModal({ title: '无法选择照片', content, showCancel: false });
+    uni.showModal({ title: t('无法选择照片'), content, showCancel: false });
   };
   const acceptPhoto = (path: string, size?: number) => {
     isChoosingPhoto.value = false;
-    if (!path) { fail(new Error('选择结果没有可用照片')); return; }
+    if (!path) { fail(new Error(t('选择结果没有可用照片'))); return; }
     if (size && size > MAX_IMAGE_SIZE) {
-      uni.showToast({ title: '图片不能超过10MB', icon: 'none' });
+      uni.showToast({ title: t('图片不能超过10MB'), icon: 'none' });
       return;
     }
     imagePath.value = path;
@@ -305,9 +308,9 @@ const chooseImage = () => {
 <template>
   <view class="ring-size-page" :class="[{ 'v13-page v13-subpage v13-mine-detail': isV13 },isV13?motionClass:'']" :style="isV13?displayStyle:undefined">
     <view class="section-card finger-card">
-      <view class="section-title">选择待测手指</view>
-      <view class="section-subtitle">仅测量你选择的手指，避免多根手指同时入镜时识别错误。</view>
-      <view class="option-label">手</view>
+      <view class="section-title">{{ t('选择待测手指') }}</view>
+      <view class="section-subtitle">{{ t('仅测量你选择的手指，避免多根手指同时入镜时识别错误。') }}</view>
+      <view class="option-label">{{ t('手') }}</view>
       <view class="option-row">
         <view
           v-for="hand in HAND_OPTIONS"
@@ -317,7 +320,7 @@ const chooseImage = () => {
           @tap="selectHand(hand.value)"
         >{{ hand.label }}</view>
       </view>
-      <view class="option-label">手指</view>
+      <view class="option-label">{{ t('手指') }}</view>
       <view class="option-row finger-options">
         <view
           v-for="finger in FINGER_OPTIONS"
@@ -328,27 +331,27 @@ const chooseImage = () => {
         >{{ finger.label }}</view>
       </view>
       <view class="selected-finger-note" :class="{ pending: !targetFingerLabel }">
-        {{ targetFingerLabel ? `本次将测量：${targetFingerLabel}` : '请先选择左右手和待测手指' }}
+        {{ targetFingerLabel ? t('本次将测量：{finger}', { finger: targetFingerLabel }) : t('请先选择左右手和待测手指') }}
       </view>
     </view>
 
     <view class="section-card guide-card">
-      <view class="section-title">拍摄要求</view>
-      <view class="composition-rule"><text>拍摄范围：画面只能保留待测手和一张完整标准卡片。</text> 请移开键盘、纸张格线、其他卡片和杂物。</view>
-      <view class="guide-row"><text class="guide-number">1</text><text>选择{{ targetFingerLabel || '待测手指' }}后，把手背和标准信用卡的完整长边一起拍入镜头。</text></view>
-      <view class="guide-row"><text class="guide-number">2</text><text>取下戒指，五指自然分开；手和卡片平放桌面，卡片靠近待测手指，四个角完整可见。</text></view>
-      <view class="guide-row"><text class="guide-number">3</text><text>从正上方拍摄，光线均匀。请拍卡片背面或遮挡卡号，避免个人信息入镜。</text></view>
-      <view class="reference-note">只需拍照，无需手动描线。系统会自动检查卡片和手指边缘，不合格时提示具体重拍原因。</view>
-      <view class="privacy-tip">照片仅用于本次服务端本地识别；后端不保存原图，也不会上传给第三方识别平台。</view>
+      <view class="section-title">{{ t('拍摄要求') }}</view>
+      <view class="composition-rule"><text>{{ t('拍摄范围：画面只能保留待测手和一张完整标准卡片。') }}</text> {{ t('请移开键盘、纸张格线、其他卡片和杂物。') }}</view>
+      <view class="guide-row"><text class="guide-number">1</text><text>{{ t('选择{finger}后，把手背和标准信用卡的完整长边一起拍入镜头。', { finger: targetFingerLabel || t('待测手指') }) }}</text></view>
+      <view class="guide-row"><text class="guide-number">2</text><text>{{ t('取下戒指，五指自然分开；手和卡片平放桌面，卡片靠近待测手指，四个角完整可见。') }}</text></view>
+      <view class="guide-row"><text class="guide-number">3</text><text>{{ t('从正上方拍摄，光线均匀。请拍卡片背面或遮挡卡号，避免个人信息入镜。') }}</text></view>
+      <view class="reference-note">{{ t('只需拍照，无需手动描线。系统会自动检查卡片和手指边缘，不合格时提示具体重拍原因。') }}</view>
+      <view class="privacy-tip">{{ t('照片仅用于本次服务端本地识别；后端不保存原图，也不会上传给第三方识别平台。') }}</view>
       <view class="example-heading" @tap="toggleExample">
-        <view class="example-title">拍摄示范</view>
-        <view v-if="showExample" class="example-toggle">收起 <text class="example-arrow">⌃</text></view>
-        <view v-else class="example-toggle">查看示范 <text class="example-arrow">›</text></view>
+        <view class="example-title">{{ t('拍摄示范') }}</view>
+        <view v-if="showExample" class="example-toggle">{{ t('收起') }} <text class="example-arrow">⌃</text></view>
+        <view v-else class="example-toggle">{{ t('查看示范') }} <text class="example-arrow">›</text></view>
       </view>
       <view v-if="showExample" class="example-content">
         <view class="example-case">
           <image class="example-image" src="./ring-size-photo-card-example.jpg" mode="widthFix" />
-          <view class="example-caption">只拍手背和一张完整标准卡片；卡片背面朝上或遮挡卡号，避免个人信息入镜。</view>
+          <view class="example-caption">{{ t('只拍手背和一张完整标准卡片；卡片背面朝上或遮挡卡号，避免个人信息入镜。') }}</view>
         </view>
       </view>
     </view>
@@ -356,71 +359,71 @@ const chooseImage = () => {
     <view class="section-card">
       <view class="photo-heading">
         <view>
-          <view class="section-title">测量照片</view>
+          <view class="section-title">{{ t('测量照片') }}</view>
           <view class="section-subtitle">{{ photoStatusMessage }}</view>
         </view>
-        <view v-if="isRecognizing" class="status-badge processing">识别中</view>
-        <view v-else-if="result" class="status-badge success">已识别</view>
+        <view v-if="isRecognizing" class="status-badge processing">{{ t('识别中') }}</view>
+        <view v-else-if="result" class="status-badge success">{{ t('已识别') }}</view>
       </view>
 
       <view v-if="!imagePath" class="empty-photo" @tap="chooseImage">
         <view class="camera-icon">＋</view>
-        <view class="empty-photo-title">拍摄并自动识别</view>
-        <view class="empty-photo-desc">仅保留手背和完整标准卡片，移开其他物品</view>
+        <view class="empty-photo-title">{{ t('拍摄并自动识别') }}</view>
+        <view class="empty-photo-desc">{{ t('仅保留手背和完整标准卡片，移开其他物品') }}</view>
       </view>
 
       <view v-else class="photo-preview">
         <image class="measurement-image" :src="imagePath" mode="widthFix" />
         <view v-if="isRecognizing" class="recognition-mask">
           <view class="recognition-spinner"></view>
-          <view>正在自动定位手指和参照物</view>
+          <view>{{ t('正在自动定位手指和参照物') }}</view>
         </view>
       </view>
 
       <view v-if="imagePath" class="photo-actions">
-        <view class="text-action" :class="{ disabled: isRecognizing }" @tap="chooseImage">重新拍摄</view>
-        <view v-if="!isRecognizing && !result" class="text-action" @tap="recognizePhoto(imagePath)">重新识别</view>
+        <view class="text-action" :class="{ disabled: isRecognizing }" @tap="chooseImage">{{ t('重新拍摄') }}</view>
+        <view v-if="!isRecognizing && !result" class="text-action" @tap="recognizePhoto(imagePath)">{{ t('重新识别') }}</view>
       </view>
     </view>
 
     <view v-if="imagePath && !isRecognizing && !result" class="error-card">{{ recognitionMessage }}</view>
     <view v-if="lastRecognitionDetails && !isRecognizing" class="reference-note">
-      <text>识别版本：{{ lastRecognitionDetails.recognitionRelease || '未提供' }}</text>
-      <view class="text-action" @tap="copyRecognitionDetails">复制识别详情</view>
+      <text>{{ t('识别版本：{version}', { version: lastRecognitionDetails.recognitionRelease || t('未提供') }) }}</text>
+      <view class="text-action" @tap="copyRecognitionDetails">{{ t('复制识别详情') }}</view>
     </view>
 
       <view v-if="result" class="result-card">
         <view class="result-heading">
           <view>
-            <view class="result-overline">自动识别结果</view>
-            <view class="result-title">估算戒号 <text>{{ result.ringSize }}</text> 号</view>
-            <view class="result-target">测量手指：{{ result.targetFingerLabel || targetFingerLabel }}</view>
-            <view class="result-rule">照片估算仅供参考，请以实际试戴为准</view>
+            <view class="result-overline">{{ t('自动识别结果') }}</view>
+            <view class="result-title">{{ t('估算戒号 {size} 号', { size: result.ringSize }) }}</view>
+            <view class="result-target">{{ t('测量手指：{finger}', { finger: result.targetFingerLabel || targetFingerLabel }) }}</view>
+            <view class="result-rule">{{ t('照片估算仅供参考，请以实际试戴为准') }}</view>
         </view>
         <view class="quality-badge" :class="{ medium: result.qualityLabel === '中' }">
-          {{ result.provider === 'local' ? '待试戴确认' : '自动测量参考' }}
+          {{ result.provider === 'local' ? t('待试戴确认') : t('自动测量参考') }}
         </view>
       </view>
       <view class="result-data" :class="{ compact: hasSingleJointMeasurement(result) }">
-        <view v-if="!hasSingleJointMeasurement(result)"><text>佩戴处宽度</text><strong>{{ result.wearingPositionDiameterMm || result.measuredFingerWidthMm || result.measuredFingerDiameterMm }} mm</strong></view>
-        <view><text>指关节通行宽度</text><strong>{{ result.knuckleDiameterMm || result.measuredFingerWidthMm || result.measuredFingerDiameterMm }} mm</strong></view>
-        <view><text>对应尺码内径</text><strong>{{ result.innerDiameterMm }} mm</strong></view>
+        <view v-if="!hasSingleJointMeasurement(result)"><text>{{ t('佩戴处宽度') }}</text><strong>{{ result.wearingPositionDiameterMm || result.measuredFingerWidthMm || result.measuredFingerDiameterMm }} mm</strong></view>
+        <view><text>{{ t('指关节通行宽度') }}</text><strong>{{ result.knuckleDiameterMm || result.measuredFingerWidthMm || result.measuredFingerDiameterMm }} mm</strong></view>
+        <view><text>{{ t('对应尺码内径') }}</text><strong>{{ result.innerDiameterMm }} mm</strong></view>
       </view>
-      <view v-if="result.referenceKind === 'ruler'" class="reference-note">已自动按直尺 0–5cm 刻度（50mm）换算。</view>
-      <view v-else class="reference-note">已自动按标准卡片长边（85.6mm）换算。</view>
+      <view v-if="result.referenceKind === 'ruler'" class="reference-note">{{ t('已自动按直尺 0–5cm 刻度（50mm）换算。') }}</view>
+      <view v-else class="reference-note">{{ t('已自动按标准卡片长边（85.6mm）换算。') }}</view>
       <view v-for="warning in result.warnings || []" :key="warning" class="result-warning">{{ warning }}</view>
-      <view class="result-note">单张照片无法测得完整手指周长，请勿仅凭估算结果购买。建议用试戴套件确认舒适且能顺利经过关节的尺码。</view>
+      <view class="result-note">{{ t('单张照片无法测得完整手指周长，请勿仅凭估算结果购买。建议用试戴套件确认舒适且能顺利经过关节的尺码。') }}</view>
       <view class="correction-card">
-        <view class="correction-title">结果不准确？提交试戴后的实际戒号</view>
-        <view class="correction-desc">仅当自动推荐不合适时提交。该数据会作为后续校准的参考，不保存本次照片。</view>
+        <view class="correction-title">{{ t('结果不准确？提交试戴后的实际戒号') }}</view>
+        <view class="correction-desc">{{ t('仅当自动推荐不合适时提交。该数据会作为后续校准的参考，不保存本次照片。') }}</view>
         <picker :range="RING_SIZE_OPTIONS" :value="correctionPickerIndex" @change="selectCorrectionRingSize">
           <view class="correction-picker" :class="{ selected: correctionRingSize }">
             <text>{{ correctionPickerText }}</text><text class="correction-arrow">›</text>
           </view>
         </picker>
-        <textarea v-model="correctionNote" class="correction-note-input" maxlength="120" placeholder="可填写试戴感受，例如 9 号偏紧" />
+        <textarea v-model="correctionNote" class="correction-note-input" maxlength="120" :placeholder="t('可填写试戴感受，例如 9 号偏紧')" />
         <view class="correction-submit" :class="{ disabled: !correctionRingSize || isSubmittingCorrection || correctionSubmitted }" @tap="submitCorrection">
-          {{ correctionSubmitted ? '已提交修正结果' : (isSubmittingCorrection ? '正在提交…' : '提交修正结果') }}
+          {{ correctionSubmitted ? t('已提交修正结果') : (isSubmittingCorrection ? t('正在提交…') : t('提交修正结果')) }}
         </view>
       </view>
     </view>

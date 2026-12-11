@@ -1,33 +1,36 @@
 <template>
   <view class="page" :class="{ 'v13-page v13-subpage v13-mine-detail': isV13 }">
-    <view class="hero"><text class="eyebrow">{{ formulaMode ? "多指标参考 · 非诊断报告" : "生物年龄研究估计" }}</text><text class="title">{{ metricGroup === "blood-pressure" ? "血压测量" : metricGroup === "ppg-vascular-age" ? "PPG血管年龄测量" : "开始检测" }}</text><text class="desc">请稳定佩戴戒指，手臂自然放松，检测过程中尽量保持静止。</text></view>
+    <view class="hero"><text class="eyebrow">{{ formulaMode ? t('多指标参考 · 非诊断报告') : t('生物年龄研究估计') }}</text><text class="title">{{ metricGroup === "blood-pressure" ? t('血压测量') : metricGroup === "ppg-vascular-age" ? t('PPG血管年龄测量') : t('开始检测') }}</text><text class="desc">{{ t('请稳定佩戴戒指，手臂自然放松，检测过程中尽量保持静止。') }}</text></view>
     <view class="card">
       <view class="pulse" :class="{ active: state === 'collecting' }">♥</view>
       <text class="status">{{ statusTitle }}</text><view v-if="state === 'done' && resultAge !== null" class="age-result">
-        <text class="age-label">年龄参考</text>
-        <view><text class="age-value">{{ resultAge.toFixed(1) }}</text><text class="age-unit">岁</text></view>
+        <text class="age-label">{{ t('年龄参考') }}</text>
+        <view><text class="age-value">{{ resultAge.toFixed(1) }}</text><text class="age-unit">{{ t('岁') }}</text></view>
       </view>
       <text v-else class="message">{{ message || defaultMessage }}</text>
       <view v-if="state === 'collecting'" class="progress"><view :style="{ width: `${progress}%` }" /></view>
-      <text v-if="state === 'collecting'" class="counter">剩余 {{ remaining }} 秒 · 已收到 {{ sampleCount }} 个采样点</text>
-      <text v-if="state === 'collecting'" class="request-id">已收到 {{ receivedFrames }} 个波形包 · 已解析 {{ parsedFrames }} 个</text>
-      <text v-if="requestId" class="request-id">请求编号：{{ requestId }}</text>
-      <text v-if="assessmentId" class="request-id">评估编号：{{ assessmentId }}</text>
-      <button v-if="state === 'idle' || state === 'error'" class="primary" @tap="start">{{ formulaMode ? (formulaUnconfirmed ? '继续本次请求' : state === 'error' ? '重新采集' : '开始测量') : state === 'error' ? '重新检测' : '开始检测' }}</button>
-      <button v-if="state === 'done'" class="secondary" @tap="start">重新检测</button>
-      <button v-if="state === 'done'" class="primary" @tap="back">{{ formulaMode ? "查看结果" : "返回抗衰页面查看结果" }}</button>
-      <button v-if="state === 'error' && !unwrap(sdk.isConnected)" class="primary" @tap="connectDevice">连接设备</button>
-      <button v-if="state === 'error'" class="secondary" @tap="copyDiagnostics">复制采集诊断</button>
-      <button v-if="state === 'error'" class="secondary" @tap="back">暂不检测</button>
+      <text v-if="state === 'collecting'" class="counter">{{ t('剩余 {seconds} 秒 · 已收到 {count} 个采样点', { seconds: remaining, count: sampleCount }) }}</text>
+      <text v-if="state === 'collecting'" class="request-id">{{ t('已收到 {received} 个波形包 · 已解析 {parsed} 个', { received: receivedFrames, parsed: parsedFrames }) }}</text>
+      <text v-if="requestId" class="request-id">{{ t('请求编号：{id}', { id: requestId }) }}</text>
+      <text v-if="assessmentId" class="request-id">{{ t('评估编号：{id}', { id: assessmentId }) }}</text>
+      <button v-if="state === 'idle' || state === 'error'" class="primary" @tap="start">{{ formulaMode ? (formulaUnconfirmed ? t('继续本次请求') : state === 'error' ? t('重新采集') : t('开始测量')) : state === 'error' ? t('重新检测') : t('开始检测') }}</button>
+      <button v-if="state === 'done'" class="secondary" @tap="start">{{ t('重新检测') }}</button>
+      <button v-if="state === 'done'" class="primary" @tap="back">{{ formulaMode ? t('查看结果') : t('返回抗衰页面查看结果') }}</button>
+      <button v-if="state === 'error' && !unwrap(sdk.isConnected)" class="primary" @tap="connectDevice">{{ t('连接设备') }}</button>
+      <button v-if="state === 'error'" class="secondary" @tap="copyDiagnostics">{{ t('复制采集诊断') }}</button>
+      <button v-if="state === 'error'" class="secondary" @tap="back">{{ t('暂不检测') }}</button>
     </view>
-    <view v-if="referenceMode" class="notice"><text>默认参数：525nm、反射式、正向波形、恒定增益，与小轻生物年龄一致，未经硬件确认。该假设可能影响结果，不可据此判断真实血压或健康变化。</text></view>
-    <view v-if="formulaMode" class="notice"><text>点击开始测量即同意读取基础资料、采集本次PPG并传给代谢上游，用于人群统计参考、PPG血压和血管年龄研究估计、结果返回与存储。不包含模型训练，可在代谢页撤回。协议版本 public-reference-consent-v1。</text><text>血脂、空腹血糖及尿酸为人群统计参考，血压和血管年龄为PPG研究估计，均未完成本公司戒指验证，不替代实测、诊断或治疗。</text></view><view class="notice"><text class="notice-title">检测说明</text><text>采集版本：{{ CAPTURE_VERSION }}</text><text>支持已连接且使用 legacy 协议的戒指</text><text>{{ formulaMode ? "按真实采样率提交连续原始片段，由上游判断是否可计算，不补点或重采样" : "有效连续片段至少15秒，采集最长120秒后自动提交" }}</text><text>满足采集条件后提交后端质检，运动情况如实上报</text><text>结果为研究估计，不用于诊断或治疗决策</text></view>
+    <view v-if="referenceMode" class="notice"><text>{{ t('默认参数：525nm、反射式、正向波形、恒定增益，与小轻生物年龄一致，未经硬件确认。该假设可能影响结果，不可据此判断真实血压或健康变化。') }}</text></view>
+    <view v-if="formulaMode" class="notice"><text>{{ t('点击开始测量即同意读取基础资料、采集本次PPG并传给代谢上游，用于人群统计参考、PPG血压和血管年龄研究估计、结果返回与存储。不包含模型训练，可在代谢页撤回。协议版本 public-reference-consent-v1。') }}</text><text>{{ t('血脂、空腹血糖及尿酸为人群统计参考，血压和血管年龄为PPG研究估计，均未完成本公司戒指验证，不替代实测、诊断或治疗。') }}</text></view><view class="notice"><text class="notice-title">{{ t('检测说明') }}</text><text>{{ t('采集版本：{version}', { version: CAPTURE_VERSION }) }}</text><text>{{ t('支持已连接且使用 legacy 协议的戒指') }}</text><text>{{ formulaMode ? t('按真实采样率提交连续原始片段，由上游判断是否可计算，不补点或重采样') : t('有效连续片段至少15秒，采集最长120秒后自动提交') }}</text><text>{{ t('满足采集条件后提交后端质检，运动情况如实上报') }}</text><text>{{ t('结果为研究估计，不用于诊断或治疗决策') }}</text></view>
   </view>
 </template>
 
 <script setup lang="ts">
+import '@/pagesA/mines/i18n/pack';
 import { useAppearancePage } from '@/appearance/useAppearance';
+import { useI18n } from '@/i18n';
 const { isV13 } = useAppearancePage();
+const { t } = useI18n();
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { onLoad, onHide, onShow } from '@dcloudio/uni-app';
 import { grantFormulaConsent, createFormulaAssessment, prepareReferenceAssessment, createReferenceAssessment, prepareMetric, assessMetric, type MetabolicOperation } from '@/api/metabolic';
@@ -80,8 +83,8 @@ let releaseSession: (() => void) | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 const unwrap = <T = unknown>(value: any) => value && typeof value === 'object' && 'value' in value ? value.value as T : value as T;
 const device = computed<AnyRecord>(() => ({ ...(unwrap<AnyRecord>(userStore.deviceInfo) || {}), ...(unwrap<AnyRecord>(ringStore.deviceInfo) || {}) }));
-const statusTitle = computed(() => ({ idle: '准备检测', collecting: '正在检测', submitting: '正在生成结果', done: '检测完成', error: '本次检测未完成' }[state.value]));
-const defaultMessage = computed(() => state.value === 'idle' ? '整个过程约 2 分钟，请保持佩戴并静止。' : '请不要退出当前页面。');
+const statusTitle = computed(() => ({ idle: t('准备检测'), collecting: t('正在检测'), submitting: t('正在生成结果'), done: t('检测完成'), error: t('本次检测未完成') }[state.value]));
+const defaultMessage = computed(() => state.value === 'idle' ? t('整个过程约 2 分钟，请保持佩戴并静止。') : t('请不要退出当前页面。'));
 let pageVisible = true;
 let screenRequested = false;
 const restoreScreen = () => {
@@ -93,7 +96,7 @@ const keepScreen = () => {
   screenRequested = true;
   uni.setKeepScreenOn({ keepScreenOn: true,
     success: () => { if (!screenRequested || !pageVisible || state.value !== 'collecting') uni.setKeepScreenOn({ keepScreenOn: false, fail: () => {} }); },
-    fail: () => { if (state.value === 'collecting') message.value = '无法保持亮屏，请保持页面打开并避免锁屏。'; }
+    fail: () => { if (state.value === 'collecting') message.value = t('无法保持亮屏，请保持页面打开并避免锁屏。'); }
   });
 };
 const cleanup = () => { restoreScreen(); if (timer) clearInterval(timer); timer = null; unsubscribe?.(); unsubscribe = null; releaseSession?.(); releaseSession = null; };
@@ -129,17 +132,17 @@ const sendFormula = async () => {
     const report = result.result as any;
     if (result.state !== 'succeeded') {
       formulaUnconfirmed.value = result.state === 'unknown' || result.state === 'pending';
-      throw new Error(formulaUnconfirmed.value ? '结果尚未确认，请继续本次请求，不会重复创建' : `上游未完成计算：${result.errorCode || result.state || '原因未提供'}${result.upstreamRequestId ? '；上游请求号：' + result.upstreamRequestId : ''}`);
+      throw new Error(formulaUnconfirmed.value ? t('结果尚未确认，请继续本次请求，不会重复创建') : t('上游未完成计算：{code}{extra}', { code: result.errorCode || result.state || t('原因未提供'), extra: result.upstreamRequestId ? t('；上游请求号：{id}', { id: result.upstreamRequestId }) : '' }));
     }
     if ((referenceMode.value ? report?.resultKind !== 'public_reference_ppg' : report?.resultKind !== 'formula_simulation' || !report?.isSimulated) || !report?.assessmentId || !report?.displayNotice)
-      throw new Error('结果来源暂未确认，不展示数值');
+      throw new Error(t('结果来源暂未确认，不展示数值'));
     formulaUnconfirmed.value = false;
     assessmentId.value = report.assessmentId;
     state.value = 'done'; message.value = report.displayNotice;
   } catch (error: any) {
     if (owner() !== captureOwner) return;
     if ([401,403,409,422].includes(error?.status)) formulaUnconfirmed.value = false;
-    fail(error?.message || '提交结果暂未确认，请继续本次请求');
+    fail(error?.message || t('提交结果暂未确认，请继续本次请求'));
   }
 };
 
@@ -150,15 +153,15 @@ const submit = async () => {
   if (!capture) {
     const span = arrivals.length > 1 ? (arrivals[arrivals.length - 1].at - arrivals[0].at) / 1000 : 0;
     const detail = summarizeL19Transport(arrivals);
-    if (detail.longGaps > 0 && new Set(arrivals.map(p => p.sequence)).size <= 1) return fail('本地未提交：数据批量延迟到达，设备未提供可用递增序号，无法核实真实采样率和连续性。不是已确认手部运动或设备断采。请复制诊断联系支持，无需反复重测。');
-    return fail(`本地未提交：序号切分${detail.sequenceCuts}次，同刻回调${detail.sameTimestamp}次，长停顿${detail.longGaps}次，最长连续${detail.longestSegmentSeconds.toFixed(1)}秒。收到${infrared.length}点，解析${parsedFrames.value}/${receivedFrames.value}包，接收跨度${span.toFixed(1)}秒，未找到可识别为25/50/100Hz的15秒稳定片段。请点击“复制采集诊断”发给支持定位。`);
+    if (detail.longGaps > 0 && new Set(arrivals.map(p => p.sequence)).size <= 1) return fail(t('本地未提交：数据批量延迟到达，设备未提供可用递增序号，无法核实真实采样率和连续性。不是已确认手部运动或设备断采。请复制诊断联系支持，无需反复重测。'));
+    return fail(t('本地未提交：序号切分{cuts}次，同刻回调{same}次，长停顿{gaps}次，最长连续{longest}秒。收到{points}点，解析{parsed}/{received}包，接收跨度{span}秒，未找到可识别为25/50/100Hz的15秒稳定片段。请点击“复制采集诊断”发给支持定位。', { cuts: detail.sequenceCuts, same: detail.sameTimestamp, gaps: detail.longGaps, longest: detail.longestSegmentSeconds.toFixed(1), points: infrared.length, parsed: parsedFrames.value, received: receivedFrames.value, span: span.toFixed(1) }));
   }
   const sourceRate = capture.rate;
   if (formulaMode.value && !referenceMode.value && (sourceRate !== 25 || capture.duration < 30 || capture.duration > 120))
-    return fail('多指标参考要求真实25Hz、30—120秒连续PPG；当前片段不满足，未进行补点或重采样。');
+    return fail(t('多指标参考要求真实25Hz、30—120秒连续PPG；当前片段不满足，未进行补点或重采样。'));
   if (referenceMode.value && (capture.sampleCount < sourceRate * 30 || capture.duration < 30)) {
     const missing = Math.max(0, sourceRate * 30 - capture.sampleCount);
-    return fail(`本地未提交：本次选中${capture.sampleCount}点、${capture.duration.toFixed(2)}秒，实际${sourceRate}Hz；至少需要${sourceRate * 30}点、30秒，缺${missing}点。请重新采集并保持连接稳定。`);
+    return fail(t('本地未提交：本次选中{points}点、{duration}秒，实际{rate}Hz；至少需要{needed}点、30秒，缺{missing}点。请重新采集并保持连接稳定。', { points: capture.sampleCount, duration: capture.duration.toFixed(2), rate: sourceRate, needed: sourceRate * 30, missing }));
   }
   const receivedSampleCount = infrared.length;
   const trimmedSamples = receivedSampleCount - capture.sampleCount;
@@ -169,7 +172,7 @@ const submit = async () => {
     channel.splice(0, capture.offset); channel.length = capture.sampleCount;
   }
   const motionState = classifyMotion(accelerationX, accelerationY, accelerationZ);
-  state.value = 'submitting'; message.value = `已采集${capture.duration.toFixed(1)}秒连续数据，正在提交质量检查。`;
+  state.value = 'submitting'; message.value = t('已采集{seconds}秒连续数据，正在提交质量检查。', { seconds: capture.duration.toFixed(1) });
   try {
     const info = device.value;
     if (formulaMode.value) {
@@ -198,7 +201,7 @@ const submit = async () => {
   } catch (error: any) {
     const detail = error?.result?.detail || error?.data?.detail || error?.detail;
     requestId.value = String(detail?.requestId || '');
-    fail(detail?.message || error?.rawMsg || error?.msg || error?.message || '数据提交失败，请稍后重试。');
+    fail(detail?.message || error?.rawMsg || error?.msg || error?.message || t('数据提交失败，请稍后重试。'));
   }
 };
 
@@ -206,37 +209,37 @@ const connectDevice = () => uni.navigateTo({ url: '/pagesA/mines/connectDevice' 
 const start = async () => {
   if (state.value === 'collecting' || state.value === 'submitting') return;
   if (formulaMode.value && formulaUnconfirmed.value) { await sendFormula(); return; }
-  if (!unwrap(sdk.isConnected)) return fail('设备未连接，请先连接戒指');
-  state.value = 'submitting'; message.value = '正在恢复设备通信';
+  if (!unwrap(sdk.isConnected)) return fail(t('设备未连接，请先连接戒指'));
+  state.value = 'submitting'; message.value = t('正在恢复设备通信');
   try {
     const ready = await ble.ensureCommunicationReady?.();
-    if (!unwrap(sdk.isConnected)) return fail('设备未连接，请先连接戒指');
-    if (!ready) return fail('设备已连接，但通信恢复失败，请重试或重新连接戒指');
+    if (!unwrap(sdk.isConnected)) return fail(t('设备未连接，请先连接戒指'));
+    if (!ready) return fail(t('设备已连接，但通信恢复失败，请重试或重新连接戒指'));
   } catch (_) {
-    return fail(unwrap(sdk.isConnected) ? '设备已连接，但通信恢复失败，请重试或重新连接戒指' : '设备未连接，请先连接戒指');
+    return fail(unwrap(sdk.isConnected) ? t('设备已连接，但通信恢复失败，请重试或重新连接戒指') : t('设备未连接，请先连接戒指'));
   }
   const info = device.value;
-  if (resolveRingProtocol(info as any) !== 'legacy') return fail('此设备暂不支持该项检测，目前支持 legacy 协议戒指');
+  if (resolveRingProtocol(info as any) !== 'legacy') return fail(t('此设备暂不支持该项检测，目前支持 legacy 协议戒指'));
   state.value = 'idle';
   const deviceId = String(info.deviceId || '').trim();
   if (formulaMode.value) {
     captureOwner = owner();
-    state.value = 'submitting'; message.value = '正在读取基础资料与授权状态';
+    state.value = 'submitting'; message.value = t('正在读取基础资料与授权状态');
     try {
       const consent = await grantFormulaConsent();
       if (owner() !== captureOwner) return;
-      if (consent.state !== 'succeeded') throw new Error('授权结果待确认，请到代谢资料与授权页继续');
+      if (consent.state !== 'succeeded') throw new Error(t('授权结果待确认，请到代谢资料与授权页继续'));
       if (referenceMode.value) { const prepared = await (metricGroup ? prepareMetric(metricGroup) : prepareReferenceAssessment()); if (owner() !== captureOwner) return; referenceSnapshot = prepared.snapshotId; }
       formulaKey = `formula-${Date.now()}-${Math.random().toString(36).slice(2,14)}`;
       formulaPayload = null;
       state.value = 'idle';
-    } catch (error: any) { fail(error?.message || '请先补齐基础资料和授权'); return; }
+    } catch (error: any) { fail(error?.message || t('请先补齐基础资料和授权')); return; }
   }
   const release = tryClaimLegacyBleCommandSession((DURATION + TAIL_WAIT_SECONDS) * 1000 + 8000, { reason: 'bioage-ppg-detection', caller: 'ppgCollection.start', deviceId });
-  if (!release) return fail('设备正在同步，请稍后重试。');
+  if (!release) return fail(t('设备正在同步，请稍后重试。'));
   try {
     const ready = await ble.ensureCommunicationReady?.();
-    if (!ready) throw new Error('设备已连接，但通信尚未就绪，请重试或重新连接戒指');
+    if (!ready) throw new Error(t('设备已连接，但通信尚未就绪，请重试或重新连接戒指'));
     if (!pageVisible) { release(); return; }
     cleanup(); releaseSession = release;
     red.length = infrared.length = accelerationX.length = accelerationY.length = accelerationZ.length = 0;
@@ -244,7 +247,7 @@ const start = async () => {
     arrivals.length = 0;
     lastSequence = null; missingFrames = outOfOrderFrames = duplicateFrames = 0;
     resultAge.value = null;
-    sampleCount.value = 0; remaining.value = DURATION; progress.value = 0; requestId.value = ''; assessmentId.value = ''; startedAt.value = Date.now(); state.value = 'collecting'; message.value = '正在等待戒指波形数据，请保持页面打开并保持手臂放松。';
+    sampleCount.value = 0; remaining.value = DURATION; progress.value = 0; requestId.value = ''; assessmentId.value = ''; startedAt.value = Date.now(); state.value = 'collecting'; message.value = t('正在等待戒指波形数据，请保持页面打开并保持手臂放松。');
     keepScreen();
     unsubscribe = sdk.subscribeRawNotifications((notification) => {
       if (notification.protocol !== 'legacy' || notification.receivedAt < startedAt.value) return;
@@ -269,7 +272,7 @@ const start = async () => {
       const beforeCount = infrared.length;
       for (const sample of samples) {
         if (infrared.length >= 15000) {
-          fail('接收数据量超出支持范围，请联系支持核对固件采样率。');
+          fail(t('接收数据量超出支持范围，请联系支持核对固件采样率。'));
           return;
         }
         red.push(sample.red); infrared.push(sample.infrared); accelerationX.push(sample.accelerationX); accelerationY.push(sample.accelerationY); accelerationZ.push(sample.accelerationZ);
@@ -279,8 +282,8 @@ const start = async () => {
     });
     await sdk.sendBytes(buildLegacyCommandBytes(0x32, 0x00, { payload: buildLegacyBloodOxygenPpgWaveformProbePayload(DURATION) }), 'bioage/ppg-detection');
     if (!pageVisible || state.value !== 'collecting') return;
-    timer = setInterval(() => { const elapsed = Math.floor((Date.now() - startedAt.value) / 1000); remaining.value = Math.max(0, DURATION - elapsed); progress.value = Math.min(100, Math.round(elapsed / DURATION * 100)); if (elapsed >= DURATION) { message.value = '采集时间已到，正在等待尾包，请保持页面打开。'; const lastAt = arrivals[arrivals.length - 1]?.at || startedAt.value; if (l19TailReady(elapsed, Date.now() - lastAt, summarizeL19Transport(arrivals).maximumGapMs, DURATION, TAIL_WAIT_SECONDS)) void submit(); } }, 500);
-  } catch (error: any) { release(); releaseSession = null; fail(error?.message || error?.errMsg || '检测启动失败。'); }
+    timer = setInterval(() => { const elapsed = Math.floor((Date.now() - startedAt.value) / 1000); remaining.value = Math.max(0, DURATION - elapsed); progress.value = Math.min(100, Math.round(elapsed / DURATION * 100)); if (elapsed >= DURATION) { message.value = t('采集时间已到，正在等待尾包，请保持页面打开。'); const lastAt = arrivals[arrivals.length - 1]?.at || startedAt.value; if (l19TailReady(elapsed, Date.now() - lastAt, summarizeL19Transport(arrivals).maximumGapMs, DURATION, TAIL_WAIT_SECONDS)) void submit(); } }, 500);
+  } catch (error: any) { release(); releaseSession = null; fail(error?.message || error?.errMsg || t('检测启动失败。')); }
 };
 onLoad(query => {
   metricGroup = ['blood-pressure', 'ppg-vascular-age'].includes(String(query?.metric || '')) ? String(query?.metric) : '';
@@ -290,7 +293,7 @@ onLoad(query => {
 });
 onBeforeUnmount(cleanup);
 onShow(() => { pageVisible = true; });
-onHide(() => { pageVisible = false; if (state.value === 'collecting') fail('锁屏或切后台已中断本次采集，请保持页面打开后重新开始。'); else restoreScreen(); });
+onHide(() => { pageVisible = false; if (state.value === 'collecting') fail(t('锁屏或切后台已中断本次采集，请保持页面打开后重新开始。')); else restoreScreen(); });
 watch(owner, () => { if (formulaMode.value) { cleanup(); formulaPayload = null; formulaUnconfirmed.value = false; assessmentId.value = ''; requestId.value = ''; state.value = 'idle'; message.value = ''; } });
 </script>
 
