@@ -14,6 +14,7 @@ import { cancelAccount } from '@/common/api/user';
 import { formatBleErrorMessage } from '@/utils/bleError';
 import { clearAccountLocalData } from '@/utils/accountLocalData';
 import { openPermissionSettings } from '@/utils/permissionSettings';
+import { pickImages } from '@/utils/systemImagePicker';
 import { getFullUrl } from '@/utils/utils.js';
 import { useUserStore } from '@/stores/user';
 import { useRingBLE } from '@/composables/useRingBLE';
@@ -157,22 +158,19 @@ const onChooseAvatar = async (e) => {
   }finally{avatarUploading.value=false;}
 };
 
-// App/H5 没有 open-type="chooseAvatar"，走 uni.chooseImage；取消选择与权限被拒要分开提示。
+// App/H5 没有 open-type="chooseAvatar"，走统一图片选择器（Android App 用系统 Photo Picker）。
 const onChooseAvatarTap = () => {
   // #ifndef MP-WEIXIN
-  uni.chooseImage({
-    count: 1,
-    sizeType: ['compressed'],
-    sourceType: ['album', 'camera'],
-    success: (res) => {
-      const path = (res.tempFilePaths && res.tempFilePaths[0]) || (res.tempFiles && res.tempFiles[0] && res.tempFiles[0].path);
+  pickImages({ count: 1, sizeType: ['compressed'], sourceType: ['album', 'camera'] })
+    .then((images) => {
+      const path = images[0]?.path;
       if (!path) {
         uni.showToast({ title: t('未获取到图片，请重试'), icon: 'none' });
         return;
       }
       void onChooseAvatar({ detail: { avatarUrl: path } });
-    },
-    fail: (error) => {
+    })
+    .catch((error) => {
       const message = String(error?.errMsg || '');
       // 用户在相册/相机界面直接返回只是取消选择，不是打开失败。
       if (/cancel/i.test(message)) return;
@@ -181,7 +179,7 @@ const onChooseAvatarTap = () => {
         uni.showToast({ title: t('当前版本缺少相机模块，请从相册选择图片'), icon: 'none' });
         return;
       }
-      // 权限被拒时 uni.chooseImage 只走 fail，不加这个分支会表现为「点了没反应」。
+      // 权限被拒时选择器只走 fail，不加这个分支会表现为「点了没反应」。
       const denied = /deny|denied|auth|permission/i.test(message);
       if (denied) {
         uni.showModal({
@@ -195,8 +193,7 @@ const onChooseAvatarTap = () => {
         return;
       }
       uni.showToast({ title: t('打开相册失败，请重试'), icon: 'none' });
-    }
-  });
+    });
   // #endif
 };
 

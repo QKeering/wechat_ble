@@ -7,6 +7,7 @@ const {displayStyle,motionClass}=useDisplayPreferences();
 import { computed, nextTick, ref } from 'vue';
 import { recognizeRingSizePhoto, submitRingSizeCorrection, type RingSizeRecognitionResult } from '@/api/ringSizeRecognition';
 import { appendRingDiagnosticLog } from '@/utils/ringDiagnosticLog';
+import { pickImages } from '@/utils/systemImagePicker';
 import { useI18n } from '@/i18n';
 
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
@@ -288,19 +289,13 @@ const chooseImage = () => {
       return;
     }
     // #endif
-    uni.chooseImage({
-    count: 1,
-    sizeType: ['original'],
-    sourceType: ['camera', 'album'],
-    success: (res) => {
-      const path = res.tempFilePaths?.[0] || '';
-      const tempFiles = Array.isArray(res.tempFiles) ? res.tempFiles : [];
-      const file = tempFiles[0] as { size?: number } | undefined;
-      acceptPhoto(path, file?.size);
-    },
-    fail,
-    complete: () => { isChoosingPhoto.value = false; }
-    });
+    pickImages({ count: 1, sizeType: ['original'], sourceType: ['camera', 'album'] })
+      .then((images) => {
+        const image = images[0];
+        acceptPhoto(image?.path || '', image?.size);
+      })
+      .catch(fail)
+      .finally(() => { isChoosingPhoto.value = false; });
   } catch (error) { fail(error); }
 };
 </script>

@@ -21,6 +21,7 @@ import { useUserStore } from '@/stores/user';
 import { useI18n, usePageTitle } from '@/i18n';
 import { formatBleErrorMessage } from '@/utils/bleError';
 import { openPermissionSettings } from '@/utils/permissionSettings';
+import { pickImages } from '@/utils/systemImagePicker';
 
 type FeedbackCategoryOption = {
   value: FeedbackCategory;
@@ -174,30 +175,25 @@ const collectFeedbackContext = async () => {
 const chooseImages = () => {
   if (!canAddImage.value) return;
   const identity=JSON.stringify([account.userInfo?.id,account.token]);
-  uni.chooseImage({
+  pickImages({
     count: MAX_IMAGE_COUNT - imagePaths.value.length,
     sizeType: ['compressed', 'original'],
-    sourceType: ['album', 'camera'],
-    success: (res) => {
+    sourceType: ['album', 'camera']
+  })
+    .then((images) => {
       if(identity!==JSON.stringify([account.userInfo?.id,account.token]))return;
-      const files = (res.tempFiles || []) as Array<{ path?: string; size?: number }>;
-      const fallbackPaths = (res.tempFilePaths || []) as string[];
       const validPaths: string[] = [];
-      for (const file of files) {
-        if (file.size && file.size > MAX_IMAGE_SIZE) {
+      for (const image of images) {
+        if (image.size && image.size > MAX_IMAGE_SIZE) {
           uni.showToast({ title: t('单张图片不能超过5MB'), icon: 'none' });
           continue;
         }
-        if (file.path) validPaths.push(file.path);
-      }
-      // 部分基础版本只返回 tempFilePaths，避免选完图没有任何反应。
-      if (!files.length) {
-        validPaths.push(...fallbackPaths.filter(Boolean));
+        if (image.path) validPaths.push(image.path);
       }
       imagePaths.value = [...imagePaths.value, ...validPaths].slice(0, MAX_IMAGE_COUNT);
-    },
-    fail: (err: any) => {
-      const errMsg = String(err?.errMsg || '');
+    })
+    .catch((err: unknown) => {
+      const errMsg = String((err as { errMsg?: string } | null)?.errMsg || '');
       // 用户在相册/相机界面直接返回只是取消选择，不是打开失败。
       if (/cancel/i.test(errMsg)) return;
       if (/没有相机模块|未添加.*camera|camera.*模块|Camera&Gallery/i.test(errMsg)) {
@@ -216,8 +212,7 @@ const chooseImages = () => {
         return;
       }
       uni.showToast({ title: t('打开相册失败，请重试'), icon: 'none' });
-    }
-  });
+    });
 };
 
 const removeImage = (index: number) => {

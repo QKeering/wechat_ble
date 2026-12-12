@@ -24,7 +24,8 @@ import { fileURLToPath } from 'node:url';
 import { MAX_VERSION_CODE, readAndroidVersion, writeAndroidVersion } from './android-version.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DIST_MANIFEST = path.join(root, 'dist/build/app/manifest.json');
+const DIST_DIR = path.join(root, 'dist/build/app');
+const DIST_MANIFEST = path.join(DIST_DIR, 'manifest.json');
 const LEGACY_DIST_DIR = path.join(root, 'dist/build/app-plus');
 
 const shouldBump = !process.argv.includes('--no-bump');
@@ -87,6 +88,28 @@ if (written.version?.name !== versionName || written.version?.code !== `${buildV
   console.error('写入 dist manifest 的 Android 版本号校验失败，状态文件保持不变。');
   process.exit(1);
 }
+
+// HBuilderX 从 dist/build/app 导入时，manifest 里的 icons 路径是按「导入目录」解析的
+// （unpackage/res/icons/*.png）。CLI 构建只产出 www 资源，不含 unpackage/res，
+// 不复制的话云打包会报 plus.distribute.icons.android.* 文件不存在。
+const RES_SOURCE = path.join(root, 'unpackage/res');
+const RES_TARGET = path.join(DIST_DIR, 'unpackage/res');
+if (!fs.existsSync(RES_SOURCE)) {
+  console.error(`缺少图标资源目录 ${RES_SOURCE}，无法补齐 dist 的启动图标。`);
+  process.exit(1);
+}
+fs.cpSync(RES_SOURCE, RES_TARGET, { recursive: true });
+
+const distIcons = written['app-plus']?.distribute?.icons || written.plus?.distribute?.icons;
+const androidIcons = Object.values(distIcons?.android || {});
+const missingIcons = androidIcons.filter(
+  (relativePath) => typeof relativePath === 'string' && !fs.existsSync(path.join(DIST_DIR, relativePath))
+);
+if (missingIcons.length) {
+  console.error(`dist 缺少 manifest 引用的 Android 图标：${missingIcons.join(', ')}`);
+  process.exit(1);
+}
+console.log(`已补齐图标资源：unpackage/res → dist/build/app/unpackage/res（${androidIcons.length} 个 Android 图标）`);
 
 const next = writeAndroidVersion({
   versionName,

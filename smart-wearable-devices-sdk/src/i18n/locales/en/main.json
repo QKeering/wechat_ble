@@ -77,6 +77,8 @@
   "请先允许访问相册和相机权限": "Please allow photo and camera access first.",
   "打开相册失败，请重试": "Could not open the album. Please try again.",
   "当前版本缺少相机模块，请从相册选择图片": "This build doesn't include the camera module. Please choose from your album instead.",
+  "拍照": "Take photo",
+  "从相册选择": "Choose from album",
   "{value}厘米": "{value} cm",
   "{value}公斤": "{value} kg",
   "请选择身高(厘米)": "Select height (cm)",

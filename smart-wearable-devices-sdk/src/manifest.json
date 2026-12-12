@@ -45,7 +45,7 @@
         "distribute" : {
             "android" : {
                 "package" : "com.qkeer.smartring",
-                "minSdkVersion" : 21,
+                "minSdkVersion" : 24,
                 "targetSdkVersion" : 36,
                 "abiFilters" : [ "arm64-v8a", "armeabi-v7a" ],
                 "permissions" : [
@@ -62,8 +62,12 @@
                     "<uses-permission android:name=\"android.permission.CAMERA\"/>",
                     "<uses-permission android:name=\"android.permission.READ_EXTERNAL_STORAGE\"/>",
                     "<uses-permission android:name=\"android.permission.WRITE_EXTERNAL_STORAGE\"/>",
-                    "<uses-permission android:name=\"android.permission.READ_MEDIA_IMAGES\"/>",
                     "<uses-feature android:name=\"android.hardware.bluetooth_le\" android:required=\"true\"/>"
+                ],
+                "excludePermissions" : [
+                    "<uses-permission android:name=\"android.permission.READ_MEDIA_IMAGES\"/>",
+                    "<uses-permission android:name=\"android.permission.READ_MEDIA_VIDEO\"/>",
+                    "<uses-permission android:name=\"android.permission.READ_MEDIA_VISUAL_USER_SELECTED\"/>"
                 ]
             },
             "ios" : {

@@ -8,6 +8,7 @@
 | 项目 | 要求 | 当前状态 |
 |---|---|---|
 | targetSdkVersion | Google Play 自 2026-08-31 起：新应用/更新 `>= 36` | manifest 已显式设 36 |
+| minSdkVersion | Play 自动保护要求 `>= 24`（低于 24 上传会被拒） | manifest 已显式设 24 |
 | 64 位 | 必须包含 `arm64-v8a` | `abiFilters` 已含 arm64-v8a + armeabi-v7a |
 | 16 KB page size | targetSdk >= 35 的应用需支持 16 KB 内存页 | **未验证**，必须检查 AAB 里的 `.so` 对齐 |
 | 产物格式 | 新应用必须上传 **AAB**（Android App Bundle） | 需在 HBuilderX 云打包选择 AAB/Google Play 渠道，或离线打包 |
@@ -91,6 +92,15 @@ Google Play 后台必填两个公开 URL，后端已在 `master` 实现（2026-1
 - 不使用后台定位、不使用前台服务；不要在 Play 声明 `FOREGROUND_SERVICE*`。
 - 相机/相册：反馈图片、戒号识别；麦克风仅 Record 模块预留（语音页当前路由注释）。
   若不上线录音，应同时移除 Record 模块、iOS 麦克风文案和打包预检断言，减少审核面。
+- 照片/视频权限：`READ_MEDIA_IMAGES` / `READ_MEDIA_VIDEO` /
+  `READ_MEDIA_VISUAL_USER_SELECTED` 已通过 `excludePermissions` 强制移除（Play
+  照片和视频权限政策）。注意：经典 uni-app 的 `uni.chooseImage` 和 `uni.chooseMedia`
+  在 Android 13+ 都走 DCloud 自定义相册、都需要 `READ_MEDIA_IMAGES`，移除权限后相册
+  必然选不了图；已接入官方插件 `uni-chooseSystemImage`（`uni-chooseSystemMedia`，
+  系统 Photo Picker），由 `src/utils/systemImagePicker.ts` 在 Android App 分流
+  （相册走插件、拍照走系统相机）。CLI 构建 UTS 插件依赖 dev 依赖
+  `@dcloudio/uni-uts-v1`，缺失会直接构建失败。云打包后必须用
+  `aapt dump permissions` 复核，并在 Android 13/14 真机回归头像、反馈附图、戒号识别选图。
 
 ## 5. Data safety / 健康数据
 
@@ -147,12 +157,17 @@ find native-libs -name '*.so' -exec readelf -l {} \; | grep -E 'LOAD|Align'
 3. 上传前执行 `npm run check:android-dist`，确认 `dist/build/app` 的
    versionName/versionCode 属于 Android 版本（防止误传 iOS 版本或过期产物）。
 4. HBuilderX 导入 `dist/build/app`，发行 → 原生 App-云打包：
+   - 脚本已把 `unpackage/res/icons` 复制到 `dist/build/app/unpackage/res`；
+     不要在 HBuilderX 里直接打开工程根目录替代 dist，否则版本号又会回到 iOS 的 14。
+   - 若 HBuilderX 报 `plus.distribute.icons.android.* 文件不存在`，说明 dist 不是
+     用当前脚本构建的，重新执行第 2 步，不要手动改图标路径。
    - 确认打包界面的版本名称/版本号与第 2 步打印的一致（dist manifest 已写入）。
    - 选择 Google Play / AAB 渠道（没有该选项时升级 HBuilderX；4.87 已支持较新 targetSdk）。
    - 使用上传密钥 `qkeer-smartring.keystore`（别名、密码见本地文件）。
-   - 确认打包参数里 `targetSdkVersion=36`、`minSdkVersion=21`、`arm64-v8a`。
+   - 确认打包参数里 `targetSdkVersion=36`、`minSdkVersion=24`、`arm64-v8a`。
 5. 解包/`aapt dump badging` 核对：
    - `targetSdkVersion='36'`
+   - `sdkVersion='24'`（Play 自动保护要求 >= 24，低于会被拒收）
    - `native-code: 'arm64-v8a' 'armeabi-v7a'`
    - 权限清单与 manifest 一致
    - 路由表不含 `bleCommandDebug`

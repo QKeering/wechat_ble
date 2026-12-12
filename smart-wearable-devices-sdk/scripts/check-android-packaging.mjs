@@ -47,8 +47,8 @@ if (!Number.isFinite(targetSdk) || targetSdk < 36) {
 }
 
 const minSdk = Number(android.minSdkVersion);
-if (!Number.isFinite(minSdk) || minSdk < 21) {
-  fail(`minSdkVersion 必须显式声明且 >= 21，当前为 ${android.minSdkVersion || '(缺失)'}`);
+if (!Number.isFinite(minSdk) || minSdk < 24) {
+  fail(`minSdkVersion 必须显式声明且 >= 24（Play 自动保护要求，低于 24 会被拒收），当前为 ${android.minSdkVersion || '(缺失)'}`);
 }
 
 const abiFilters = Array.isArray(android.abiFilters) ? android.abiFilters : [];
@@ -154,6 +154,25 @@ for (const permission of requiredPermissions) {
 
 if (!permissions.some((item) => item.includes('android.hardware.bluetooth_le'))) {
   fail('缺少 <uses-feature android:name="android.hardware.bluetooth_le" android:required="true"/>');
+}
+
+// Google Play「照片和视频权限」政策：只需要用户单选图片的 App 必须走系统选择器，
+// READ_MEDIA_IMAGES / READ_MEDIA_VIDEO 会被 Play 判为宽泛访问并拒收（除非有核心用途声明）。
+// uni-app 云打包会由基础库自动注入这两个权限，必须用 excludePermissions 强制移除。
+const forbiddenMediaPermissions = ['READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO', 'READ_MEDIA_VISUAL_USER_SELECTED'];
+const excludePermissions = Array.isArray(android.excludePermissions) ? android.excludePermissions : [];
+for (const permission of forbiddenMediaPermissions) {
+  if (permissions.some((item) => item.includes(`android.permission.${permission}`))) {
+    fail(`manifest 的 permissions 不应声明 android.permission.${permission}（Play 照片和视频权限政策）`);
+  }
+  if (!excludePermissions.some((item) => item.includes(`android.permission.${permission}`))) {
+    fail(`manifest 的 excludePermissions 缺少 android.permission.${permission}（云打包会自动注入，必须强制移除）`);
+  }
+}
+
+// 移除媒体权限后，Android App 相册只能靠官方插件调起系统 Photo Picker。
+if (!fs.existsSync(path.join(root, 'src/uni_modules/uni-chooseSystemImage/package.json'))) {
+  fail('缺少 uni-chooseSystemImage 插件：Android 相册选择将无法使用（系统 Photo Picker）');
 }
 
 if (!appPlus.modules?.Bluetooth) {
