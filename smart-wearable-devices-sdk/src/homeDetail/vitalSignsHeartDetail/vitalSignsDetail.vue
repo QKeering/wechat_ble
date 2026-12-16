@@ -10,14 +10,12 @@ import { getHeartRateDetail } from '@/common/api/homeDetail';
 import { formatDate, calculateOffset, getPrevDate, getNextDate, formatLocalDate } from '@/utils/utils.js';
 import type { heartRateDetail, Point } from '@/types/api/homeDetail';
 import type { HistoryPageSilentRequestConfig } from '@/composables/useRingBusinessHistoryPageSync';
-import { useUserStore } from '@/stores/user';
 import { cloneDeep } from 'lodash-es';
-import { pickMetricNumber, withMetricDetailFallback } from './metricFallback';
+import { pickMetricNumber, verifiedDetail } from './metricFallback';
 import { buildDailyDetailTimeTicks, buildDetailChartAxis, buildDetailRangeTimeTicks } from './detailTimeAxis';
 import { useVitalDetailSummaryRefresh } from './useVitalDetailSummaryRefresh';
 
 const { t } = useI18n();
-const userStore = useUserStore();
 import echarts from '@/utils/echarts';
 const getVitalDetailSilentRequestConfig = (): HistoryPageSilentRequestConfig => ({
   timeout: 90000,
@@ -60,8 +58,8 @@ const heartRateDisplay = computed(() => formatIntegerDisplayMetric(heartRate.val
 const currentDate = ref(new Date());
 
 const heartRateList = ref([
-  { label: '平均心率', value: '43' },
-  { label: '平均范围', value: '76' }
+  { label: '平均心率', value: '--' },
+  { label: '记录范围', value: '--' }
 ]);
 
 const heartRateObj = ref<heartRateDetail>({});
@@ -77,53 +75,6 @@ watch(
   },
   { deep: true, immediate: true }
 );
-const heartRateIcon = computed(() => {
-  const rate = heartRate.value;
-  if (!Number.isFinite(rate) || rate <= 0) return '/static/images/homeDetail/normal.png';
-
-  // 心动过缓 (Bradycardia) - 心率过低
-  if (rate < 60) {
-    return '/static/images/homeDetail/normal.png';
-  }
-  // 正常心率 (Normal) - 理想的静息心率范围
-  else if (rate >= 60 && rate <= 100) {
-    return '/static/images/homeDetail/smile.png';
-  }
-  // 心动过速 (Tachycardia) - 心率过高
-  else if (rate > 100) {
-    return '/static/images/homeDetail/cry.png';
-  }
-
-  // 默认返回normal
-  return '/static/images/homeDetail/normal.png';
-});
-
-const heartRateStatus = computed(() => {
-  const rate = heartRate.value;
-  if (!Number.isFinite(rate) || rate <= 0) return 'none';
-  if (rate < 60) return 'slow';
-  if (rate > 100) return 'fast';
-  // 正常静息心率
-  return 'normal';
-});
-const heartRateText = computed(() => {
-  const labelMap: Record<string, string> = {
-    none: t('暂无'),
-    slow: t('过缓'),
-    normal: t('正常'),
-    fast: t('过速')
-  };
-  return labelMap[heartRateStatus.value];
-});
-const statusClass = computed(() => {
-  const classMap: Record<string, string> = {
-    slow: 'status-normal',
-    normal: 'status-good',
-    fast: 'status-normal',
-    none: 'status-normal'
-  };
-  return classMap[heartRateStatus.value] || 'status-good';
-});
 const change = async (index: number) => {
   current.value = index;
   currentName.value = currentList.value[index];
@@ -271,6 +222,10 @@ const initChart = async (chartRef: any) => {
 };
 const getRatDetail = async () => {
   const requestSerial = ++detailRequestSerial;
+  heartRateObj.value = {};
+  heartRate.value = 0;
+  chartData.value = [];
+  heartRateList.value = heartRateList.value.map(item => ({ ...item, value: '--' }));
   const isoDate = formatLocalDate(currentDate.value);
   const requestedType = currentName.value;
   const res = await getHeartRateDetail({
@@ -280,28 +235,13 @@ const getRatDetail = async () => {
   }, getVitalDetailSilentRequestConfig());
   if (requestSerial !== detailRequestSerial || requestedType !== currentName.value || isoDate !== formatLocalDate(currentDate.value)) return;
   if (res) {
-    const detail = withMetricDetailFallback(
-      res,
-      requestedType === 'day' ? (userStore.healthData?.heartRate ?? userStore.latestMetrics?.heartRate ?? heartRate.value) : undefined,
-      { min: 25, max: 240 }
-    );
-    heartRateObj.value = detail;
+    heartRateObj.value = verifiedDetail(res, 25, 240);
     heartRateList.value = [
       { label: '平均心率', value: formatIntegerDisplayMetric(heartRateObj.value.avgValue, '--', 25, 240) },
-      { label: '平均范围', value: formatIntegerRangeDisplayMetric(heartRateObj.value.avgValueRange, '--') }
+      { label: '记录范围', value: formatIntegerRangeDisplayMetric(heartRateObj.value.avgValueRange, '--') }
     ];
     chartData.value = heartRateObj.value.chartData || [];
-    const latestPoint = [...chartData.value].reverse().find((item) => pickMetricNumber([item.value], 25, 240) !== undefined);
-    heartRate.value = normalizeIntegerDisplayMetric(
-      pickMetricNumber([
-        heartRateObj.value.newValue,
-        latestPoint?.value,
-        heartRateObj.value.avgValue,
-        requestedType === 'day' ? heartRate.value : undefined
-      ], 25, 240),
-      25,
-      240
-    );
+    heartRate.value = normalizeIntegerDisplayMetric(heartRateObj.value.newValue, 25, 240);
   }
 };
 const leftClick = () => {
@@ -360,20 +300,19 @@ onUnload(() => {
           <uv-icon name="arrow-right" size="22"></uv-icon>
         </view>
       </view>
+      <view class="wellness-notice">{{ t('戒指记录受佩戴方式和活动影响，仅供日常参考，不能用于诊断、治疗或医疗监护。使用本 App 时，尤其在作出任何医疗决定前，请咨询医生。') }}</view>
       <view class="health-card p-30 bg-white r-50 mt-40">
         <view class="flex ai-center jc-between mb-20">
           <text class="fs-36 fw-400">{{ t('心率') }}</text>
-          <text class="fs-28 t-979797">{{ t('当前心率值') }}</text>
+          <text class="fs-28 t-979797">{{ t('所选时段最近记录') }}</text>
         </view>
         <view class="flex ai-center jc-between">
           <view class="flex ai-center">
-            <uv-image :src="heartRateIcon" width="68rpx" height="68rpx"></uv-image>
             <view>
               <text class="fs-72">{{ heartRateDisplay }}</text>
               <text class="fs-24 ml-10">{{ t('次/分') }}</text>
             </view>
           </view>
-          <view class="status-tag" :class="statusClass">{{ t(heartRateText) }}</view>
         </view>
       </view>
       <view class="mt-30">
@@ -394,6 +333,12 @@ onUnload(() => {
 </template>
 
 <style lang="scss" scoped>
+.wellness-notice {
+  margin-top: 20rpx;
+  font-size: 26rpx;
+  line-height: 1.55;
+  color: #455566;
+}
 .bgcWrapper,
 .bgcTemWrapper {
   position: absolute;
@@ -414,26 +359,5 @@ onUnload(() => {
 }
 .health-card {
   box-shadow: 0 2rpx 10rpx rgba(0, 0, 0, 0.05);
-}
-.status-good {
-  font-size: 28rpx;
-  color: #2e70fc;
-  background-color: #ebf1ff;
-  padding: 8rpx 24rpx;
-  border-radius: 20rpx;
-}
-.status-normal {
-  font-size: 28rpx;
-  color: #fcb72e;
-  background-color: #fff8eb;
-  padding: 8rpx 24rpx;
-  border-radius: 20rpx;
-}
-.status-bad {
-  font-size: 28rpx;
-  color: #fc2e2e;
-  background-color: #ffebeb;
-  padding: 8rpx 24rpx;
-  border-radius: 20rpx;
 }
 </style>

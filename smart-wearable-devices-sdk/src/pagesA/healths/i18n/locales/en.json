@@ -335,5 +335,7 @@
   "连接状态检查超时": "Timed out checking the connection",
   "连接戒指超时": "Timed out connecting to the ring",
   "设备通信初始化超时": "Timed out initializing device communication",
-  "佩戴状态确认超时": "Timed out confirming wear status"
+  "佩戴状态确认超时": "Timed out confirming wear status",
+  "正在整理本次记录": "Preparing this record",
+  "本次戒指记录": "This ring record"
 }

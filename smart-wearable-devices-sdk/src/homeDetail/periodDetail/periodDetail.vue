@@ -37,19 +37,16 @@
         </view>
       </view>
       <view v-if="showIntroCard" class="period-intro-card">
-        <view class="period-intro-text">{{ t('完整的月经记录将帮助我们为您提供更好的健康建议') }}</view>
-        <view class="period-intro-footer">  
+        <view class="period-intro-text">{{ t('此处仅供回顾已记录的日期，不用于判断排卵或指导避孕。') }}</view>
+        <view class="period-intro-footer">
           <view class="intro-more-btn" @tap="onMore">{{ t('了解更多') }}</view>
           <view class="intro-close" @tap="onCloseIntro">×</view>
         </view>
       </view>
-      <PeriodCycleWheel v-model:day="cycleDay" :phase-lengths="phaseLengths" @edit="onEdit" />
-      
-  
-      
-      <view v-if="periodTipsText" class="period-remind-card">
-        <view class="section-title">{{ t('今日提醒') }}</view>
-        <view class="section-content">{{ periodTipsText }}</view>
+      <view class="period-remind-card">
+        <view class="section-title">{{ t('经期记录') }}</view>
+        <view class="section-content">{{ t('查看和修改已记录的日期及周期长度。') }}</view>
+        <button @tap="onEdit">{{ t('编辑经期记录') }}</button>
       </view>
 
       <view v-if="!isCurrentTemperatureUnsupported()" class="period-temp-card">
@@ -68,25 +65,6 @@
           <l-echart ref="tempChartRef" @finished="initTempChart" class="temp-chart" />
         </view>
       </view>
-
-      <!-- 重要提醒卡片 -->
-      <view v-if="importantReminders.length" class="remind-important-card">
-        <view class="remind-important-title">{{ t('重要提醒') }}</view>
-        <view
-          v-for="(item, index) in importantReminders"
-          :key="index"
-          class="remind-important-item"
-          :style="{ borderLeftColor: item.color }"
-        >
-          <view class="remind-item-icon-wrap">
-            <uv-icon :name="item.icon" :color="item.color" size="36" />
-          </view>
-          <view class="remind-item-content">
-            <text class="remind-item-title">{{ item.title }}</text>
-            <text class="remind-item-desc">{{ item.desc }}</text>
-          </view>
-        </view>
-      </view>
     </view>
   </view>
 </template>
@@ -98,8 +76,8 @@ import { useAppearance } from "@/appearance/useAppearance";
 const {isV13}=useAppearance();
 import { computed, ref, watch } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
-import { getGirlHealth, getHealthTempStats, getUserGirlHealthAll } from '@/common/api/homeDetail';
-import type { HealthTempStatItem, UserGirlHealthAllResponse } from '@/types/api/homeDetail';
+import { getGirlHealth, getHealthTempStats } from '@/common/api/homeDetail';
+import type { HealthTempStatItem } from '@/types/api/homeDetail';
 import { useUserStore } from '@/stores/user';
 import { useRingStore } from '@/stores';
 import { resolveRingProtocol } from '@/sdk/ring-ble';
@@ -125,10 +103,6 @@ const getGirlHealthProfileExistsStorageKey = (userId?: unknown) =>
   `${GIRL_HEALTH_PROFILE_EXISTS_STORAGE_KEY_PREFIX}:${String(userId || 'anonymous')}`;
 const getGirlHealthProfileStorageKey = (userId?: unknown) =>
   `${GIRL_HEALTH_PROFILE_STORAGE_KEY_PREFIX}:${String(userId || 'anonymous')}`;
-/** 添加 periodTips 字段支持 */
-interface GirlHealthAllExt extends UserGirlHealthAllResponse {
-  periodTips?: string;
-}
 type GirlHealthModel = {
   id?: number;
   userId?: number | string;
@@ -143,8 +117,6 @@ type GirlHealthModel = {
   lastPeriodTime?: string | string[];
   cycleRegularity?: string;
   isRuleType?: string;
-  healthConditions?: string;
-  otherUnhealth?: string;
 };
 
 const GIRL_HEALTH_CYCLE_KEYS = [
@@ -211,7 +183,7 @@ const normalizeGirlHealthModel = (source: any): GirlHealthModel => {
     getFirstGirlHealthValue(source, GIRL_HEALTH_LAST_START_KEYS) ||
     (Array.isArray(lastPeriodTime) ? lastPeriodTime[0] : lastPeriodTime);
   return {
-    ...(source || {}),
+    id: source?.id,
     userId: source?.userId || source?.user_id,
     user_id: source?.user_id || source?.userId,
     birthday: source?.birthday || source?.birthDay || '',
@@ -229,9 +201,7 @@ const normalizeGirlHealthModel = (source: any): GirlHealthModel => {
     lastMenstruationDate: lastStartValue as string,
     lastPeriodTime,
     cycleRegularity: source?.cycleRegularity || source?.isRuleType || '',
-    isRuleType: source?.isRuleType || source?.cycleRegularity || '',
-    healthConditions: source?.healthConditions || source?.otherUnhealth || '',
-    otherUnhealth: source?.otherUnhealth || source?.healthConditions || ''
+    isRuleType: source?.isRuleType || source?.cycleRegularity || ''
   };
 };
 const getCurrentGirlHealthProfileUserId = (profile?: GirlHealthModel | null) => {
@@ -275,35 +245,13 @@ const writeLocalGirlHealthProfile = (profile: GirlHealthModel, userId?: unknown)
     // 本地缓存失败不影响主流程，接口数据仍然可用。
   }
 };
-import PeriodCycleWheel from './components/wheel.vue';
 import EditPeriodModal from './components/EditPeriodModal.vue';
-import {
-  formatPeriodDateYmd,
-  getPeriodPhaseSegment,
-  resolvePeriodPhaseKey,
-  resolvePeriodProfileState,
-  type PeriodPhaseKey
-} from '@/utils/periodPhase';
+import { formatPeriodDateYmd } from '@/utils/periodPhase';
 
 import echarts from '@/utils/echarts';
 
 const PERIOD_INTRO_DISMISSED_KEY = 'periodDetailIntroDismissed';
-
-const cycleDay = ref(0);
-const phaseLengths = ref<{
-  menstrual?: number;
-  follicular?: number;
-  ovulation?: number;
-  luteal?: number;
-}>({});
-type WheelPhaseKey = 'menstrual' | 'follicular' | 'ovulation' | 'luteal';
-const WHEEL_PHASE_ORDER: WheelPhaseKey[] = ['menstrual', 'follicular', 'ovulation', 'luteal'];
-const DEFAULT_WHEEL_PHASE_LENGTHS: Record<WheelPhaseKey, number> = {
-  menstrual: 5,
-  follicular: 8,
-  ovulation: 1,
-  luteal: 14
-};
+const LEGACY_PERIOD_PHASE_STORAGE_KEYS = ['menstrual', 'ovulation', 'fertility', 'safe'];
 
 const selectedDate = ref<Date>(startOfLocalDay(new Date()));
 
@@ -356,22 +304,6 @@ function daysDiff(a: Date, b: Date): number {
   return Math.round((a.getTime() - b.getTime()) / (24 * 60 * 60 * 1000));
 }
 
-function daysInclusive(start?: string, end?: string): number {
-  const s = parseYmdToLocalDate(start);
-  const e = parseYmdToLocalDate(end);
-  if (!s || !e) return 0;
-  const diff = daysDiff(e, s);
-  return diff >= 0 ? diff + 1 : 0;
-}
-
-function isInRange(d: Date, start?: string, end?: string): boolean {
-  const s = parseYmdToLocalDate(start);
-  const e = parseYmdToLocalDate(end);
-  if (!s || !e) return false;
-  return d.getTime() >= s.getTime() && d.getTime() <= e.getTime();
-}
-
-
 const weekStrip = computed(() => {
   const center = startOfLocalDay(selectedDate.value);
   const today = startOfLocalDay(new Date());
@@ -407,110 +339,29 @@ const tempChartInstance = ref<any>(null);
 const showIntroCard = ref(true);
 const tempStatsRaw = ref<HealthTempStatItem[]>([]);
 const tempStatsLoaded = ref(false);
-const girlHealthAll = ref<GirlHealthAllExt | null>(null);
 const modelGirlHealth = ref<GirlHealthModel>({});
-const girlHealthEndDate= ref('')
 /** lastPeriodTime 解析后的经期日期集合 (yyyy-MM-dd) */
 const periodDates = ref<Set<string>>(new Set());
+
+function purgeLegacyPeriodPhaseCache() {
+  for (const key of LEGACY_PERIOD_PHASE_STORAGE_KEYS) {
+    try {
+      uni.removeStorageSync(key);
+    } catch {
+      // Old prediction cache cleanup must never block period record editing.
+    }
+  }
+}
 
 onLoad(() => {
   if (isCurrentL19SeRing()) {
     uni.navigateBack();
     return;
   }
+  purgeLegacyPeriodPhaseCache();
   showIntroCard.value = !uni.getStorageSync(PERIOD_INTRO_DISMISSED_KEY);
   void reloadForSelectedDate();
 });
-
-const periodTipsText = computed(() => {
-  return girlHealthAll.value?.periodTips || '';
-});
-
-/** 重要提醒列表（根据周期数据动态生成） */
-/** 各阶段默认健康建议文案 */
-const DEFAULT_HEALTH_TIPS: Record<string, string> = {
-  menstrual: '经期注意保暖，避免生冷食物，充分休息',
-  follicular: '卵泡期适量运动，补充蛋白质，保持规律作息',
-  ovulation: '排卵期注意保暖，避免生冷食物，补充蛋白质',
-  luteal: '黄体期保持情绪稳定，补充维生素 B6，适量运动'
-};
-
-const PERIOD_PHASE_HEALTH_TIPS: Record<PeriodPhaseKey, string> = {
-  menstrual: '经期注意保暖，避免生冷食物，保证充足休息。',
-  ovulation: '排卵期注意身体变化，保持规律作息和适量运动。',
-  fertile: '易孕期请结合个人计划，做好备孕或避孕安排。',
-  safe: '建议保持规律作息，持续记录周期变化。'
-};
-
-const importantReminders = computed(() => {
-  const data = girlHealthAll.value;
-  const list: { icon: string; color: string; title: string; desc: string }[] = [];
-
-  // 排卵期高峰
-  const ov = data?.predictedCycle?.ovulation;
-  if (ov?.start && ov?.end) {
-    const startLabel = formatDateMD(ov.start);
-    const endLabel = formatDateMD(ov.end);
-    list.push({
-      icon: 'calendar',
-      color: '#9B6CF7',
-      title: t('排卵期高峰'),
-      desc: t('{start}-{end}为易孕期，备孕/避孕请注意', { start: startLabel, end: endLabel })
-    });
-  } else {
-    list.push({
-      icon: 'calendar',
-      color: '#9B6CF7',
-      title: t('排卵期高峰'),
-      desc: t('暂无排卵期数据，请完善经期记录')
-    });
-  }
-
-  // 下次经期提醒
-  const nextStart = data?.predictedCycle?.luteal?.end;
-  if (nextStart) {
-	  let targetDate= new Date(nextStart);
-	  targetDate.setDate(targetDate.getDate() + 1);
-    const label = formatDateMD(targetDate.toISOString().split('T')[0]);
-    list.push({
-      icon: 'bell',
-      color: '#F5A623',
-      title: t('下次经期提醒'),
-      desc: t('预计{date}来月经，建议提前准备卫生巾', { date: label })
-    });
-  } else {
-    list.push({
-      icon: 'bell',
-      color: '#F5A623',
-      title: t('下次经期提醒'),
-      desc: t('暂无预测数据，请完善经期记录')
-    });
-  }
-
-  // 健康建议：优先接口数据，否则按当前阶段给默认文案
-  const tips = data?.periodTips;
-  const phase = data?.predictedCycle ? detectCurrentPhase(data.predictedCycle) : 'safe';
-  const defaultTip = PERIOD_PHASE_HEALTH_TIPS[phase] || '请保持规律作息，均衡饮食，适量运动';
-  list.push({
-    icon: 'bag',
-    color: '#F05F8F',
-    title: t('健康建议'),
-    desc: t(tips || defaultTip)
-  });
-
-  return list;
-});
-
-/** 根据 predictedCycle 判断当前日期处于哪个阶段 */
-function detectCurrentPhase(pc: any): PeriodPhaseKey {
-  return resolvePeriodPhaseKey(selectedDate.value, pc, 'safe');
-}
-
-function formatDateMD(ymd: string): string {
-  const parts = ymd.split('-');
-  if (parts.length < 3) return ymd;
-  return t('{month}月{day}日', { month: Number(parts[1]), day: Number(parts[2]) });
-}
 
 const navbarTitle = computed(() => {
   const d = selectedDate.value;
@@ -698,9 +549,6 @@ function resolveDayRingStyle(d: Date): 'none' | 'solid' | 'dashed' {
 
   if (periodDates.value.has(ymd)) return 'solid';
 
-  const data = girlHealthAll.value;
-  if (isInRange(d, data?.startDate, data?.endDate)) return 'dashed';
-
   return 'none';
 }
 
@@ -755,58 +603,6 @@ function unwrapHealthTempRows(source: unknown): HealthTempStatItem[] {
   return [];
 }
 
-function getPredictedCycleFromSource(source: any): Record<string, any> | null {
-  const candidates = getObjectCandidates(source);
-  for (const payload of candidates) {
-    const cycle = payload.predictedCycle || payload.cycle || payload.cycleInfo;
-    if (cycle && typeof cycle === 'object') return cycle as Record<string, any>;
-
-    const menstrual = payload.menstrual || payload.menstruation || payload.period;
-    const ovulation = payload.ovulation;
-    const fertility = payload.fertility || payload.fertile || payload.follicular;
-    const safe = payload.safe || payload.luteal;
-    if ([menstrual, ovulation, fertility, safe].some((item) => item && typeof item === 'object')) {
-      return {
-        menstrual: menstrual || undefined,
-        ovulation: ovulation || undefined,
-        fertility: fertility || undefined,
-        safe: safe || undefined
-      };
-    }
-  }
-  return null;
-}
-
-function cachePredictedCycle(pc: Record<string, any> | null) {
-  if (!pc) return;
-  try {
-    uni.setStorageSync('menstrual', pc.menstrual || pc.menstruation || pc.period || null);
-    uni.setStorageSync('ovulation', pc.ovulation || null);
-    uni.setStorageSync('fertility', pc.fertility || pc.fertile || pc.follicular || null);
-    uni.setStorageSync('safe', pc.safe || pc.luteal || null);
-  } catch {
-    // 算法结果缓存失败不影响本次页面渲染。
-  }
-}
-
-function getPredictedCycleFromLocalStorage(): Record<string, any> | null {
-  try {
-    const menstrual = uni.getStorageSync('menstrual');
-    const ovulation = uni.getStorageSync('ovulation');
-    const fertility = uni.getStorageSync('fertility');
-    const safe = uni.getStorageSync('safe');
-    if (!menstrual && !ovulation && !fertility && !safe) return null;
-    return {
-      menstrual: menstrual || undefined,
-      ovulation: ovulation || undefined,
-      fertility: fertility || undefined,
-      safe: safe || undefined
-    };
-  } catch {
-    return null;
-  }
-}
-
 function hasMeaningfulGirlHealthValue(value: unknown): boolean {
   if (value === null || value === undefined || value === '') return false;
   if (Array.isArray(value)) return value.length > 0;
@@ -815,314 +611,16 @@ function hasMeaningfulGirlHealthValue(value: unknown): boolean {
 
 function getGirlHealthProfileFromSource(source: any): GirlHealthModel | null {
   const candidates = getObjectCandidates(source);
-  const profileDateKeys = [
-    'lastMenstruationDate',
-    'lastMenstruationStartDate',
-    'lastMenstrualStartDate',
-    'lastMenstrualDate',
-    'lastMenstrualTime',
-    'lastMenstruationTime',
-    'lastMenstruationStartTime',
-    'lastMenstrualDateTime',
-    'lastPeriodTime',
-    'lastPeriodTimePoint',
-    'lastPeriodDate',
-    'lastPeriodStartDate',
-    'lastPeriodStartTime',
-    'recentMenstruationDate',
-    'menstruationStartDate',
-    'menstruationStartTime',
-    'periodStartDate',
-    'periodStartTime',
-    'periodDates',
-    'menstrualDates',
-    'menstruationDates',
-    'records',
-    'startDate'
-  ];
-  const resolvableProfile = candidates.find((payload) =>
-    Boolean(resolvePeriodProfileState(selectedDate.value, normalizeGirlHealthModel(payload) as Record<string, any>))
-  );
-  const profile = resolvableProfile || candidates.find((payload) =>
+  const profileDateKeys = [...GIRL_HEALTH_LAST_START_KEYS, ...GIRL_HEALTH_PERIOD_LIST_KEYS];
+  const profile = candidates.find((payload) =>
     profileDateKeys.some((key) => hasMeaningfulGirlHealthValue(payload[key]))
   );
   return profile ? normalizeGirlHealthModel(profile) : null;
 }
 
-function getWheelPeriodPhaseKey(phase: WheelPhaseKey): PeriodPhaseKey {
-  if (phase === 'follicular') return 'fertile';
-  if (phase === 'luteal') return 'safe';
-  return phase;
-}
-
-function getWheelPhaseSegment(pc: any, phase: WheelPhaseKey) {
-  return getPeriodPhaseSegment(pc, getWheelPeriodPhaseKey(phase));
-}
-
-function getPhaseLengthMapFromCycle(pc: any): Record<WheelPhaseKey, number> {
-  return {
-    menstrual:
-      daysInclusive(getWheelPhaseSegment(pc, 'menstrual')?.start, getWheelPhaseSegment(pc, 'menstrual')?.end) ||
-      DEFAULT_WHEEL_PHASE_LENGTHS.menstrual,
-    follicular:
-      daysInclusive(getWheelPhaseSegment(pc, 'follicular')?.start, getWheelPhaseSegment(pc, 'follicular')?.end) ||
-      DEFAULT_WHEEL_PHASE_LENGTHS.follicular,
-    ovulation:
-      daysInclusive(getWheelPhaseSegment(pc, 'ovulation')?.start, getWheelPhaseSegment(pc, 'ovulation')?.end) ||
-      DEFAULT_WHEEL_PHASE_LENGTHS.ovulation,
-    luteal:
-      daysInclusive(getWheelPhaseSegment(pc, 'luteal')?.start, getWheelPhaseSegment(pc, 'luteal')?.end) ||
-      DEFAULT_WHEEL_PHASE_LENGTHS.luteal
-  };
-}
-
-function resolveWheelPhaseFromText(value: unknown): WheelPhaseKey | null {
-  const text = String(value ?? '').trim().toLowerCase();
-  if (!text) return null;
-  if (text.includes('menstrual') || text.includes('menstruation') || text.includes('period') || text.includes('月经') || text.includes('经期')) {
-    return 'menstrual';
-  }
-  if (text.includes('ovulation') || text.includes('排卵')) return 'ovulation';
-  if (text.includes('fertile') || text.includes('fertility') || text.includes('follicular') || text.includes('易孕') || text.includes('卵泡')) {
-    return 'follicular';
-  }
-  if (text.includes('safe') || text.includes('luteal') || text.includes('安全') || text.includes('黄体')) return 'luteal';
-  return null;
-}
-
-function resolveWheelPhaseFromIndex(value: unknown, mode: 'zeroBased' | 'oneBased'): WheelPhaseKey | null {
-  const numeric = Number(value);
-  if (!Number.isFinite(numeric)) return null;
-  const index = Math.round(numeric);
-  if (mode === 'zeroBased') {
-    if (index === 0) return 'menstrual';
-    if (index === 1) return 'ovulation';
-    if (index === 2) return 'follicular';
-    if (index === 3) return 'luteal';
-    return null;
-  }
-  if (index === 1) return 'menstrual';
-  if (index === 2) return 'ovulation';
-  if (index === 3) return 'follicular';
-  if (index === 4) return 'luteal';
-  return null;
-}
-
-function getPositiveIntegerFromKeys(payload: Record<string, any>, keys: string[]): number | null {
-  for (const key of keys) {
-    const numeric = Number(payload[key]);
-    if (Number.isFinite(numeric) && numeric > 0) return Math.round(numeric);
-  }
-  return null;
-}
-
-function getWheelCycleDayFromPhase(phase: WheelPhaseKey, dayInPhase: number): number {
-  let offset = 0;
-  const lengths = {
-    ...DEFAULT_WHEEL_PHASE_LENGTHS,
-    ...phaseLengths.value
-  };
-  for (const key of WHEEL_PHASE_ORDER) {
-    if (key === phase) break;
-    offset += lengths[key] || DEFAULT_WHEEL_PHASE_LENGTHS[key];
-  }
-  return offset + Math.max(1, dayInPhase);
-}
-
-function syncWheelFromDirectGirlHealthAll(source: any): boolean {
-  const candidates = getObjectCandidates(source);
-  for (const payload of candidates) {
-    const phase =
-      resolveWheelPhaseFromText(payload.phase) ||
-      resolveWheelPhaseFromText(payload.currentPhase) ||
-      resolveWheelPhaseFromText(payload.currentPhaseName) ||
-      resolveWheelPhaseFromText(payload.periodPhase) ||
-      resolveWheelPhaseFromText(payload.periodPhaseName) ||
-      resolveWheelPhaseFromText(payload.stage) ||
-      resolveWheelPhaseFromText(payload.stageName) ||
-      resolveWheelPhaseFromText(payload.status) ||
-      resolveWheelPhaseFromText(payload.statusName) ||
-      resolveWheelPhaseFromText(payload.cycleStatus) ||
-      resolveWheelPhaseFromText(payload.cycleStatusName) ||
-      resolveWheelPhaseFromText(payload.currentStage) ||
-      resolveWheelPhaseFromText(payload.currentStageName) ||
-      resolveWheelPhaseFromIndex(payload.currentPhaseIndex, 'zeroBased') ||
-      resolveWheelPhaseFromIndex(payload.phaseIndex, 'zeroBased') ||
-      resolveWheelPhaseFromIndex(payload.periodPhaseIndex, 'zeroBased') ||
-      resolveWheelPhaseFromIndex(payload.stageIndex, 'zeroBased') ||
-      resolveWheelPhaseFromIndex(payload.currentPhaseCode, 'oneBased') ||
-      resolveWheelPhaseFromIndex(payload.phaseCode, 'oneBased') ||
-      resolveWheelPhaseFromIndex(payload.periodPhaseCode, 'oneBased') ||
-      resolveWheelPhaseFromIndex(payload.stageCode, 'oneBased');
-    const directCycleDay = getPositiveIntegerFromKeys(payload, [
-      'currentCycleDay',
-      'dayInCycle',
-      'currentDayInCycle',
-      'cycleDayNow',
-      'currentCycleDayNo'
-    ]);
-    if (!phase && directCycleDay) {
-      phaseLengths.value = {
-        ...DEFAULT_WHEEL_PHASE_LENGTHS,
-        ...phaseLengths.value
-      };
-      cycleDay.value = directCycleDay;
-      return true;
-    }
-    if (!phase) continue;
-    const dayInPhase =
-      getPositiveIntegerFromKeys(payload, [
-        'dayInPhase',
-        'phaseDay',
-        'currentDay',
-        'currentDayNo',
-        'stageDay',
-        'periodDay',
-        'menstrualDay',
-        'menstruationDayNo',
-        'cycleDayOfPhase'
-      ]) || 1;
-    phaseLengths.value = {
-      ...DEFAULT_WHEEL_PHASE_LENGTHS,
-      ...phaseLengths.value
-    };
-    cycleDay.value = getWheelCycleDayFromPhase(phase, dayInPhase);
-    return true;
-  }
-  return false;
-}
-
-function syncWheelFromPredictedCycle(pc: any): boolean {
-  if (!pc) return false;
-  const lengths = getPhaseLengthMapFromCycle(pc);
-  phaseLengths.value = lengths;
-  const sel = startOfLocalDay(selectedDate.value);
-  let offset = 0;
-
-  for (const phase of WHEEL_PHASE_ORDER) {
-    const seg = getWheelPhaseSegment(pc, phase);
-    const start = parseYmdToLocalDate(seg?.start);
-    const end = parseYmdToLocalDate(seg?.end);
-    const len = lengths[phase] || DEFAULT_WHEEL_PHASE_LENGTHS[phase];
-    if (start && end && sel.getTime() >= start.getTime() && sel.getTime() <= end.getTime()) {
-      const dayInPhase = Math.max(1, Math.min(daysDiff(sel, start) + 1, len));
-      cycleDay.value = offset + dayInPhase;
-      return true;
-    }
-    offset += len;
-  }
-
-  const menstrualSeg = getWheelPhaseSegment(pc, 'menstrual');
-  const mStart = parseYmdToLocalDate(menstrualSeg?.start);
-  const cycleEnd = parseYmdToLocalDate(
-    getWheelPhaseSegment(pc, 'luteal')?.end ||
-      getWheelPhaseSegment(pc, 'ovulation')?.end ||
-      getWheelPhaseSegment(pc, 'follicular')?.end ||
-      menstrualSeg?.end
-  );
-  if (!mStart || !cycleEnd) return false;
-
-  if (sel.getTime() < mStart.getTime() || sel.getTime() > cycleEnd.getTime()) return false;
-
-  let dayIndex = daysDiff(sel, mStart) + 1;
-  if (!Number.isFinite(dayIndex) || dayIndex < 1) dayIndex = 1;
-
-  const total = WHEEL_PHASE_ORDER.reduce((sum, phase) => sum + (lengths[phase] || 0), 0);
-  if (total > 0) dayIndex = Math.min(dayIndex, total);
-
-  cycleDay.value = dayIndex;
-  return true;
-}
-
-function syncWheelFromGirlHealthAll(): boolean {
-  const data = girlHealthAll.value;
-  if (!data) return false;
-  const profile = getGirlHealthProfileFromSource(data);
-  if (profile) {
-    const state = resolvePeriodProfileState(selectedDate.value, profile as Record<string, any>);
-    if (state) {
-      modelGirlHealth.value = normalizeGirlHealthModel({
-        ...modelGirlHealth.value,
-        ...profile
-      });
-      cycleDay.value = state.cycleDay;
-      phaseLengths.value = {
-        menstrual: state.phaseLengths.menstrual,
-        follicular: state.phaseLengths.fertile,
-        ovulation: state.phaseLengths.ovulation,
-        luteal: state.phaseLengths.safe
-      };
-      writeLocalGirlHealthProfile(modelGirlHealth.value);
-      return true;
-    }
-  }
-  const pc = getPredictedCycleFromSource(data);
-  if (pc && syncWheelFromPredictedCycle(pc)) return true;
-  return syncWheelFromDirectGirlHealthAll(data);
-}
-
-function syncWheelFromGirlHealthProfile(): boolean {
-  const profileState = resolvePeriodProfileState(selectedDate.value, modelGirlHealth.value as Record<string, any>);
-  if (!profileState) return false;
-  cycleDay.value = profileState.cycleDay;
-  phaseLengths.value = {
-    menstrual: profileState.phaseLengths.menstrual,
-    follicular: profileState.phaseLengths.fertile,
-    ovulation: profileState.phaseLengths.ovulation,
-    luteal: profileState.phaseLengths.safe
-  };
-  return true;
-}
-
-function getLatestPeriodStartFromDates(): Date | null {
-  const dates = Array.from(periodDates.value)
-    .map((item) => parseYmdToLocalDate(item))
-    .filter((item): item is Date => Boolean(item))
-    .map((item) => formatDateYmd(item))
-    .sort();
-  if (!dates.length) return null;
-  const latestCluster = [dates[dates.length - 1]];
-  for (let i = dates.length - 2; i >= 0; i -= 1) {
-    const current = parseYmdToLocalDate(dates[i]);
-    const first = parseYmdToLocalDate(latestCluster[0]);
-    if (!current || !first || daysDiff(first, current) !== 1) break;
-    latestCluster.unshift(dates[i]);
-  }
-  return parseYmdToLocalDate(latestCluster[0]);
-}
-
-function syncWheelFromPeriodDatesFallback(): boolean {
-  const lastStart = getLatestPeriodStartFromDates();
-  if (!lastStart) return false;
-  const cycleLength = toPositiveNumber(modelGirlHealth.value.cycleDay ?? modelGirlHealth.value.periodCycle, 28);
-  const menstrualLength = toPositiveNumber(
-    modelGirlHealth.value.menstruationDay ?? modelGirlHealth.value.periodRuntime,
-    5
-  );
-  if (cycleLength < 20 || cycleLength > 38 || menstrualLength < 3 || menstrualLength > 10) return false;
-  const selected = startOfLocalDay(selectedDate.value);
-  const cycleOffset = ((daysDiff(selected, lastStart) % cycleLength) + cycleLength) % cycleLength;
-  const ovulationDay = Math.min(cycleLength, Math.max(menstrualLength + 1, cycleLength - 14));
-  const follicularLength = Math.max(1, ovulationDay - menstrualLength - 1);
-  const ovulationLength = 1;
-  const lutealLength = Math.max(1, cycleLength - menstrualLength - follicularLength - ovulationLength);
-  phaseLengths.value = {
-    menstrual: menstrualLength,
-    follicular: follicularLength,
-    ovulation: ovulationLength,
-    luteal: lutealLength
-  };
-  cycleDay.value = cycleOffset + 1;
-  return true;
-}
-
-function syncWheelForSelectedDate() {
-  if (syncWheelFromGirlHealthProfile()) return;
-  if (syncWheelFromPeriodDatesFallback()) return;
-  if (syncWheelFromGirlHealthAll()) return;
-  if (syncWheelFromPredictedCycle(getPredictedCycleFromLocalStorage())) return;
-  cycleDay.value = 0;
-  phaseLengths.value = {};
+function hasResolvablePeriodProfile(profile: GirlHealthModel | null): boolean {
+  if (!profile) return false;
+  return hasMeaningfulGirlHealthValue(profile.lastPeriodTime) || hasMeaningfulGirlHealthValue(profile.lastMenstruationDate);
 }
 
 function normalizePeriodDateList(value: unknown): string[] {
@@ -1177,9 +675,7 @@ async function loadGirlHealthInfo() {
     const res: any = await getGirlHealth({ date: formatDateYmd(selectedDate.value) });
     const remoteProfile = getGirlHealthProfileFromSource(res);
     const cachedProfile = readLocalGirlHealthProfile();
-    const remoteProfileUsable = Boolean(
-      remoteProfile && resolvePeriodProfileState(selectedDate.value, remoteProfile as Record<string, any>)
-    );
+    const remoteProfileUsable = hasResolvablePeriodProfile(remoteProfile);
     const source = remoteProfileUsable ? remoteProfile : cachedProfile || remoteProfile;
     modelGirlHealth.value = normalizeGirlHealthModel(source || {});
     const hasRemoteProfile = Boolean(remoteProfile && remoteProfileUsable);
@@ -1215,24 +711,9 @@ async function loadSkinTempStats() {
   }
 }
 
-async function loadGirlHealthAll() {
-  try {
-    const res = await getUserGirlHealthAll({ date: formatDateYmd(selectedDate.value) });
-    girlHealthAll.value = res || null;
-    const predictedCycle = getPredictedCycleFromSource(res);
-    cachePredictedCycle(predictedCycle);
-    const safeSeg = getPeriodPhaseSegment(predictedCycle, 'safe');
-    girlHealthEndDate.value = safeSeg?.end || '';
-  } catch {
-    girlHealthAll.value = null;
-    girlHealthEndDate.value = '';
-  }
-}
-
 async function reloadForSelectedDate() {
   tempStatsLoaded.value = false;
-  await Promise.all([loadGirlHealthInfo(), loadGirlHealthAll(), loadSkinTempStats()]);
-  syncWheelForSelectedDate();
+  await Promise.all([loadGirlHealthInfo(), loadSkinTempStats()]);
 }
 
 async function initTempChart() {
@@ -1249,15 +730,6 @@ async function initTempChart() {
 function onWeekDayTap(cell: { ymd: string }) {
   const d = parseYmdToLocalDate(cell.ymd);
   if (!d) return;
-  //.predictedCycle.luteal.end
-  if(girlHealthEndDate.value!=null){
-	  let otherDate=parseYmdToLocalDate(girlHealthEndDate.value)
-	  if(otherDate!=null){
-		 if(d.getTime()>otherDate.getTime()){
-		 		 return;
-		 }  
-	  }
-  }
   selectedDate.value = d;
   void reloadForSelectedDate();
 }
@@ -1336,7 +808,6 @@ async function onSaveEdit(data: { startDate: string; cycleDays: number; periodDa
 		    periodRuntime:editFormData.value.periodDays,//持续天数
 		    lastPeriodTime:dates, //月经开始结束周期
 		    isRuleType:modelGirlHealth.value.isRuleType, //周期规律
-		    otherUnhealth: modelGirlHealth.value.otherUnhealth,//其他病状
 			userId:modelGirlHealth.value.userId,
 			id:editFormData.value.id
 	 });
@@ -1367,18 +838,14 @@ async function onSaveEdit(data: { startDate: string; cycleDays: number; periodDa
       icon: 'none',
       duration: 2000
     });
+    return;
   }
-  uni.showToast({ 
-    title: t('保存成功'), 
-    icon: 'success' 
-  });
-  
   // 重新加载数据
   void reloadForSelectedDate();
 }
 
 function onMore() {
-  uni.showToast({ title: t('了解更多'), icon: 'none' });
+  uni.showModal({ title: t('经期记录'), content: t('仅供个人回顾，不用于判断排卵或指导避孕。作出医疗决定前请咨询医生。'), showCancel: false });
 }
 
 function onCloseIntro() {

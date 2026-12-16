@@ -3,15 +3,17 @@ import { join } from 'node:path';
 
 const root = process.cwd();
 const manifestPath = join(root, 'src', 'manifest.json');
-const REQUIRED_MODULES = ['Bluetooth', 'Camera', 'Barcode', 'Record'];
+const REQUIRED_MODULES = ['Bluetooth', 'Camera', 'Barcode'];
+const FORBIDDEN_MODULES = ['Record'];
 const REQUIRED_PRIVACY_KEYS = [
   'NSBluetoothAlwaysUsageDescription',
   'NSBluetoothPeripheralUsageDescription',
   'NSPhotoLibraryUsageDescription',
   'NSPhotoLibraryAddUsageDescription',
-  'NSCameraUsageDescription',
-  'NSMicrophoneUsageDescription'
+  'NSCameraUsageDescription'
 ];
+// 当前版本没有语音问答/录音入口（growth-girlfriend 路由未注册），不要再申请麦克风权限。
+const FORBIDDEN_PRIVACY_KEYS = ['NSMicrophoneUsageDescription'];
 
 const readPngHeader = (filePath) => {
   const buffer = readFileSync(filePath).subarray(0, 33);
@@ -56,6 +58,11 @@ for (const moduleName of REQUIRED_MODULES) {
     errors.push(`app-plus.modules.${moduleName} is missing`);
   }
 }
+for (const moduleName of FORBIDDEN_MODULES) {
+  if (appPlus.modules && appPlus.modules[moduleName]) {
+    errors.push(`app-plus.modules.${moduleName} must be removed (no voice recording in this build)`);
+  }
+}
 
 if (!Array.isArray(ios.UIBackgroundModes) || !ios.UIBackgroundModes.includes('bluetooth-central')) {
   errors.push('ios.UIBackgroundModes must include "bluetooth-central"');
@@ -65,6 +72,11 @@ const privacy = ios.privacyDescription || {};
 for (const key of REQUIRED_PRIVACY_KEYS) {
   if (!`${privacy[key] || ''}`.trim()) {
     errors.push(`ios.privacyDescription.${key} is missing`);
+  }
+}
+for (const key of FORBIDDEN_PRIVACY_KEYS) {
+  if (`${privacy[key] || ''}`.trim()) {
+    errors.push(`ios.privacyDescription.${key} must be removed (no voice recording in this build)`);
   }
 }
 

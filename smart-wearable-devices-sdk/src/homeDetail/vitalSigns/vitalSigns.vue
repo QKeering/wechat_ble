@@ -13,8 +13,8 @@ import oxyGen from '@/homeDetail/vitalSigns/components/oxyGen.vue';
 import heartRateVariability from '@/homeDetail/vitalSigns/components/heartRateVariability.vue';
 import temperature from '@/homeDetail/vitalSigns/components/temperature.vue';
 import { getDateInfo, getYesterday, getBeforeYesterday, formatLocalDate } from '@/utils/utils.js';
-import { getHeartRateDetail, getBloodOxygenDetail, getBodyTemperatureDetail, getHrvDetail, getVitalSign } from '@/common/api/homeDetail';
-import type { heartRateDetail, Point, vitalSignType } from '@/types/api/homeDetail';
+import { getHeartRateDetail, getBloodOxygenDetail, getBodyTemperatureDetail, getHrvDetail } from '@/common/api/homeDetail';
+import type { heartRateDetail, Point } from '@/types/api/homeDetail';
 import { useUserStore } from '@/stores/user';
 import { useRingStore } from '@/stores';
 import { useRingBLE } from '@/composables/useRingBLE';
@@ -23,7 +23,7 @@ import { useI18n } from '@/i18n';
 import { formatBleErrorMessage } from '@/utils/bleError';
 import { appendRingDiagnosticLog, RW_DIAGNOSTIC_BUILD_TAG } from '@/composables/useRwForegroundMeasurement';
 import { resolveRingProtocol } from '@/sdk/ring-ble';
-import { withMetricDetailFallback } from '@/homeDetail/vitalSignsHeartDetail/metricFallback';
+import { verifiedDetail, measuredHrvDetail } from '@/homeDetail/vitalSignsHeartDetail/metricFallback';
 import {
   HEALTH_METRICS_RECORDED_EVENT,
   readHealthMetricsRecordedAt,
@@ -62,57 +62,14 @@ const heartRateObj = ref<heartRateDetail>({});
 const oxyGenObj = ref<heartRateDetail>({});
 const temperatureObj = ref<heartRateDetail>({});
 const hrvObj = ref<heartRateDetail>({});
-const extendedVitalObj = ref<vitalSignType>({});
 const isVitalSignsLoading = ref(true);
 
-const getMetricNumber = (value: unknown) => {
-  if (value == null || value === '') return null;
-  const numeric = Number(String(value).replace(/[^\d.-]/g, ''));
-  return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
-};
-const RW_BLOOD_PRESSURE_STATUS_BYTES = new Set([0x11, 0x31]);
-const getObjectValue = (source: unknown, key: string) =>
-  source && typeof source === 'object' ? (source as Record<string, any>)[key] : undefined;
-const getFirstObjectMetricValue = (sources: unknown[], keys: string[]) => {
-  for (const source of sources) {
-    for (const key of keys) {
-      const value = getObjectValue(source, key);
-      if (value !== undefined && value !== null && value !== '') return value;
-    }
-  }
-  return undefined;
-};
-const getExtendedVitalValue = (...keys: string[]) => getFirstObjectMetricValue([extendedVitalObj.value], keys);
-const getCachedMetricValue = (...keys: string[]) => getFirstObjectMetricValue([userStore.healthData, userStore.latestMetrics], keys);
-const getVitalFallbackValue = (...values: unknown[]) => {
-  if (isVitalSignsLoading.value) return null;
-  return values.find((value) => getMetricNumber(value) !== null);
-};
 const getObjectValueByKeys = (source: Record<string, any> | null | undefined, keys: string[]) => {
   for (const key of keys) {
     const value = source?.[key];
     if (value !== undefined && value !== null && value !== '') return value;
   }
   return undefined;
-};
-const formatIntegerMetricValue = (value: unknown, fallback = '00') => {
-  const metric = getMetricNumber(value);
-  return metric ? String(Math.round(metric)) : fallback;
-};
-const formatTemperatureValue = (value: unknown, fallback = '00') => {
-  const metric = getMetricNumber(value);
-  return metric ? `${metric.toFixed(1)}°C` : fallback;
-};
-const withMetricFallback = (source: heartRateDetail, value: unknown, extra: Record<string, any> = {}) => {
-  const metric = getMetricNumber(value);
-  if (!metric) return source;
-  return {
-    ...source,
-    newValue: getMetricNumber((source as any)?.newValue) ? (source as any).newValue : metric,
-    avgValue: getMetricNumber((source as any)?.avgValue) ? (source as any).avgValue : metric,
-    maxValue: getMetricNumber((source as any)?.maxValue) ? (source as any).maxValue : metric,
-    ...extra
-  } as heartRateDetail;
 };
 const getVitalMetricPayloadObject = (response: unknown) => {
   if (!response || typeof response !== 'object' || Array.isArray(response)) return null;
@@ -151,9 +108,9 @@ const getVitalMetricChartArray = (response: unknown) => {
   }
   return [];
 };
-const normalizeVitalMetricPoint = (item: any, index: number, valueKeys: string[]) => {
+const normalizeVitalMetricPoint = (item: any, _index: number, valueKeys: string[]) => {
   if (!item || typeof item !== 'object') {
-    return { time: `${index}`, value: item };
+    return { time: '', value: item };
   }
   const time = getObjectValueByKeys(item, [
     'time',
@@ -251,247 +208,20 @@ const summarizeVitalMetricResponse = (response: unknown) => {
     hasResponse: response !== null && response !== undefined,
     rootType: Array.isArray(response) ? 'array' : typeof response,
     payloadKeys: payload ? Object.keys(payload).slice(0, 18) : [],
-    sourceChartDataCount: chartArray.length,
-    sourceChartDataHead: chartArray.slice(0, 3)
+    sourceChartDataCount: chartArray.length
   };
 };
-const heartRateDisplayObj = computed(() => {
-  const data = withMetricFallback(
-    heartRateObj.value,
-    getVitalFallbackValue(
-      getExtendedVitalValue('heartRateAvg', 'heartRate'),
-      userStore.healthData?.heartRate,
-      userStore.latestMetrics?.heartRate
-    )
-  );
-  return withSelectedVitalAxisMeta({
-    ...data,
-    avgValue: formatIntegerMetricValue((data as any)?.avgValue)
-  } as heartRateDetail);
-});
-const oxyGenDisplayObj = computed(() => {
-  const data = withMetricFallback(
-    oxyGenObj.value,
-    getVitalFallbackValue(
-      getExtendedVitalValue('spo2Avg', 'spo2', 'bloodOxygen', 'bloodOxygenSaturation'),
-      userStore.healthData?.bloodOxygen,
-      userStore.healthData?.bloodOxygenSaturation,
-      userStore.latestMetrics?.bloodOxygen
-    ),
-    {
-      avgValueRange: (oxyGenObj.value as any)?.avgValueRange || '95-100'
-    }
-  );
-  return withSelectedVitalAxisMeta({
-    ...data,
-    avgValue: formatIntegerMetricValue((data as any)?.avgValue)
-  } as heartRateDetail);
-});
+const heartRateDisplayObj = computed(() => withSelectedVitalAxisMeta(verifiedDetail(heartRateObj.value, 25, 240)));
+const oxyGenDisplayObj = computed(() => withSelectedVitalAxisMeta(verifiedDetail(oxyGenObj.value, 70, 100)));
+const hrvDisplayObj = computed(() => withSelectedVitalAxisMeta(measuredHrvDetail(hrvObj.value)));
+const temperatureDisplayObj = computed(() => withSelectedVitalAxisMeta(verifiedDetail(temperatureObj.value, 25, 45)));
 
-const localSparseHrvProxy = computed(() => {
-  const heartPoints = Array.isArray(heartRateDisplayObj.value?.chartData)
-    ? heartRateDisplayObj.value.chartData
-    : [];
-  const validPoints = heartPoints
-    .map((point: any) => ({ time: point?.time, bpm: getMetricNumber(point?.value) }))
-    .filter((point: any) => point.bpm !== null && point.bpm >= 40 && point.bpm <= 180);
-  if (validPoints.length < 3) return null;
-
-  const chartData = validPoints.map((point: any) => {
-    // 离散心率点不是逐搏 RR，不能用相邻 IBI 差冒充 RMSSD。
-    const value = Math.max(18, Math.min(90, Math.round(72 - Math.max(0, point.bpm - 65) * 1.2)));
-    return { time: point.time, value: String(value) };
-  });
-  const ordered = chartData.map((point: any) => Number(point.value)).sort((a, b) => a - b);
-  const proxyMs = ordered[Math.floor(ordered.length / 2)];
-  return {
-    proxyMs,
-    chartData,
-    minValue: ordered[0],
-    maxValue: ordered[ordered.length - 1]
-  };
-});
-
-const hrvDisplayObj = computed(() => {
-  // V13 keeps the requested record and its server provenance. Device cache and
-  // sparse heart-rate estimates are not substitutes for this date's HRV.
-  if(isV13.value)return withSelectedVitalAxisMeta({...hrvObj.value});
-  const localProxy = localSparseHrvProxy.value;
-  const shouldUseLocalSparseProxy = localProxy && (
-    hrvObj.value?.displayMode === 'empty' ||
-    hrvObj.value?.hrvSource === 'sparse_bpm_proxy'
-  );
-  const hrvSource = shouldUseLocalSparseProxy
-    ? {
-        ...hrvObj.value,
-        displayMode: 'proxy' as const,
-        hrvSource: 'sparse_bpm_proxy' as const,
-        proxyMs: localProxy.proxyMs,
-        statusText: localProxy.proxyMs < 20 ? '偏低' : '正常',
-        newValue: String(localProxy.chartData[localProxy.chartData.length - 1]?.value || localProxy.proxyMs),
-        avgValue: String(localProxy.proxyMs),
-        minValue: String(localProxy.minValue),
-        maxValue: String(localProxy.maxValue),
-        avgValueRange: `${localProxy.minValue}-${localProxy.maxValue}`,
-        chartData: localProxy.chartData,
-        algorithmVersion: 'bpm_proxy_display_v1_sparse_v2'
-      }
-    : hrvObj.value;
-  if (hrvSource?.displayMode === 'empty') {
-    return withSelectedVitalAxisMeta({ ...hrvObj.value, chartData: [] } as heartRateDetail);
-  }
-  const isProxy = hrvSource?.displayMode === 'proxy';
-  const rawProxyMetric = isProxy ? getMetricNumber((hrvSource as any)?.proxyMs) : null;
-  const proxyMetric = rawProxyMetric === null ? null : Math.max(18, Math.min(90, rawProxyMetric));
-  const roundedProxy = proxyMetric ? Math.round(proxyMetric) : null;
-  const data = isProxy
-    ? withMetricDetailFallback(hrvSource, proxyMetric, {
-        min: 1,
-        max: 300,
-        extra: {
-          avgValueRange: (hrvSource as any)?.avgValueRange || (roundedProxy ? `${roundedProxy}-${roundedProxy}` : '--')
-        }
-      })
-    : withMetricFallback(
-        hrvObj.value,
-        getVitalFallbackValue(
-          getExtendedVitalValue('hrvAvg', 'hrv', 'heartRateVariability'),
-          userStore.healthData?.hrv,
-          userStore.healthData?.heartRateVariability,
-          userStore.latestMetrics?.hrv
-        ),
-        {
-          avgValueRange: (hrvObj.value as any)?.avgValueRange || '--'
-        }
-      );
-  return withSelectedVitalAxisMeta({
-    ...data,
-    avgValue: formatIntegerMetricValue((data as any)?.avgValue)
-  } as heartRateDetail);
-});
-const temperatureDisplayObj = computed(() => {
-  const metric = getMetricNumber(
-    getVitalFallbackValue(
-      getExtendedVitalValue('temperatureAvg', 'temperature', 'skinTemperature'),
-      userStore.healthData?.temperature,
-      userStore.healthData?.skinTemperature,
-      userStore.latestMetrics?.temperature
-    )
-  );
-  const avgSource = getMetricNumber((temperatureObj.value as any)?.avgValue)
-    ? (temperatureObj.value as any)?.avgValue
-    : metric;
-  const baseSource = getMetricNumber((temperatureObj.value as any)?.baseValue)
-    ? (temperatureObj.value as any)?.baseValue
-    : metric;
-  if (!avgSource && !baseSource) return withSelectedVitalAxisMeta(temperatureObj.value);
-  return withSelectedVitalAxisMeta({
-    ...temperatureObj.value,
-    avgValue: formatTemperatureValue(avgSource),
-    baseValue: formatTemperatureValue(baseSource),
-    diffValue: getMetricNumber((temperatureObj.value as any)?.diffValue)
-      ? formatTemperatureValue((temperatureObj.value as any)?.diffValue)
-      : '0.0°C'
-  } as heartRateDetail);
-});
-const isSelectedToday = computed(() => selectedHistoryDate.value === formatLocalDate(new Date()));
-const bloodSugarDisplay = computed(() =>
-  getMetricNumber(
-    getExtendedVitalValue('bloodSugarAvg', 'bloodSugar', 'blood_sugar', 'glucose', 'sugar') ??
-      (isSelectedToday.value ? getCachedMetricValue('bloodSugar', 'blood_sugar', 'glucose', 'sugar') : null)
-  )
-);
-const getBloodPressureParts = (...sources: unknown[]) => {
-  for (const value of sources) {
-    if (Array.isArray(value)) {
-      const values =
-        typeof value[0] === 'number' && RW_BLOOD_PRESSURE_STATUS_BYTES.has(value[0]) ? value.slice(1) : value;
-      const systolic = getMetricNumber(values[0]);
-      const diastolic = getMetricNumber(values[1]);
-      if (systolic || diastolic) return [systolic, diastolic];
-      continue;
-    }
-    if (value && typeof value === 'object') {
-      const item = value as Record<string, any>;
-      const systolic = getMetricNumber(
-        item.systolic ??
-          item.systolicValue ??
-          item.systolic_value ??
-          item.high ??
-          item.highPressure ??
-          item.high_pressure ??
-          item.bloodPressureHigh ??
-          item.blood_pressure_high ??
-          item.sbp ??
-          item.sp
-      );
-      const diastolic = getMetricNumber(
-        item.diastolic ??
-          item.diastolicValue ??
-          item.diastolic_value ??
-          item.low ??
-          item.lowPressure ??
-          item.low_pressure ??
-          item.bloodPressureLow ??
-          item.blood_pressure_low ??
-          item.dbp ??
-          item.dp
-      );
-      if (systolic || diastolic) return [systolic, diastolic];
-      continue;
-    }
-    const matched = String(value || '').match(/(\d{2,3})\D+(\d{2,3})/);
-    if (matched) return [getMetricNumber(matched[1]), getMetricNumber(matched[2])];
-  }
-  return [null, null];
-};
-const bloodPressureDisplay = computed(() => {
-  const apiSystolic = getMetricNumber(
-    getExtendedVitalValue('systolicAvg', 'systolic', 'highAvg', 'highPressureAvg', 'bloodPressureHighAvg', 'high', 'highPressure', 'bloodPressureHigh', 'sbp', 'sp')
-  );
-  const apiDiastolic = getMetricNumber(
-    getExtendedVitalValue('diastolicAvg', 'diastolic', 'lowAvg', 'lowPressureAvg', 'bloodPressureLowAvg', 'low', 'lowPressure', 'bloodPressureLow', 'dbp', 'dp')
-  );
-  if (apiSystolic && apiDiastolic) return `${Math.round(apiSystolic)}/${Math.round(apiDiastolic)}`;
-  if (!isSelectedToday.value) return '';
-  const [systolic, diastolic] = getBloodPressureParts(
-    getCachedMetricValue('bloodPressure', 'blood_pressure', 'bloodPressureValue', 'blood_pressure_value', 'bp', 'bpValue', 'bp_value'),
-    {
-      systolic: getCachedMetricValue(
-        'systolic',
-        'systolicValue',
-        'systolic_value',
-        'high',
-        'highPressure',
-        'high_pressure',
-        'bloodPressureHigh',
-        'blood_pressure_high',
-        'sbp',
-        'sp'
-      ),
-      diastolic: getCachedMetricValue(
-        'diastolic',
-        'diastolicValue',
-        'diastolic_value',
-        'low',
-        'lowPressure',
-        'low_pressure',
-        'bloodPressureLow',
-        'blood_pressure_low',
-        'dbp',
-        'dp'
-      )
-    }
-  );
-  return systolic && diastolic ? `${Math.round(systolic)}/${Math.round(diastolic)}` : '';
-});
 const getCurrentRingProtocol = () =>
   resolveRingProtocol((ringDeviceInfo.value || ringStore.deviceInfo || userStore.deviceInfo || {}) as any);
 const isCurrentRwRing = () => getCurrentRingProtocol() === 'rw';
 const isCurrentTemperatureUnsupported = () =>
   isCurrentRwRing() ||
   hasQKeerL19SeDevice([ringDeviceInfo.value, ringStore.deviceInfo, ringStore.boundDevice, userStore.deviceInfo]);
-const showRwExtendedVitals = computed(() => Boolean(isCurrentRwRing() && (bloodSugarDisplay.value || bloodPressureDisplay.value)));
 
 const refreshBleMetricsAfterRestore = async () => {
   const { deviceId, serviceId } = userStore.deviceInfo;
@@ -570,14 +300,10 @@ const updateSelectedHistoryDateFromIndex = (index: number) => {
   const targetDate = dateList.value[index]?.date || today.value;
   selectedHistoryDate.value = formatLocalDate(targetDate);
 };
-const syncVitalSignsHistorySafely = async () => {
-  // 历史数据统一在首页同步/上传；生命体征页只查询后端结果，避免进入详情页重复上传。
-  await getExtendedVitalSignData().catch(() => undefined);
-};
 watch(
   () => userStore.reconnectResult, // 监听的目标属性
   async (newValue, oldValue) => {
-    if (newValue === true) {
+    if (newValue === true && selectedHistoryDate.value === formatLocalDate(new Date())) {
       await loadVitalSignsData(new Date(), 'reconnect');
     }
   }
@@ -607,12 +333,6 @@ const cardForm = ref();
 // 不能覆盖后发出的新结果。loadId 缺省时（同步/重连等旁路调用）不做丢弃。
 const isCurrentVitalSignsLoad = (loadId?: number) => loadId === undefined || loadId === vitalSignsLoadSerial;
 
-const getExtendedVitalSignData = async (loadId?: number) => {
-  const result = await queryVitalPage('vital-sign', (requestConfig) => getVitalSign({ date: selectedHistoryDate.value }, requestConfig));
-  if (!isCurrentVitalSignsLoad(loadId)) return;
-  extendedVitalObj.value = result || {};
-};
-
 // 获取心率详情
 const getRatDetail = async (currentDate = new Date(), loadId?: number) => {
   const isoDate = formatLocalDate(currentDate);
@@ -640,8 +360,7 @@ const getRatDetail = async (currentDate = new Date(), loadId?: number) => {
       endpoint: 'heart-rate-detail',
       date: isoDate,
       response: summarizeVitalMetricResponse(res),
-      normalizedChartDataCount: normalized.chartData?.length,
-      normalizedChartDataHead: normalized.chartData?.slice?.(0, 5)
+      normalizedChartDataCount: normalized.chartData?.length
     });
     heartRateObj.value = normalized;
   }
@@ -674,8 +393,7 @@ const getHrvData = async (currentDate = new Date(), loadId?: number) => {
       endpoint: 'hrv-detail',
       date: isoDate,
       response: summarizeVitalMetricResponse(res),
-      normalizedChartDataCount: normalized.chartData?.length,
-      normalizedChartDataHead: normalized.chartData?.slice?.(0, 5)
+      normalizedChartDataCount: normalized.chartData?.length
     });
     hrvObj.value = normalized;
   }
@@ -708,8 +426,7 @@ const getOxyGenDetail = async (currentDate = new Date(), loadId?: number) => {
       endpoint: 'blood-oxygen-detail',
       date: isoDate,
       response: summarizeVitalMetricResponse(res),
-      normalizedChartDataCount: normalized.chartData?.length,
-      normalizedChartDataHead: normalized.chartData?.slice?.(0, 5)
+      normalizedChartDataCount: normalized.chartData?.length
     });
     oxyGenObj.value = normalized;
   }
@@ -753,8 +470,7 @@ const getTemperatureDetail = async (currentDate = new Date(), loadId?: number) =
       endpoint: 'temperature-detail',
       date: isoDate,
       response: summarizeVitalMetricResponse(res),
-      normalizedChartDataCount: normalized.chartData?.length,
-      normalizedChartDataHead: normalized.chartData?.slice?.(0, 5)
+      normalizedChartDataCount: normalized.chartData?.length
     });
     temperatureObj.value = normalized;
   }
@@ -764,15 +480,17 @@ const loadVitalSignsData = async (currentDate = new Date(), trigger = 'manual') 
   const date = formatLocalDate(currentDate);
   const startedAt = Date.now();
   isVitalSignsLoading.value = true;
-  // Weak/offline requests must keep the last successful snapshot visible.
-  // Each endpoint replaces its own card only after a successful response.
+  // Never display a previous date or a failed request as the new date.
+  heartRateObj.value = {};
+  oxyGenObj.value = {};
+  hrvObj.value = {};
+  temperatureObj.value = {};
   appendVitalSignsPageLog('vital-signs-load-start', {
     trigger,
     date,
     loadId
   });
   const tasks = [
-    runVitalSignsEndpointTask('vital-sign', date, loadId, () => getExtendedVitalSignData(loadId)),
     runVitalSignsEndpointTask('heart-rate-detail', date, loadId, () => getRatDetail(currentDate, loadId)),
     runVitalSignsEndpointTask('blood-oxygen-detail', date, loadId, () => getOxyGenDetail(currentDate, loadId)),
     runVitalSignsEndpointTask('hrv-detail', date, loadId, () => getHrvData(currentDate, loadId))

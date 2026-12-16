@@ -7,8 +7,9 @@ const { t } = useI18n();
 const { isV13 } = useAppearancePage();
 import {useDisplayPreferences} from '@/appearance/displayPreferences';
 const {displayStyle,motionClass}=useDisplayPreferences();
-import { computed, ref } from 'vue'
-import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app'
+import { computed, ref, watch } from 'vue'
+import { onLoad, onPullDownRefresh, onUnload } from '@dcloudio/uni-app'
+import { useUserStore } from '@/stores/user'
 import {
   getFamilyDashboard,
   getFamilyMotionOverview,
@@ -34,7 +35,13 @@ const motion = ref<AnyRecord>({})
 const activeModule = ref<ModuleKey>('sleep')
 const loading = ref(false)
 const loadFailed = ref(false)
-const fromCache = ref(false)
+const accessPaused = ref(false)
+const accountChanged = ref(false)
+const user = useUserStore()
+const owner = () => JSON.stringify([user.userInfo?.id, user.token])
+let revision = 0
+let active = true
+const LEGACY_CARE_CACHE_PREFIX = 'family-care-detail:'
 
 const unwrap = (value: any) => value?.data ?? value ?? {}
 const today = () => {
@@ -44,7 +51,6 @@ const today = () => {
   const day = String(value.getDate()).padStart(2, '0')
   return `${year}-${month}-${day}`
 }
-const cacheKey = computed(() => `family-care-detail:${relationId.value || `member-${memberId.value}`}`)
 const member = computed<AnyRecord>(() => dashboard.value?.member || {})
 const device = computed<AnyRecord>(() => dashboard.value?.device || {})
 const summary = computed<AnyRecord>(() => dashboard.value?.summary || {})
@@ -53,7 +59,8 @@ const permissions = computed<Record<string, boolean> | null>(() => {
   const value = member.value.permissions
   return value && typeof value === 'object' ? value : null
 })
-const canRead = (key: string) => permissions.value ? permissions.value[key] !== false : true
+const isSharingActive = computed(() => member.value.status === 'active')
+const canRead = (key: string) => isSharingActive.value && permissions.value?.[key] === true
 
 const modules = computed<Array<{ key: ModuleKey; label: string }>>(() => [
   canRead('sleep') ? { key: 'sleep', label: t('睡眠') } : null,
@@ -168,42 +175,64 @@ const stepPercent = computed(() => Math.min(100, Math.round(stepValue.value / Ma
 const calorie = computed(() => numberOf(motion.value.calorie, summary.value.totalCalorie))
 const motionTime = computed(() => numberOf(motion.value.motionTime, summary.value.activeTime))
 
-function restoreCache() {
+function purgeLegacyCareCache() {
+  const keysToRemove = new Set<string>([
+    `${LEGACY_CARE_CACHE_PREFIX}${relationId.value || `member-${memberId.value}`}`,
+  ])
   try {
-    const value = uni.getStorageSync(cacheKey.value)
-    if (!value || (value.memberId !== memberId.value && value.relationId !== relationId.value)) return
-    dashboard.value = value.dashboard || null
-    vital.value = value.vital || {}
-    sleep.value = value.sleep || {}
-    motion.value = value.motion || {}
-    fromCache.value = true
-  } catch {}
+    const info = uni.getStorageInfoSync() as { keys?: string[] }
+    for (const key of info?.keys || []) {
+      if (key.startsWith(LEGACY_CARE_CACHE_PREFIX)) keysToRemove.add(key)
+    }
+  } catch {
+    // Storage inspection can fail on some runtimes; the exact key is still purged below.
+  }
+  for (const key of keysToRemove) {
+    try {
+      uni.removeStorageSync(key)
+    } catch {
+      // Cache cleanup must never block reading fresh authorized data.
+    }
+  }
 }
 
-function saveCache() {
-  try {
-    uni.setStorageSync(cacheKey.value, {
-      memberId: memberId.value,
-      relationId: relationId.value,
-      dashboard: dashboard.value,
-      vital: vital.value,
-      sleep: sleep.value,
-      motion: motion.value,
-      cachedAt: Date.now(),
-    })
-  } catch {}
+function clearDetailData() {
+  dashboard.value = null
+  vital.value = {}
+  sleep.value = {}
+  motion.value = {}
 }
 
 async function loadDetail(showLoading = true) {
   if ((!memberId.value && !relationId.value) || loading.value) return
+  const id = ++revision
+  const session = owner()
+  const isCurrent = () => active && id === revision && session === owner()
   loading.value = true
   loadFailed.value = false
+  accessPaused.value = false
+  accountChanged.value = false
+  clearDetailData()
   try {
     const dashboardResult = relationId.value
       ? await getFamilyRelationDashboard(relationId.value)
       : await getFamilyDashboard({ memberId: memberId.value })
-    dashboard.value = unwrap(dashboardResult)
-    memberId.value = Number(dashboard.value?.member?.id || memberId.value || 0)
+    if (!isCurrent()) return
+    const nextDashboard = unwrap(dashboardResult) as FamilyDashboard
+    const nextMember = nextDashboard?.member
+    if (!nextMember || (memberId.value && String(nextMember.id) !== String(memberId.value)) ||
+      (relationId.value && Number(nextMember.relationId) !== relationId.value)) {
+      throw new Error(t('共享对象尚未核对一致，请重新进入'))
+    }
+    const nextPermissions = nextMember.permissions
+    const hasValidPermissions = Boolean(nextPermissions) && typeof nextPermissions === 'object' && !Array.isArray(nextPermissions)
+    if (nextMember.status !== 'active' || !hasValidPermissions) {
+      clearDetailData()
+      accessPaused.value = true
+      return
+    }
+    dashboard.value = nextDashboard
+    memberId.value = Number(nextMember.id || memberId.value || 0)
 
     const date = today()
     const requests: Array<{ key: 'vital' | 'sleep' | 'motion'; promise: Promise<any> }> = []
@@ -225,23 +254,26 @@ async function loadDetail(showLoading = true) {
         ? getFamilyRelationMotionOverview(relationId.value, { date })
         : getFamilyMotionOverview({ memberId: memberId.value, date }),
     })
-    const results = await Promise.allSettled(requests.map(item => item.promise))
-    results.forEach((result, index) => {
-      if (result.status !== 'fulfilled') return
-      const value = unwrap(result.value)
-      if (requests[index].key === 'vital') vital.value = value
-      if (requests[index].key === 'sleep') sleep.value = value
-      if (requests[index].key === 'motion') motion.value = value
-    })
+    if (requests.length) {
+      const results = await Promise.allSettled(requests.map(item => item.promise))
+      if (!isCurrent()) return
+      results.forEach((result, index) => {
+        if (result.status !== 'fulfilled') return
+        const value = unwrap(result.value)
+        if (requests[index].key === 'vital') vital.value = value
+        if (requests[index].key === 'sleep') sleep.value = value
+        if (requests[index].key === 'motion') motion.value = value
+      })
+    }
     const firstModule = modules.value[0]?.key
     if (firstModule && !modules.value.some(item => item.key === activeModule.value)) activeModule.value = firstModule
-    fromCache.value = false
-    saveCache()
   } catch {
-    loadFailed.value = !dashboard.value
-    if (showLoading) uni.showToast({ title: dashboard.value ? t('网络异常，已显示上次数据') : t('健康明细加载失败'), icon: 'none' })
+    if (!isCurrent()) return
+    clearDetailData()
+    loadFailed.value = true
+    if (showLoading) uni.showToast({ title: t('健康明细加载失败'), icon: 'none' })
   } finally {
-    loading.value = false
+    if (id === revision) loading.value = false
   }
 }
 
@@ -251,9 +283,23 @@ onLoad((query?: AnyRecord) => {
   memberId.value = Number(query?.memberId || 0)
   relationId.value = Number(query?.relationId || 0)
   routeName.value = decodeURIComponent(String(query?.name || '亲友'))
-  restoreCache()
+  purgeLegacyCareCache()
   loadDetail()
 })
+
+onUnload(() => {
+  active = false
+  revision++
+})
+
+watch(owner, () => {
+  revision++
+  loading.value = false
+  loadFailed.value = false
+  accessPaused.value = false
+  clearDetailData()
+  accountChanged.value = true
+}, { flush: 'sync' })
 
 onPullDownRefresh(async () => {
   try { await loadDetail(false) }
@@ -270,9 +316,21 @@ onPullDownRefresh(async () => {
       <view class="nav-space" />
     </view>
 
-    <view v-if="loadFailed" class="state-card">
+    <view v-if="accountChanged" class="state-card">
+      <text class="state-title">{{ t('账号已切换，请从当前账号的亲友档案重新进入') }}</text>
+      <text class="state-desc">{{ t('共享权限更新后即可在这里查看') }}</text>
+      <button class="retry" @tap="loadDetail()">{{ t('重新加载') }}</button>
+    </view>
+
+    <view v-else-if="loadFailed" class="state-card">
       <text class="state-title">{{ t('暂时无法加载健康明细') }}</text>
       <text class="state-desc">{{ t('请检查网络后重试') }}</text>
+      <button class="retry" @tap="loadDetail()">{{ t('重新加载') }}</button>
+    </view>
+
+    <view v-else-if="accessPaused" class="state-card">
+      <text class="state-title">{{ t('共享关系尚未生效或已暂停') }}</text>
+      <text class="state-desc">{{ t('共享权限更新后即可在这里查看') }}</text>
       <button class="retry" @tap="loadDetail()">{{ t('重新加载') }}</button>
     </view>
 
@@ -291,7 +349,7 @@ onPullDownRefresh(async () => {
         </view>
         <view class="freshness" :class="{ stale: !isFresh }">
           <view>
-            <text class="fresh-title">{{ fromCache ? t('当前展示上次同步数据') : (isFresh ? t('今日数据已更新') : t('今日暂未同步新数据')) }}</text>
+            <text class="fresh-title">{{ isFresh ? t('今日数据已更新') : t('今日暂未同步新数据') }}</text>
             <text class="fresh-desc">{{ t('亲情关怀数据和提醒仅用于日常健康关注，不属于医疗监护服务。') }}</text>
           </view>
         </view>

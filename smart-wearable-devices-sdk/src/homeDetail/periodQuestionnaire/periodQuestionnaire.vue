@@ -68,7 +68,7 @@ const startQuestionnaire = () => {
       <view class="text-area">
         <view class="main-title">{{ t('生理期信息问卷') }}</view>
         <view class="desc-text">
-          {{ t('接下来会通过几个简单的问题来了解你的生理周期情况,这些信息将作为你的生理期预测的基准。如果你记不住确定的数字或日期,可以提供估计值。') }}
+          {{ t('可以记录出生日期、经期日期、时长和周期规律。提交后这些信息会同步到账号。记录仅供个人回顾，不能作为避孕或判断排卵的依据。') }}
         </view>
       </view>
     </view>

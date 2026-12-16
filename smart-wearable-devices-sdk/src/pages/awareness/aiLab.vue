@@ -152,7 +152,7 @@ onUnmounted(()=>{revision++;uni.$off('refreshAiStatus',fetchApplyStatus);});
     class="ai-lab-container"
     :class="{ disabled: isLoading || isOpeningH5 || applyStatus === APPLY_STATUS.applying }"
   >
-    <button v-if="textOnly" class="v2-text-entry" @tap="handleApplyClick"><text>{{ t('录音不可用，改用文字') }}</text><uv-icon name="arrow-right" size="13" color="#225b83"/></button><view v-else-if="v2" class="v2-xiaoqing" role="button" :aria-label="t('与小轻聊聊')" @tap="handleApplyClick"><image :src="companionLogo" mode="aspectFit"/><view><text class="v2-xiaoqing__title">{{ t('小轻，陪你一起看') }}</text><text class="v2-xiaoqing__copy">{{ t('从你关心的事聊起') }}</text></view><text>›</text></view><AiHealthAgentEntry v-else @tap="handleApplyClick" />
+    <button v-if="textOnly" class="v2-text-entry" @tap="handleApplyClick"><text>{{ t('打开小轻文字入口') }}</text><uv-icon name="arrow-right" size="13" color="#225b83"/></button><view v-else-if="v2" class="v2-xiaoqing" role="button" :aria-label="t('与小轻聊聊')" @tap="handleApplyClick"><image :src="companionLogo" mode="aspectFit"/><view><text class="v2-xiaoqing__title">{{ t('小轻，陪你一起看') }}</text><text class="v2-xiaoqing__copy">{{ t('从你关心的事聊起') }}</text></view><text>›</text></view><AiHealthAgentEntry v-else @tap="handleApplyClick" />
     <view v-if="!v2" class="ai-lab-action" @tap.stop="handleApplyClick">
       <text>{{ actionText }}</text>
     </view>

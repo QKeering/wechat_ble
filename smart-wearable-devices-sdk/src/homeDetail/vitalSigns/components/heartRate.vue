@@ -122,7 +122,7 @@ const metricChartKey = computed(() => {
   const tickKey = visibleMetricAxisTicks.value.map((item) => item.label).join('|');
   return `${props.isHeartTate ? 'heart' : 'sleep-heart'}-${chartData.length}-${lastPoint?.time || ''}-${lastPoint?.value || ''}-${tickKey}`;
 });
-const formatIntegerStat = (value: unknown, fallback = '00') => {
+const formatIntegerStat = (value: unknown, fallback = '--') => {
   const numeric = Number(String(value ?? '').replace(/[^\d.-]/g, ''));
   return Number.isFinite(numeric) && numeric > 0 ? String(Math.round(numeric)) : fallback;
 };

@@ -92,11 +92,11 @@ export type vitalSignType = {
   hrvMin?: number;
   hrvMax?: number;
   hrvChart?: Point[];
+  hrvDisplay?: stressDetail['hrvDisplay'];
   spo2Avg?: number;
   spo2Chart?: Point[];
   temperatureAvg?: number;
   stressAvg?: number;
-  bloodSugar?: number;
   bloodSugarAvg?: number;
   bloodSugarMin?: number;
   bloodSugarMax?: number;
@@ -275,16 +275,7 @@ export type stressDetail = {
   stressRange?: string; // 压力范围
   hrvDisplay?: Pick<
     heartRateDetail,
-    | 'displayMode'
-    | 'hrvSource'
-    | 'proxyMs'
-    | 'proxyQuality'
-    | 'statusText'
-    | 'tips'
-    | 'emptyReason'
-    | 'algorithmVersion'
-    | 'validBpmCount'
-    | 'proxyWindowCount'
+    'displayMode' | 'hrvSource' | 'proxyMs' | 'proxyQuality' | 'statusText' | 'tips' | 'emptyReason' | 'algorithmVersion' | 'validBpmCount' | 'proxyWindowCount'
   >;
   pressureDisplayMode?: 'real' | 'proxy' | 'empty';
   pressureStatusText?: string;

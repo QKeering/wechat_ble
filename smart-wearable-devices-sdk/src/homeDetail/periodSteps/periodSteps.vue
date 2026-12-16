@@ -77,15 +77,12 @@ const calendarDays = computed(() => {
 
 // 已选经期日期集合（实心勾）
 const selectedPeriodDates = ref<Set<string>>(new Set([]));
-// 推测日期集合（虚线勾）
-const predictedDates = ref<Set<string>>(new Set(['2026-03-07', '2026-03-08', '2026-03-09']));
 
 const togglePeriodDate = (dateStr: string) => {
   if (!dateStr) return;
   if (selectedPeriodDates.value.has(dateStr)) {
     selectedPeriodDates.value.delete(dateStr);
   } else {
-   // predictedDates.value.delete(dateStr);
     selectedPeriodDates.value.add(dateStr);
   }
   // 触发响应式更新
@@ -95,40 +92,7 @@ const togglePeriodDate = (dateStr: string) => {
 const getDayStatus = (dateStr: string) => {
   if (!dateStr) return 'empty';
   if (selectedPeriodDates.value.has(dateStr)) return 'selected';
-  if (predictedDates.value.has(dateStr)) return 'predicted';
   return 'normal';
-};
-
-// ────────── Step6: 健康情况多选 ──────────
-const healthConditions = ref([
-  { value: 'none',              label: '无' },
-  { value: 'pcos',              label: '多囊卵巢综合征（PCOS）' },
-  { value: 'endometriosis',     label: '子宫内膜异位症' },
-  { value: 'fibroid',           label: '子宫肌瘤/子宫息肉' },
-  { value: 'hyperthyroidism',   label: '甲状腺功能亢进' },
-  { value: 'hypothyroidism',    label: '甲状腺功能减退' },
-  { value: 'diabetes',          label: '糖尿病' },
-  { value: 'eating_disorder',   label: '饮食失调症' },
-  { value: 'hyperprolactinemia',label: '高泌乳素血症' },
-  { value: 'other',             label: '其他' }
-]);
-const selectedConditions = ref<Set<string>>(new Set([]));
-
-const NONE_VALUE = 'none';
-const toggleCondition = (value: string) => {
-  const next = new Set(selectedConditions.value);
-  if (next.has(value)) {
-    next.delete(value);
-  } else {
-    // “无”与其他选项互斥
-    if (value === NONE_VALUE) {
-      next.clear();
-    } else {
-      next.delete(NONE_VALUE);
-    }
-    next.add(value);
-  }
-  selectedConditions.value = next;
 };
 
 const submitQuestionnaire = async () => {
@@ -152,8 +116,6 @@ const submitQuestionnaire = async () => {
   // Step5: 周期规律
   const cycleRegularity = selectedRegularity.value;
 
-  // Step6: 健康情况（多选，逗号拼接）
-  const healthConditionsStr = Array.from(selectedConditions.value).join(',');
   const userData = uni.getStorageSync("userInfo") || {};
   const currentUserId = userData?.id || userData?.userId || userData?.user_id || userData?.uid;
   
@@ -163,7 +125,6 @@ const submitQuestionnaire = async () => {
     menstruationDay,
     lastMenstruationDate,
     cycleRegularity,
-    healthConditions: healthConditionsStr,
     userId: currentUserId
   };
   const legacyParamsForReference = {
@@ -173,7 +134,6 @@ const submitQuestionnaire = async () => {
     lastPeriodTime:periodDatesArr, //月经开始结束周期
     lastPeriodTimePoint: lastMenstruationDate, // 最近一次月经开始日
     isRuleType:cycleRegularity, //周期规律
-    otherUnhealth: healthConditionsStr,//其他病状
 	userId:currentUserId
   };
   try {
@@ -190,8 +150,7 @@ const submitQuestionnaire = async () => {
         periodRuntime: menstruationDay,
         lastPeriodTime: periodDatesArr,
         lastPeriodTimePoint: lastMenstruationDate,
-        isRuleType: cycleRegularity,
-        otherUnhealth: healthConditionsStr
+        isRuleType: cycleRegularity
       });
     }
     uni.hideLoading();
@@ -218,7 +177,7 @@ const selectedRegularity = ref('very_regular');
 
 // ────────── 当前步骤 ──────────
 const currentStep = ref(1);
-const totalSteps = 6;
+const totalSteps = 5;
 
 // ────────── 答题数据 ──────────
 // Step1: 出生日期
@@ -329,16 +288,6 @@ onLoad(async () => {
 			})
 		}
 	}
-	// const unhealthList= uni.getStorageSync("unhealthDict");
-	// if(unhealthList!=null){
-	// 	healthConditions.value=[]
-	// 	for(let e=0;e<unhealthList.length;e++){
-	// 		healthConditions.value.push({
-	// 			value:unhealthList[e].dictValue,
-	// 			label:unhealthList[e].dictLabel
-	// 		})
-	// 	}
-	// }
 });
 </script>
 
@@ -367,7 +316,7 @@ onLoad(async () => {
       <!-- ── Step 1: 出生日期 ── -->
       <view v-if="currentStep === 1" class="step-content">
              <view class="question-title">{{ t('请选择你的出生日期') }}</view>
-             <view class="question-desc">{{ t('提供准确的年龄，以便获得更准确的预测。') }}</view>
+             <view class="question-desc">{{ t('出生日期用于建立个人周期资料。') }}</view>
         <!-- 滚轮选择器卡片 -->
         <view class="picker-card">
           <picker-view
@@ -424,7 +373,7 @@ onLoad(async () => {
          </view>
      <view v-if="currentStep === 3" class="step-content">
             <view class="question-title">{{ t('请选择你的经期持续的时间') }}</view>
-           <view class="question-desc">{{ t('提供经期持续的时间，以便获得更精准的预测。') }}</view>
+           <view class="question-desc">{{ t('请按实际情况记录经期持续时间。') }}</view>
            <!-- 滚轮选择器卡片 -->
            <view class="picker-card">
              <picker-view
@@ -447,7 +396,7 @@ onLoad(async () => {
       <view v-if="currentStep === 4" class="step-content">
         <view class="question-title">{{ t('请选择最近一次月经的时间') }}</view>
         <view class="question-desc">
-          {{ t('如果您通过QkeeRing记录了连续60晚的睡眠数据小程序将基于这些数据进行分析，为您提供更精准的经期预测。') }}
+          {{ t('请勾选已发生的日期。此记录不能用于判断排卵或指导避孕。') }}
         </view>
 
         <!-- 日历卡片 -->
@@ -539,38 +488,14 @@ onLoad(async () => {
         </view>
       </view>
 
-      <!-- ── Step 6: 健康情况多选 ── -->
-      <view v-if="currentStep === 6" class="step-content step-content--step6">
-        <view class="question-title">{{ t('您是否具有以下情况（可多选）') }}</view>
-
-        <scroll-view scroll-y class="condition-card">
-          <view
-            v-for="(item, idx) in healthConditions"
-            :key="item.value"
-            class="condition-item"
-            :class="{ 'condition-item--last': idx === healthConditions.length - 1 }"
-            @tap="toggleCondition(item.value)"
-          >
-            <view class="condition-label">{{ t(item.label) }}</view>
-            <view class="condition-radio">
-              <view v-if="selectedConditions.has(item.value)" class="radio radio--active">
-                <view class="radio-inner"></view>
-              </view>
-              <view v-else class="radio radio--normal"></view>
-            </view>
-          </view>
-        </scroll-view>
-      </view>
-
     </view>
 
-    <!-- 底部按钮：第6步用提交长条，其余步骤用圆形左右按钮 -->
-    <view v-if="currentStep === 6" class="bottom-bar-step6">
+    <view v-if="currentStep === totalSteps" class="bottom-bar-step6">
       <view class="step6-back-btn" @tap="goBacks">
         <uv-icon name="arrow-leftward" color="#333" size="22"></uv-icon>
       </view>
       <view class="step6-submit-btn" @tap="submitQuestionnaire">
-        <text class="step6-submit-text">{{ t('提交问卷') }}</text>
+        <text class="step6-submit-text">{{ t('保存周期记录') }}</text>
       </view>
     </view>
     <template v-else>

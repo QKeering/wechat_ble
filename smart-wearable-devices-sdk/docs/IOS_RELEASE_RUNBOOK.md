@@ -63,7 +63,7 @@ MSYS_NO_PATHCONV=1 openssl smime -inform der -verify -noverify \
 
 ## 2. 打 iOS 自定义基座
 
-标准基座**不包含** manifest 声明的 Bluetooth / Barcode / Record 模块、后台模式和隐私文案，必须打自定义基座。
+标准基座**不包含** manifest 声明的 Bluetooth / Camera / Barcode 模块、后台模式和隐私文案，必须打自定义基座。
 
 1. HBuilderX 打开本项目（识别为 CLI 项目）
 2. 运行 → 运行到手机或模拟器 → **制作自定义调试基座** → iOS
@@ -125,8 +125,8 @@ python -c "import plistlib;d=plistlib.load(open('ipa-check/Payload/*.app/Info.pl
 | 账户删除 | 「个人信息」页底部「注销账号」，二次确认后调用 `/app/user/cancelAccount`，并清理本地缓存 |
 | 任意 HTTP 加载 | manifest 声明 `ATS.NSAllowsArbitraryLoads=false`；上传前按 4.1 解包核实 IPA |
 | AI 医疗边界 | AI 入口下方固定展示“仅用于健康趋势参考，不构成医疗诊断或治疗建议” |
-| 麦克风权限 | 仅 AI 语音问答使用（`Record` 模块 + 小程序页录音）。若后续下线语音功能，必须同时移除 `app-plus.modules.Record` 与 `NSMicrophoneUsageDescription` |
-| 相机/相册 | 仅意见反馈图片上传与保存客服二维码，用途文案与功能一致 |
+| 麦克风权限 | 当前版本未注册语音页（`pages/health/growth-girlfriend` 未启用），已移除 `app-plus.modules.Record` 与 `NSMicrophoneUsageDescription`；如后续重新下线/上线语音功能，需同步核对 manifest、`check:ios-packaging` 和权限弹窗实测 |
+| 相机/相册 | 头像选择、意见反馈图片、戒号识别拍照与保存客服二维码，用途文案与功能一致 |
 
 ### 5.2 仍需人工准备的审核材料
 

@@ -126,14 +126,14 @@ onLoad((options = {}) => {
     <uv-navbar
       placeholder
       leftIcon="arrow-left"
-      :title="isV13?t('本次测量结果'):t('检测报告')"
+      :title="isV13?t('本次测量结果'):t('本次记录')"
       :bgColor="isV13?'transparent':'#f1f3f6'"
       @leftClick="leftClick"
     ></uv-navbar>
 
     <view class="hero">
       <text class="hero-eyebrow">{{ t('智能戒指') }}</text>
-      <text class="hero-title">{{isV13?t('先看本次实际返回的记录。'):t('健康检测结果')}}</text>
+      <text class="hero-title">{{isV13?t('先看本次实际返回的记录。'):t('本次戒指记录')}}</text>
       <text class="hero-desc">{{ resultLabel }}</text>
     </view>
 
@@ -151,7 +151,7 @@ onLoad((options = {}) => {
     <view v-if="isV13" class="result-actions"><button @tap="leftClick">{{ t('查看身体记录') }}</button><button @tap="retryMeasurement">{{ t('重新测量') }}</button></view>
     <view class="tip-card">
       <text class="tip-title">{{ t('说明') }}</text>
-      <text class="tip-text">{{ t('健康提醒仅供用户关注自身状态，不作为医疗诊断结论。如数据持续异常、出现明显变化或身体不适，请及时咨询专业医护人员。') }}</text>
+      <text class="tip-text">{{ t('戒指记录受佩戴方式和活动影响，仅供日常参考，不能用于诊断、治疗或医疗监护。使用本 App 时，尤其在作出任何医疗决定前，请咨询医生。') }}</text>
     </view>
   </view>
 </template>

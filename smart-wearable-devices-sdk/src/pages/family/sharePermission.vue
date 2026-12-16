@@ -22,7 +22,7 @@ const items = computed(() => [
  {key:'vitalSigns', title:t('生命体征'), desc:t('心率、血氧、皮肤温度、压力等已有指标')},
  {key:'sleep', title:t('睡眠数据'), desc:t('已有睡眠评分、时长与睡眠记录')},
  {key:'motion', title:t('活动数据'), desc:t('步数、活动时间和活动记录')},
- {key:'alerts', title:t('提醒记录'), desc:t('已有健康提醒；不代表订阅新通知')},
+ {key:'alerts', title:t('提醒记录'), desc:t('已有服务端提示记录；不代表订阅新通知')},
  {key:'aiSummary', title:t('AI 摘要'), desc:t('已有摘要；不代表授权生成新的解释')},
  {key:'deviceStatus', title:t('设备状态'), desc:t('绑定、连接、同步时间和电量')}
 ]);

@@ -30,6 +30,12 @@ const calendar = ref<any>(null);
 const stressDetailObj = ref<stressDetail>();
 const stressProportionObj = ref<stressProportion>();
 const stressSummaryObj = ref<stressSummaryType>();
+let stressRequestSeq = 0;
+const clearStressView = async () => {
+  stressDetailObj.value = undefined;
+  stressProportionObj.value = undefined;
+  stressSummaryObj.value = undefined;
+};
 
 const selectedDayIndex = ref(2);
 const hasSelectedDate = ref(false);
@@ -66,7 +72,7 @@ const receiveCardConfig = (config: { listDatal: string[]; visibleCards: string[]
   cardForm.value = config.form;
 };
 
-const getStressDetail = async (currentDate = new Date()) => {
+const getStressDetail = async (currentDate = new Date(), seq = stressRequestSeq) => {
   const isoDate = formatLocalDate(currentDate);
   let offset = 0;
   if (selectedDayIndex.value === 3) {
@@ -85,36 +91,41 @@ const getStressDetail = async (currentDate = new Date()) => {
       offset
     }, requestConfig)
   );
-  if (res) {
+  if (seq === stressRequestSeq && res) {
     stressDetailObj.value = res;
   }
 };
 
-const getStressProportionDetail = async (currentDate = new Date()) => {
+const getStressProportionDetail = async (currentDate = new Date(), seq = stressRequestSeq) => {
   const isoDate = formatLocalDate(currentDate);
   const res = await queryStressPage('stress-proportion', currentDate, (requestConfig) => getStressProportion({ date: isoDate }, requestConfig));
-  if (res) {
+  if (seq === stressRequestSeq && res) {
     stressProportionObj.value = res;
   }
 };
 
-const getStressSummaryDetail = async (currentDate = new Date()) => {
+const getStressSummaryDetail = async (currentDate = new Date(), seq = stressRequestSeq) => {
   const isoDate = formatLocalDate(currentDate);
   const res = await queryStressPage('stress-summary', currentDate, (requestConfig) => getStressSummary({ date: isoDate }, requestConfig));
-  if (res) {
+  if (seq === stressRequestSeq && res) {
     stressSummaryObj.value = res;
   }
+};
+
+const loadStressForDate = async (currentDate: Date) => {
+  const seq = ++stressRequestSeq;
+  clearStressView();
+  await Promise.all([
+    getStressDetail(currentDate, seq),
+    getStressProportionDetail(currentDate, seq),
+    getStressSummaryDetail(currentDate, seq)
+  ]);
 };
 
 const handleDateClick = async (index: number) => {
   hasSelectedDate.value = false;
   selectedDayIndex.value = index;
-  const currentDate = dateList.value[index].date;
-  await Promise.all([
-    getStressDetail(currentDate),
-    getStressProportionDetail(currentDate),
-    getStressSummaryDetail(currentDate)
-  ]);
+  await loadStressForDate(dateList.value[index].date);
 };
 
 const openTimePicker = () => {
@@ -133,9 +144,7 @@ const confirm = async (date: any) => {
 
   hasSelectedDate.value = true;
   selectedDayIndex.value = 3;
-  await getStressDetail(selectedDate);
-  await getStressProportionDetail(selectedDate);
-  await getStressSummaryDetail(selectedDate);
+  await loadStressForDate(selectedDate);
 };
 
 const jumpEdit = () => {
@@ -174,9 +183,7 @@ onPullDownRefresh(async () => {
   try {
     hasSelectedDate.value = false;
     selectedDayIndex.value = 2;
-    await getStressDetail();
-    await getStressProportionDetail();
-    await getStressSummaryDetail();
+    await loadStressForDate(today.value);
   } catch (error) {
     uni.showToast({
       title: t('刷新失败，请稍后再试'),

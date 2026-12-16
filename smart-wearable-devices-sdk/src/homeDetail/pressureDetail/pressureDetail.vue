@@ -9,12 +9,8 @@ import { getStressData, getStressSummary } from '@/common/api/homeDetail';
 import { formatDate, calculateOffset, getPrevDate, getNextDate, formatLocalDate } from '@/utils/utils.js';
 import type { stressDetail, stressSummaryType, Point } from '@/types/api/homeDetail';
 import { baseOption } from '@/homeDetail/pressureDetail/echartOptions';
-import {
-  getStressLevelNumber,
-  getStressScoreNumber,
-  getStressStatusByLevel,
-  resolveStressDisplayStatus
-} from '@/utils/stressDisplay';
+import { getStressScoreNumber } from '@/utils/stressDisplay';
+import { resolveStressSourceMode } from '@/utils/stressSource';
 import { cloneDeep } from 'lodash-es';
 import echarts from '@/utils/echarts';
 
@@ -75,14 +71,6 @@ const withPressureDetailSoftTimeout = <T>(task: () => Promise<T>): Promise<T> =>
       });
   });
 
-const pressureLevel = computed(() =>
-  getStressLevelNumber(
-    stressDetailObj.value?.stressValue,
-    stressDetailObj.value?.stressLevel,
-    (stressSummaryObj.value as any)?.stressValue,
-    (stressSummaryObj.value as any)?.stressLevel
-  )
-);
 const hasPressureScore = computed(() => pressureScore.value > 0);
 const hasRealPressureDetail = computed(() => {
   const chart = Array.isArray(stressDetailObj.value?.stressChart) ? stressDetailObj.value?.stressChart : [];
@@ -91,60 +79,28 @@ const hasRealPressureDetail = computed(() => {
     stressDetailObj.value?.stressValue
   ) > 0;
 });
-const pressureFallbackMode = computed(() => {
-  if (hasRealPressureDetail.value) return 'real';
-  if (stressDetailObj.value?.pressureDisplayMode) return stressDetailObj.value.pressureDisplayMode;
-  return stressDetailObj.value?.hrvDisplay?.displayMode || 'real';
-});
-const isPressureProxy = computed(() => pressureFallbackMode.value === 'proxy');
-const isPressureEmpty = computed(() => pressureFallbackMode.value === 'empty');
-const pressureFallbackTip = computed(() => {
-  return '';
-});
-const pressureIcon = computed(() => {
-  const levelStatus = getStressStatusByLevel(pressureLevel.value);
-  if (levelStatus === '\u504f\u9ad8') return '/static/images/homeDetail/cry.png';
-  if (levelStatus === '\u653e\u677e' || levelStatus === '\u6b63\u5e38') return '/static/images/homeDetail/smile.png';
-  if (pressureScore.value > 0 && pressureScore.value < 60) return '/static/images/homeDetail/cry.png';
-  if (pressureScore.value >= 80) return '/static/images/homeDetail/smile.png';
-  return '/static/images/homeDetail/normal.png';
-});
-const pressureDisplayText = computed(() => {
-  if (isPressureProxy.value) {
-    const status =
-      stressDetailObj.value?.pressureStatusText || stressDetailObj.value?.hrvDisplay?.statusText || '平稳';
-    if (status === '波动较大') return '压力偏高';
-    if (status === '略有波动') return '正常状态';
-    return '放松状态';
-  }
-  if (isPressureEmpty.value) return '暂无压力趋势';
-  return resolveStressDisplayStatus({
-    detail: stressDetailObj.value,
-    summary: stressSummaryObj.value,
-    fallbackStatus: stressDetailObj.value?.stressLevel,
-    score: Number(pressureScore.value) || 0,
-    level: pressureLevel.value,
-    fallbackText: '\u538b\u529b'
-  });
-});
-const pressureMainText = computed(() => (hasPressureScore.value ? String(pressureScore.value) : pressureDisplayText.value));
-const statusClass = computed(() => {
-  if (pressureDisplayText.value === '\u7d27\u5f20\u72b6\u6001') return 'status-bad';
-  if (pressureDisplayText.value === '\u8f7b\u5fae\u7d27\u5f20') return 'status-normal';
-  if (pressureDisplayText.value === '\u5e73\u7a33\u72b6\u6001') return 'status-good';
-  const classMap: Record<string, string> = {
-    '\u504f\u9ad8': 'status-bad',
-    '\u4e2d\u7b49': 'status-normal',
-    '\u6b63\u5e38': 'status-good',
-    '\u653e\u677e': 'status-good'
-  };
-  return classMap[pressureDisplayText.value] || 'status-good';
-});
+const pressureSourceMode = computed(() =>
+  resolveStressSourceMode(
+    [stressDetailObj.value as any, stressSummaryObj.value as any],
+    hasRealPressureDetail.value || pressureScore.value > 0
+  )
+);
+const hasTrustedPressure = computed(() => pressureSourceMode.value === 'real');
+const pressureMainText = computed(() =>
+  hasTrustedPressure.value && hasPressureScore.value ? String(pressureScore.value) : '--'
+);
+const resetPressureView = () => {
+  stressDetailObj.value = undefined;
+  stressSummaryObj.value = undefined;
+  pressureScore.value = 0;
+  updatePressureChart();
+};
 const change = async (index: number) => {
   current.value = index;
   currentName.value = currentList.value[index];
   currentDate.value = new Date();
   offset.value = 0;
+  resetPressureView();
   void refreshPressureDetailChart();
 };
 const formatDateLocal = (date: Date, timeString: string) => {
@@ -158,6 +114,7 @@ const calculateOffsetLocal = () => {
 const prevDay = async () => {
   currentDate.value = getPrevDate(currentDate.value, current.value);
   calculateOffsetLocal();
+  resetPressureView();
   void refreshPressureDetailChart();
 };
 const nextDay = async () => {
@@ -168,7 +125,9 @@ const nextDay = async () => {
     void refreshPressureDetailChart();
   } else {
     (uni as any).$uv.toast(t('不能导航到未来的日期'));
+    return;
   }
+  resetPressureView();
 };
 const getProcessedOption = () => {
   const testData = [
@@ -361,7 +320,7 @@ onPageScroll((e) => {
 </script>
 <template>
   <view class="relative p-30">
-    <uv-navbar @leftClick="leftClick" placeholder leftIcon="arrow-left" :title="t('运动详情')" :bgColor="scrollTop > 0 ? '#ffffff' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
+    <uv-navbar @leftClick="leftClick" placeholder leftIcon="arrow-left" :title="t('压力记录')" :bgColor="scrollTop > 0 ? '#ffffff' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
     <view class="bgcWrapper"></view>
     <view class="content">
       <uv-subsection
@@ -386,21 +345,20 @@ onPageScroll((e) => {
       </view>
       <view class="health-card p-30 bg-white r-50 mt-40">
         <view class="flex ai-center jc-between mb-20">
-          <text class="fs-36 fw-400">{{ t('健康评分') }}</text>
-          <text class="fs-28 t-979797">{{ t('当前压力值') }}</text>
+          <text class="fs-36 fw-400">{{ t('压力记录') }}</text>
+          <text class="fs-28 t-979797">{{ t('压力指数') }}</text>
         </view>
         <view class="flex ai-center jc-between">
           <view class="flex ai-center">
-            <uv-image :src="pressureIcon" width="68rpx" height="68rpx"></uv-image>
             <view>
-              <text class="fs-72 ml-10">{{ t(pressureMainText) }}</text>
-              <text v-if="hasPressureScore" class="fs-24">{{ t('分') }}</text>
+              <text class="fs-72">{{ pressureMainText }}</text>
+              <text v-if="hasTrustedPressure && hasPressureScore" class="fs-24">{{ t('分') }}</text>
             </view>
           </view>
-          <view v-if="hasPressureScore" class="status-tag" :class="statusClass">{{ t(pressureDisplayText) }}</view>
+          <text v-if="!hasTrustedPressure" class="fs-28 t-979797">{{ t('暂无有效压力记录') }}</text>
         </view>
       </view>
-      <view v-if="!isPressureEmpty" class="mt-30 bg-white r-50 p-30">
+      <view v-if="hasTrustedPressure" class="mt-30 bg-white r-50 p-30">
         <view class="fs-36">{{ t('指标数据') }}</view>
         <view class="flex jc-between mt-30 pl-50 pr-50">
           <text class="fs-28 t-979797">{{ t('压力指数范围') }}</text>
@@ -408,11 +366,11 @@ onPageScroll((e) => {
         </view>
         <view class="flex jc-between mt-20 pl-50 pr-50">
           <view>
-            <text class="fs-48">{{ stressDetailObj?.stressRange }}</text>
+            <text class="fs-48">{{ stressDetailObj?.stressRange || '--' }}</text>
             <text class="fs-24 t-979797">{{ t('分') }}</text>
           </view>
           <view>
-            <text class="fs-48">{{ stressDetailObj?.avgStressValue }}</text>
+            <text class="fs-48">{{ stressDetailObj?.avgStressValue ?? '--' }}</text>
             <text class="fs-24 t-979797">{{ t('分') }}</text>
           </view>
         </view>

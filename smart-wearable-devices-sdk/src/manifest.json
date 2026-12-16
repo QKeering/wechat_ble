@@ -39,8 +39,7 @@
         "modules" : {
             "Bluetooth" : {},
             "Camera" : {},
-            "Barcode" : {},
-            "Record" : {}
+            "Barcode" : {}
         },
         "distribute" : {
             "android" : {
@@ -71,12 +70,11 @@
                 "plistcmds" : [ "<key>ITSAppUsesNonExemptEncryption</key><false/>" ],
                 "UIBackgroundModes" : [ "bluetooth-central" ],
                 "privacyDescription" : {
-                    "NSBluetoothAlwaysUsageDescription" : "用于搜索并连接智能戒指，同步心率、血氧、体温、睡眠等健康数据",
-                    "NSBluetoothPeripheralUsageDescription" : "用于与智能戒指保持连接并同步健康数据",
-                    "NSPhotoLibraryUsageDescription" : "用于在意见反馈中上传图片",
+                    "NSBluetoothAlwaysUsageDescription" : "用于搜索并连接智能戒指，同步步数、心率、血氧、睡眠等日常记录数据",
+                    "NSBluetoothPeripheralUsageDescription" : "用于与智能戒指保持连接并同步日常记录数据",
+                    "NSPhotoLibraryUsageDescription" : "用于选择头像、反馈图片和戒号识别照片",
                     "NSPhotoLibraryAddUsageDescription" : "用于保存客服二维码到相册",
-                    "NSCameraUsageDescription" : "用于拍摄反馈图片",
-                    "NSMicrophoneUsageDescription" : "用于录制语音进行健康问答"
+                    "NSCameraUsageDescription" : "用于拍摄头像、反馈图片和戒号识别照片"
                 }
             },
             "icons" : {

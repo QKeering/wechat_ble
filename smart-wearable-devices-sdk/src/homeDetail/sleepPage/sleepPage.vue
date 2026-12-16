@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // @ts-nocheck
+import { verifiedDetail, measuredHrvDetail } from '@/homeDetail/vitalSignsHeartDetail/metricFallback';
 import RecordDateCalendar from '@/components/RecordDateCalendar.vue';
 import '@/homeDetail/i18n/pack';
 import { useI18n } from '@/i18n';
@@ -553,27 +554,12 @@ const getDisplayMetricNumber = (value: unknown) => {
   return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
 };
 
-const formatIntegerDisplayMetric = (value: unknown, fallback = '00') => {
-  const numeric = getDisplayMetricNumber(value);
-  return numeric ? String(Math.round(numeric)) : fallback;
-};
-
-const formatIntegerRangeDisplayMetric = (value: unknown, fallback = '00') => {
-  if (value == null || value === '') return fallback;
-  const text = String(value);
-  if (!/\d/.test(text)) return fallback;
-  return text.replace(/-?\d+(?:\.\d+)?/g, (matched) => {
-    const numeric = Number(matched);
-    return Number.isFinite(numeric) ? String(Math.round(numeric)) : matched;
-  });
-};
-
-const formatTemperatureDisplayMetric = (value: unknown, fallback = '00') => {
+const formatTemperatureDisplayMetric = (value: unknown, fallback = '--') => {
   const numeric = getDisplayMetricNumber(value);
   return numeric ? `${numeric.toFixed(1)}°C` : fallback;
 };
 
-const formatTemperatureRangeDisplayMetric = (value: unknown, fallback = '00') => {
+const formatTemperatureRangeDisplayMetric = (value: unknown, fallback = '--') => {
   if (value == null || value === '') return fallback;
   const text = String(value);
   if (!/\d/.test(text)) return fallback;
@@ -587,48 +573,10 @@ const HEART_RATE_VALUE_KEYS = ['heartRate', 'heart_rate', 'heartRateValue', 'hea
 const HRV_VALUE_KEYS = ['hrv', 'hrvValue', 'hrv_value', 'heartRateVariability', 'heart_rate_variability'];
 const BLOOD_OXYGEN_VALUE_KEYS = ['bloodOxygen', 'blood_oxygen', 'bloodOxygenValue', 'blood_oxygen_value', 'oxygen', 'spo2', 'SpO2'];
 
-const getSleepMetricFallbackSources = () => [
-  (sleepDetailObj.value as any)?.chartData,
-  (sleepDetailObj.value as any)?.records,
-  (sleepSegmentObj.value as any)?.chartData,
-  (sleepSegmentObj.value as any)?.records
-];
-
-const displayHeartRateObj = computed(() => {
-  const metric = normalizeSleepMetricDetail(heartRateObj.value || {}, HEART_RATE_VALUE_KEYS, getSleepMetricFallbackSources());
-  return {
-    ...metric,
-    newValue: formatIntegerDisplayMetric((metric as any)?.newValue),
-    avgValue: formatIntegerDisplayMetric((metric as any)?.avgValue),
-    minValue: formatIntegerDisplayMetric((metric as any)?.minValue),
-    avgValueRange: formatIntegerRangeDisplayMetric((metric as any)?.avgValueRange),
-    maxValue: formatIntegerDisplayMetric((metric as any)?.maxValue)
-  } as heartRateDetail;
-});
-
-const displayOxyGenObj = computed(() => {
-  const metric = normalizeSleepMetricDetail(oxyGenObj.value || {}, BLOOD_OXYGEN_VALUE_KEYS, getSleepMetricFallbackSources());
-  return {
-    ...metric,
-    newValue: formatIntegerDisplayMetric((metric as any)?.newValue),
-    avgValue: formatIntegerDisplayMetric((metric as any)?.avgValue),
-    minValue: formatIntegerDisplayMetric((metric as any)?.minValue),
-    maxValue: formatIntegerDisplayMetric((metric as any)?.maxValue),
-    avgValueRange: formatIntegerRangeDisplayMetric((metric as any)?.avgValueRange)
-  } as heartRateDetail;
-});
-
-const displayHrvObj = computed(() => {
-  const metric = normalizeSleepMetricDetail(hrvObj.value || {}, HRV_VALUE_KEYS, getSleepMetricFallbackSources());
-  return {
-    ...metric,
-    newValue: formatIntegerDisplayMetric((metric as any)?.newValue),
-    avgValue: formatIntegerDisplayMetric((metric as any)?.avgValue),
-    minValue: formatIntegerDisplayMetric((metric as any)?.minValue),
-    maxValue: formatIntegerDisplayMetric((metric as any)?.maxValue),
-    avgValueRange: formatIntegerRangeDisplayMetric((metric as any)?.avgValueRange)
-  } as heartRateDetail;
-});
+// Use the corresponding sleep metric response only. A sleep stage code is not a vital sign.
+const displayHeartRateObj = computed(() => verifiedDetail(heartRateObj.value, 25, 240));
+const displayOxyGenObj = computed(() => verifiedDetail(oxyGenObj.value, 70, 100));
+const displayHrvObj = computed(() => measuredHrvDetail(hrvObj.value));
 
 const displayTemperatureObj = computed(() => ({
   ...(temperatureObj.value || {}),
@@ -668,15 +616,7 @@ const summarizeSleepPageResponse = (response: unknown) => {
     rootType: Array.isArray(response) ? 'array' : typeof response,
     payloadKeys: payload ? Object.keys(payload).slice(0, 18) : [],
     itemCount: payloadArray?.length,
-    duration: payload?.sleepDuration ?? payload?.duration ?? payload?.sleepMinutes ?? payload?.sleepTime,
-    score: payload?.sleepScore ?? payload?.healthScore,
-    startTime: payload?.startTime,
-    endTime: payload?.endTime,
-    chartDataCount: Array.isArray(payload?.chartData) ? payload.chartData.length : undefined,
-    chartDataHead: Array.isArray(payload?.chartData) ? payload.chartData.slice(0, 5) : undefined,
-    chartDataTail: Array.isArray(payload?.chartData) ? payload.chartData.slice(-8) : undefined,
-    chartDataSection: Array.isArray(payload?.chartDataSection) ? payload.chartDataSection.slice(0, 8) : undefined,
-    sample: payloadArray?.slice(0, 2)
+    chartDataCount: Array.isArray(payload?.chartData) ? payload.chartData.length : undefined
   };
 };
 
@@ -716,71 +656,20 @@ const getSleepMetricChartArray = (response: unknown) => {
   return [];
 };
 
-const normalizeSleepMetricPoint = (item: any, index: number, valueKeys: string[]) => {
-  if (!item || typeof item !== 'object') {
-    return { time: `${index}`, value: item };
-  }
-  const time = getObjectValueByKeys(item, [
-    'time',
-    'recordTime',
-    'record_time',
-    'collectTime',
-    'collect_time',
-    'createTime',
-    'create_time',
-    'dateTime',
-    'datetime',
-    'timestamp',
-    'x',
-    'name'
-  ]);
-  const value = getObjectValueByKeys(item, valueKeys.concat(['value', 'y', 'data']));
-  return {
-    ...item,
-    time: time ?? item.time ?? '',
-    value: value ?? item.value ?? ''
-  };
-};
-
-const normalizeMetricChartData = (items: unknown[], valueKeys: string[]) => items
-  .map((item, index) => normalizeSleepMetricPoint(item, index, valueKeys))
-  .filter((point: any) => getDisplayMetricNumber(point?.value) != null);
-
-const getMetricChartDataWithFallback = (response: unknown, valueKeys: string[], fallbackSources: unknown[] = []) => {
-  const chartData = normalizeMetricChartData(getSleepMetricChartArray(response), valueKeys);
-  if (chartData.length > 0) return chartData;
-  for (const source of fallbackSources) {
-    if (!Array.isArray(source) || source.length === 0) continue;
-    const fallbackChartData = normalizeMetricChartData(source, valueKeys);
-    if (fallbackChartData.length > 0) return fallbackChartData;
-  }
-  return chartData;
-};
-
-const pickMetricValue = (value: unknown, fallback?: number) => {
-  const numeric = getDisplayMetricNumber(value);
-  if (numeric != null) return value;
-  return fallback;
-};
-
-const normalizeSleepMetricDetail = (response: unknown, valueKeys: string[], fallbackSources: unknown[] = []) => {
+const normalizeSleepMetricDetail = (response: unknown, valueKeys: string[]) => {
   const payload = getSleepPayloadObject(response) || {};
-  const chartData = getMetricChartDataWithFallback(response, valueKeys, fallbackSources);
-  const values = chartData
-    .map((item: any) => getDisplayMetricNumber(item?.value))
-    .filter((value): value is number => value != null);
-  const avgValue = values.length ? values.reduce((total, value) => total + value, 0) / values.length : undefined;
-  const maxValue = values.length ? Math.max(...values) : undefined;
-  const minValue = values.length ? Math.min(...values) : undefined;
-  const newValue = values.length ? values[values.length - 1] : undefined;
-  return {
-    ...(payload as Record<string, any>),
-    newValue: pickMetricValue((payload as Record<string, any>)?.newValue, newValue),
-    avgValue: pickMetricValue((payload as Record<string, any>)?.avgValue, avgValue),
-    minValue: pickMetricValue((payload as Record<string, any>)?.minValue, minValue),
-    maxValue: pickMetricValue((payload as Record<string, any>)?.maxValue, maxValue),
-    chartData
-  } as heartRateDetail;
+  const chartData = getSleepMetricChartArray(response).map((item: any) => {
+    const time = getObjectValueByKeys(item, [
+      'time', 'recordTime', 'record_time', 'collectTime', 'collect_time',
+      'dateTime', 'datetime', 'timestamp', 'x'
+    ]);
+    const value = getObjectValueByKeys(item, [...valueKeys, 'value', 'y']);
+    return { time: String(time ?? ''), value: String(value ?? '') };
+  });
+  const detail = { ...payload, chartData } as heartRateDetail;
+  if (valueKeys === HRV_VALUE_KEYS) return measuredHrvDetail(detail);
+  if (valueKeys === BLOOD_OXYGEN_VALUE_KEYS) return verifiedDetail(detail, 70, 100);
+  return verifiedDetail(detail, 25, 240);
 };
 
 const appendSleepPageDiagnosticLog = (event: string, details: Record<string, unknown>) => {
@@ -1092,13 +981,12 @@ const getRatDetail = async (currentDate = new Date(), loadId?: number) => {
   const res = await querySleepPage('sleep-heart-rate', currentDate, (requestConfig) => getSleepHeartRateDetail({
     date: isoDate
   }, requestConfig));
-  const normalized = normalizeSleepMetricDetail(res, HEART_RATE_VALUE_KEYS, getSleepMetricFallbackSources());
+  const normalized = normalizeSleepMetricDetail(res, HEART_RATE_VALUE_KEYS);
   appendSleepPageDiagnosticLog('sleep-page-query-result', {
     endpoint: 'sleep-heart-rate',
     date: isoDate,
     response: summarizeSleepPageResponse(res),
-    normalizedChartDataCount: normalized.chartData?.length,
-    normalizedChartDataHead: normalized.chartData?.slice?.(0, 5)
+    normalizedChartDataCount: normalized.chartData?.length
   });
   if (res && isCurrentSleepPageLoad(loadId)) {
     heartRateObj.value = normalized;
@@ -1111,13 +999,12 @@ const getHrvDetailData = async (currentDate = new Date(), loadId?: number) => {
   const res = await querySleepPage('sleep-hrv', currentDate, (requestConfig) => getSleepHrvDetail({
     date: isoDate
   }, requestConfig));
-  const normalized = normalizeSleepMetricDetail(res, HRV_VALUE_KEYS, getSleepMetricFallbackSources());
+  const normalized = normalizeSleepMetricDetail(res, HRV_VALUE_KEYS);
   appendSleepPageDiagnosticLog('sleep-page-query-result', {
     endpoint: 'sleep-hrv',
     date: isoDate,
     response: summarizeSleepPageResponse(res),
-    normalizedChartDataCount: normalized.chartData?.length,
-    normalizedChartDataHead: normalized.chartData?.slice?.(0, 5)
+    normalizedChartDataCount: normalized.chartData?.length
   });
   if (res && isCurrentSleepPageLoad(loadId)) {
     hrvObj.value = normalized;
@@ -1130,13 +1017,12 @@ const getOxyGenDetail = async (currentDate = new Date(), loadId?: number) => {
   const res = await querySleepPage('sleep-blood-oxygen', currentDate, (requestConfig) => getSleepBloodOxygenDetail({
     date: isoDate
   }, requestConfig));
-  const normalized = normalizeSleepMetricDetail(res, BLOOD_OXYGEN_VALUE_KEYS, getSleepMetricFallbackSources());
+  const normalized = normalizeSleepMetricDetail(res, BLOOD_OXYGEN_VALUE_KEYS);
   appendSleepPageDiagnosticLog('sleep-page-query-result', {
     endpoint: 'sleep-blood-oxygen',
     date: isoDate,
     response: summarizeSleepPageResponse(res),
-    normalizedChartDataCount: normalized.chartData?.length,
-    normalizedChartDataHead: normalized.chartData?.slice?.(0, 5)
+    normalizedChartDataCount: normalized.chartData?.length
   });
   if (res && isCurrentSleepPageLoad(loadId)) {
     oxyGenObj.value = normalized;

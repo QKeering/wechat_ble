@@ -13,11 +13,10 @@ import { useI18n } from '@/i18n';
 import { useUserStore } from '@/stores/user';
 import { useRingBLE } from '@/composables/useRingBLE';
 import {
-  getLatestBloodPressureReading,
-  getLatestBloodSugarReading,
   getLatestHeartRateReading,
   getLatestHrvReading,
   getLatestSpo2Reading,
+  isCurrentSpo2Sample,
   getLatestStressReading,
   getLatestTemperatureReading,
   getSubmitDeviceMac,
@@ -62,13 +61,10 @@ const isRetryQueued = ref(false);
 const heartRate = ref<number | null>(null);
 const heartRateVariability = ref<number | null>(null);
 const stressIndex = ref<number | null>(null);
-const bloodSugar = ref<number | null>(null);
-const systolic = ref<number | null>(null);
-const diastolic = ref<number | null>(null);
 const spo2Value = ref<number | null>(null);
 const temperature = ref<number | null>(null);
 const measureProgress = ref(0);
-let spo2FallbackValue: number | null = null;
+let spo2SampleAt = 0;
 
 let progressAnimationTimer: ReturnType<typeof setInterval> | null = null;
 let progressIntervals: ReturnType<typeof setInterval>[] = [];
@@ -82,7 +78,6 @@ let measureStepStartedAt = 0;
 let measureStepReceivedDataStartIndex = 0;
 let measurementRunToken = 0;
 let isCompletingMeasurement = false;
-let spo2FallbackLogged = false;
 let spo2MissingLogged = false;
 
 const DEFAULT_MEASUREMENT_STEP_TIMEOUT_MS = 35000;
@@ -122,7 +117,7 @@ const measureHintText = computed(() => {
   if (preflightStage.value === 'settling') return t('正在等待戒指结束上一轮测量，请稍候');
   if (preflightStage.value === 'checking_wear') return t('请正确佩戴戒指并保持手部静止');
   if (preflightStage.value === 'connecting') return t('正在连接戒指，请稍候');
-  if (measureStatus.value === 'completed') return t('检测完成，正在整理报告');
+  if (measureStatus.value === 'completed') return t('正在整理本次记录');
   return t('请保持手部静止，戒指贴合手指，测量期间不要退出页面');
 });
 
@@ -132,7 +127,7 @@ const getMeasureStepDesc = (stepStatus: (typeof measureStepOrder)[number], value
   if (wearCheckStatus.value === 'checking') return t('等待测量');
   if (measureStatus.value === stepStatus) return t('测量中');
   if (valueText) return valueText;
-  if (measureStatus.value === 'completed') return isV13.value ? t('本轮未返回') : t('等待数据');
+  if (measureStatus.value === 'completed') return t('本轮未返回');
 
   const currentIndex = measureStepOrder.indexOf(measureStatus.value as (typeof measureStepOrder)[number]);
   if (currentIndex < 0) return t('等待测量');
@@ -146,28 +141,28 @@ const measureStepItems = computed(() => {
     label: t('心率'),
     desc: getMeasureStepDesc('measuring_hr', heartRate.value ? `${heartRate.value} bpm` : null),
     active: wearCheckStatus.value === 'worn' && measureStatus.value === 'measuring_hr',
-    done: isV13.value ? Boolean(heartRate.value) : ['measuring_hrv', 'measuring_spo2', 'measuring_temp', 'completed'].includes(measureStatus.value) || Boolean(heartRate.value)
+    done: Boolean(heartRate.value)
   },
   {
     key: 'hrv',
     label: 'HRV',
     desc: getMeasureStepDesc('measuring_hrv', heartRateVariability.value ? `${heartRateVariability.value} ms` : null),
     active: wearCheckStatus.value === 'worn' && measureStatus.value === 'measuring_hrv',
-    done: isV13.value ? Boolean(heartRateVariability.value) : ['measuring_spo2', 'measuring_temp', 'completed'].includes(measureStatus.value) || Boolean(heartRateVariability.value)
+    done: Boolean(heartRateVariability.value)
   },
   {
     key: 'spo2',
     label: t('血氧'),
     desc: getMeasureStepDesc('measuring_spo2', spo2Value.value ? `${spo2Value.value}%` : null),
     active: wearCheckStatus.value === 'worn' && measureStatus.value === 'measuring_spo2',
-    done: isV13.value ? Boolean(spo2Value.value) : ['measuring_temp', 'completed'].includes(measureStatus.value) || Boolean(spo2Value.value)
+    done: Boolean(spo2Value.value)
   },
   {
     key: 'skin-temperature',
     label: t('皮肤温度'),
     desc: getMeasureStepDesc('measuring_temp', temperature.value ? `${formatTemperatureMetric(temperature.value)}°C` : null),
     active: wearCheckStatus.value === 'worn' && measureStatus.value === 'measuring_temp',
-    done: isV13.value ? Boolean(temperature.value) : measureStatus.value === 'completed' || Boolean(temperature.value)
+    done: Boolean(temperature.value)
   }
   ];
   // RW has no temperature hardware, so the measurement page must not promise
@@ -199,12 +194,10 @@ const getFullMeasurementDiagnosticContext = (extra: Record<string, unknown> = {}
     progress: measureProgress.value,
     elapsedMs: measurementFlowStartedAt ? Date.now() - measurementFlowStartedAt : 0,
     stepElapsedMs: measureStepStartedAt ? Date.now() - measureStepStartedAt : 0,
-    values: {
-      heartRate: heartRate.value,
-      hrv: heartRateVariability.value,
-      spo2: spo2Value.value,
-      temperature: temperature.value
-    },
+    hasHeartRate: heartRate.value != null,
+    hasHrv: heartRateVariability.value != null,
+    hasSpo2: spo2Value.value != null,
+    hasTemperature: temperature.value != null,
     ...extra
   };
 };
@@ -237,8 +230,6 @@ const getLatestHeartRateData = (since = measureStartedAt) => getLatestHeartRateR
 const getLatestHrvData = (since = measureStartedAt) => getLatestHrvReading(userStore, since);
 const getLatestSpo2Data = (since = measureStartedAt) => getLatestSpo2Reading(userStore, since);
 const getLatestStressData = (since = measureStartedAt) => getLatestStressReading(userStore, since);
-const getLatestBloodSugarData = (since = measureStartedAt) => getLatestBloodSugarReading(userStore, since);
-const getLatestBloodPressureData = (since = measureStartedAt) => getLatestBloodPressureReading(userStore, since);
 const getLatestTemperatureData = (since = measureStartedAt) => getLatestTemperatureReading(userStore, since);
 const getCurrentStepRecords = () => (userStore.receivedData || []).slice(measureStepReceivedDataStartIndex);
 const clearRealtimeMeasurementRecords = () => {
@@ -321,7 +312,6 @@ const resetMeasurementFlowForNewRun = async () => {
   measurementFlowStartedAt = 0;
   measureStepStartedAt = 0;
   measureStepReceivedDataStartIndex = 0;
-  spo2FallbackLogged = false;
   spo2MissingLogged = false;
   measureProgress.value = 0;
   wearCheckStatus.value = 'idle';
@@ -501,29 +491,32 @@ const freezeHeartHrvWindowResults = (startedAt = measureStepStartedAt) => {
   if (latestStress != null) stressIndex.value = latestStress;
 };
 
+// Keep the SpO2 record at its own sample time, even if temperature finishes later.
+const splitOxygenSample = (record: submitDataType['dataList'][number], sampleAt: number) => {
+  const { spo2, ...rest } = record;
+  const rows: submitDataType['dataList'] = [];
+  if (Object.keys(rest).some(key => key !== 'recordTime')) rows.push(rest);
+  if (spo2 != null && sampleAt > 0) {
+    const recordTime = formatRecordTime(new Date(sampleAt));
+    if (rows.length && rows[0].recordTime === recordTime) rows[0].spo2 = spo2;
+    else rows.push({ recordTime, spo2 });
+  }
+  return rows;
+};
+
 const freezeSpo2WindowResult = (startedAt = measureStepStartedAt) => {
-  const latestSpo2 = normalizeIntegerMetric(getLatestSpo2Data(startedAt)?.bloodOxygen);
-  if (latestSpo2 != null) {
-    spo2Value.value = latestSpo2;
+  const sample = getLatestSpo2Data(startedAt);
+  if (sample && isCurrentSpo2Sample(sample, startedAt)) {
+    spo2Value.value = sample.bloodOxygen;
+    spo2SampleAt = sample.timestamp;
     return;
   }
-  // 本轮采集窗口没有返回合法血氧时，才使用进入页面前保存的用户最近有效值。
-  // 不使用固定 97/98，避免给不同用户伪造相同的“测量结果”。
-  if (spo2Value.value == null && spo2FallbackValue != null) {
-    spo2Value.value = spo2FallbackValue;
-    if (!spo2FallbackLogged) {
-      spo2FallbackLogged = true;
-      logFullMeasurementAnomaly('full-measurement-spo2-fallback', {
-        reason: 'current-window-no-valid-spo2',
-        fallbackValue: spo2FallbackValue
-      });
-    }
-    return;
-  }
+  spo2Value.value = null;
+  spo2SampleAt = 0;
   if (!spo2MissingLogged) {
     spo2MissingLogged = true;
     logFullMeasurementAnomaly('full-measurement-spo2-missing-error', {
-      reason: 'current-window-and-history-have-no-valid-spo2'
+      reason: 'current-window-no-valid-spo2'
     });
   }
 };
@@ -800,25 +793,18 @@ watch(
 
 const hydrateReportMetrics = () => {
   const latestStressData: any = getLatestStressData();
-  const latestBloodSugarData: any = getLatestBloodSugarData();
-  const latestBloodPressureData: any = getLatestBloodPressureData();
 
   // 四项核心结果已经在各自采集窗口结束时冻结，报告阶段不能再从 store
   // 读取窗口外的迟到帧覆盖本轮最终结果。
   if (stressIndex.value == null && latestStressData?.stressIndex) stressIndex.value = latestStressData.stressIndex;
-  if (latestBloodSugarData?.bloodSugar) bloodSugar.value = latestBloodSugarData.bloodSugar;
-  if (latestBloodPressureData?.systolic) systolic.value = latestBloodPressureData.systolic;
-  if (latestBloodPressureData?.diastolic) diastolic.value = latestBloodPressureData.diastolic;
 };
 
 const resetMeasurementValues = () => {
   heartRate.value = null;
   heartRateVariability.value = null;
   stressIndex.value = null;
-  bloodSugar.value = null;
-  systolic.value = null;
-  diastolic.value = null;
   spo2Value.value = null;
+  spo2SampleAt = 0;
   temperature.value = null;
 };
 
@@ -845,18 +831,6 @@ const jumpDetail = async (completedAt='',submitted=false) => {
   }
   appendMetricAliases(['heartRateVariability', 'heart_rate_variability', 'hrv', 'HRV'], heartRateVariability.value);
   appendMetricAliases(['stressIndex', 'stress_index', 'stress'], stressIndex.value);
-  appendMetricAliases(['bloodSugar', 'blood_sugar', 'glucose'], bloodSugar.value);
-  appendMetricAliases(['systolic', 'high', 'highPressure', 'bloodPressureHigh', 'sbp'], systolic.value);
-  appendMetricAliases(['diastolic', 'low', 'lowPressure', 'bloodPressureLow', 'dbp'], diastolic.value);
-
-  const hasBloodPressurePair =
-    typeof systolic.value === 'number' && systolic.value > 0 && typeof diastolic.value === 'number' && diastolic.value > 0;
-  if (hasBloodPressurePair) {
-    const bloodPressure = `${systolic.value}/${diastolic.value}`;
-    for (const key of ['bloodPressure', 'blood_pressure', 'bp']) {
-      params.push(`${key}=${encodeURIComponent(bloodPressure)}`);
-    }
-  }
 
   uni.redirectTo({
     url: `/pagesA/healths/healthReport${params.length > 0 ? `?${params.join('&')}` : ''}`,
@@ -875,8 +849,6 @@ watch(
     let submitted=false;
 
     const latestStressData: any = getLatestStressData();
-    const latestBloodSugarData: any = getLatestBloodSugarData();
-    const latestBloodPressureData: any = getLatestBloodPressureData();
     const measurementRecord: submitDataType['dataList'][number] = {
       recordTime: formatRecordTime(new Date())
     };
@@ -889,9 +861,6 @@ watch(
     if (latestHrv != null) measurementRecord.hrv = latestHrv;
     if (stressIndex.value != null) measurementRecord.stress = stressIndex.value;
     else if (latestStressData?.stressIndex) measurementRecord.stress = latestStressData.stressIndex;
-    if (latestBloodSugarData?.bloodSugar) measurementRecord.bloodSugar = latestBloodSugarData.bloodSugar;
-    if (latestBloodPressureData?.systolic) measurementRecord.systolic = latestBloodPressureData.systolic;
-    if (latestBloodPressureData?.diastolic) measurementRecord.diastolic = latestBloodPressureData.diastolic;
     if (latestSpo2 != null) measurementRecord.spo2 = latestSpo2;
     if (latestTemperature != null) measurementRecord.temperature = latestTemperature;
 
@@ -903,8 +872,7 @@ watch(
     ].filter(Boolean);
     if (missingCoreMetrics.length > 0) {
       logFullMeasurementAnomaly('full-measurement-partial-result-error', {
-        missingMetrics: missingCoreMetrics,
-        usedSpo2Fallback: spo2FallbackLogged
+        missingMetrics: missingCoreMetrics
       });
     }
 
@@ -919,15 +887,12 @@ watch(
     }
 
     if (stressIndex.value == null && latestStressData?.stressIndex) stressIndex.value = latestStressData.stressIndex;
-    if (latestBloodSugarData?.bloodSugar) bloodSugar.value = latestBloodSugarData.bloodSugar;
-    if (latestBloodPressureData?.systolic) systolic.value = latestBloodPressureData.systolic;
-    if (latestBloodPressureData?.diastolic) diastolic.value = latestBloodPressureData.diastolic;
 
     uni.showLoading({ title: t('提交数据中...'), mask: false });
     try {
       await submitData({
         deviceMac: getSubmitMac(),
-        dataList: [measurementRecord]
+        dataList: splitOxygenSample(measurementRecord, spo2SampleAt)
       });
       submitted=true;
     } catch (error) {
@@ -938,7 +903,7 @@ watch(
       if (!isExpectedBleRuntimeError(error)) {
         formatBleErrorMessage(error);
       }
-      uni.showToast({ title: t('测量已完成，数据稍后同步'), icon: 'none', duration: 1500 });
+      uni.showToast({ title: t('记录未确认同步，请稍后查看'), icon: 'none', duration: 1500 });
     } finally {
       uni.hideLoading();
     }
@@ -1124,7 +1089,6 @@ const beginMeasurement=async()=>{
   if(isStartingMeasurement.value)return;
   if(isV13.value&&!measurementAvailable.value){openDeviceStatus();return;}
   measurementRequested.value=true;measurementCancelled.value=false;
-  spo2FallbackValue = normalizeIntegerMetric(getLatestSpo2Data(0)?.bloodOxygen);
   clearRealtimeMeasurementRecords();
   await handleMeasure();
 };
@@ -1138,7 +1102,6 @@ onUnload(() => {
   measureStartedAt = 0;
   measurementFlowStartedAt = 0;
   measureStepStartedAt = 0;
-  spo2FallbackValue = null;
 });
 
 onBackPress(() => {
@@ -1176,7 +1139,7 @@ onHide(async () => {
     <template v-else>
     <view class="measure-hero">
       <view class="measure-hero-copy">
-        <text class="measure-eyebrow">{{ isV13 ? t('本轮测量') : t('智能戒指健康检测') }}</text>
+        <text class="measure-eyebrow">{{ t('本轮测量') }}</text>
         <text class="measure-title" role="status" aria-live="polite">{{ measureStatusText }}</text>
         <text class="measure-desc">{{ measureHintText }}</text>
       </view>

@@ -313,7 +313,7 @@
         {
           "path": "healthReport",
           "style": {
-            "navigationBarTitleText": "检测报告",
+            "navigationBarTitleText": "本次记录",
             "navigationStyle": "custom"
           }
         },

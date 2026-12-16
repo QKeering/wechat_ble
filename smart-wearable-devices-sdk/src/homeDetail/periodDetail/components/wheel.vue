@@ -75,9 +75,9 @@ const legendPhaseKeys: PhaseKey[] = ['menstrual', 'ovulation', 'follicular', 'lu
 
 const phaseLabels: Record<PhaseKey, string> = {
   menstrual: '月经期',
-  follicular: '易孕期',
-  ovulation: '排卵期',
-  luteal: '安全期'
+  follicular: '周期记录',
+  ovulation: '周期记录',
+  luteal: '周期记录'
 };
 
 const defaultPhaseLength: Record<PhaseKey, number> = {

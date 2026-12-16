@@ -29,13 +29,13 @@ const removing = ref(false);
 
 const member=computed(()=>ready.value?dashboard.value?.member:undefined);
 const allowed=(key:string)=>ready.value&&member.value?.status==='active'&&member.value?.permissions?.[key]===true;
-const alerts=computed(()=>allowed('alerts')&&Array.isArray(dashboard.value?.alerts)?dashboard.value!.alerts:[]);
+const alertCount=computed(()=>allowed('alerts')&&Array.isArray(dashboard.value?.alerts)?dashboard.value!.alerts.filter((alert:any)=>alert&&typeof alert==='object').length:0);
 const summary=computed(()=>dashboard.value?.summary||{});
 const device=computed(()=>allowed('deviceStatus')?dashboard.value?.device||{}:{});
 const hasDeviceBinding=computed(()=>allowed('deviceStatus')&&hasBoundRingIdentity(device.value));
 const deviceIdentity=computed(()=>allowed('deviceStatus')?getBoundRingIdentity(device.value):'');
 const deviceStatusText=computed(()=>!ready.value?t('设备状态尚未读取'):!allowed('deviceStatus')?t('未共享设备状态'):hasDeviceBinding.value?t('{name} · 连接与完整同步另行核对', { name: device.value.deviceName || deviceIdentity.value }):t('本次资料未提供明确绑定设备'));
-const overallStatus=computed(()=>!ready.value?t('共享资料尚未核对'):member.value?.status!=='active'?t('共享关系尚未生效或已暂停'):alerts.value.length?t('有提醒记录可核对'):t('已有授权资料可查看，不代表健康状态已评估'));
+const overallStatus=computed(()=>!ready.value?t('共享资料尚未核对'):member.value?.status!=='active'?t('共享关系尚未生效或已暂停'):t('已有授权资料可查看，不代表健康状态已评估'));
 const overallClass=computed(()=>'warn');
 const metricCards=computed(()=>{
  const metric=(label:string,key:string,permission:string,unit:string)=>{const raw=summary.value[key],value=(typeof raw==='number'||typeof raw==='string'&&raw.trim())?Number(raw):NaN;return {label,value:!allowed(permission)?t('未共享'):Number.isFinite(value)&&value>=0&&(!['sleepScore','motionScore','spo2Avg'].includes(key)||value<=100)?Math.round(value):'--',unit};};
@@ -169,11 +169,8 @@ onPullDownRefresh(async () => {
 
       <view class="section">
         <view class="section-title">{{ t('提醒记录') }}</view>
-        <view v-if="alerts.length === 0" class="soft-text">{{allowed('alerts')?t('当前没有返回提醒记录，不代表健康状态已评估。'):t('未共享提醒项目。')}}</view>
-        <view v-for="alert in alerts" :key="alert.alertType" class="alert-item" :class="alert.level">
-          <view class="alert-title">{{ alert.title }}</view>
-          <view class="alert-content">{{ alert.content }}</view>
-        </view>
+        <view v-if="alertCount === 0" class="soft-text">{{allowed('alerts')?t('当前没有返回提醒记录，不代表健康状态已评估。'):t('未共享提醒项目。')}}</view>
+        <view v-else class="soft-text">{{ t('已返回 {count} 条服务端提示记录；本页只显示数量，不展示健康结论或处置建议。', { count: alertCount }) }}</view>
       </view>
 
       <view class="remove-action">
@@ -264,7 +261,6 @@ onPullDownRefresh(async () => {
 .sub,
 .card-desc,
 .soft-text,
-.alert-content,
 .disclaimer {
   color: #6b7280;
   font-size: 28rpx;
@@ -311,23 +307,6 @@ onPullDownRefresh(async () => {
   font-size: 24rpx;
   color: #6b7280;
   font-weight: 400;
-}
-.alert-item {
-  margin-top: 20rpx;
-  padding: 24rpx;
-  border-radius: 18rpx;
-  background: #f8fafc;
-}
-.alert-item.warning {
-  background: #fff8e8;
-}
-.alert-item.danger {
-  background: #fff0f0;
-}
-.alert-title {
-  font-size: 30rpx;
-  font-weight: 700;
-  color: #111827;
 }
 .remove-action {
   margin-top: 28rpx;

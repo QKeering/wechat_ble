@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import '@/homeDetail/i18n/pack';
 import { useI18n } from '@/i18n';
+import { hasMeasuredHrv } from '@/homeDetail/vitalSignsHeartDetail/metricFallback';
 import { onBeforeUnmount } from 'vue';
 import { ref, computed, watch, nextTick } from 'vue';
 import {useAppearance} from '@/appearance/useAppearance';
@@ -124,26 +125,22 @@ const metricChartKey = computed(() => {
   const tickKey = visibleMetricAxisTicks.value.map((item) => item.label).join('|');
   return `${props.isHeartTate ? 'hrv' : 'sleep-hrv'}-${chartData.length}-${lastPoint?.time || ''}-${lastPoint?.value || ''}-${tickKey}`;
 });
-const formatIntegerStat = (value: unknown, fallback = '00') => {
+const formatIntegerStat = (value: unknown, fallback = '--') => {
   const numeric = Number(String(value ?? '').replace(/[^\d.-]/g, ''));
   return Number.isFinite(numeric) && numeric > 0 ? String(Math.round(numeric)) : fallback;
 };
-const formatIntegerRangeStat = (value: unknown, fallback = '00') => {
+const formatIntegerRangeStat = (value: unknown, fallback = '--') => {
   const parts = String(value ?? '')
     .split('-')
     .map((item) => formatIntegerStat(item, ''));
   const validParts = parts.filter(Boolean);
   return validParts.length === 2 ? `${validParts[0]}-${validParts[1]}` : formatIntegerStat(value, fallback);
 };
-const hrvDisplayMode = computed(() => props.hrvData?.displayMode || 'real');
-const isHrvProxy = computed(() => hrvDisplayMode.value === 'proxy');
-const isHrvEmpty = computed(() => hrvDisplayMode.value === 'empty');
 const hasHrvMetric = computed(() => {
   const values = [
     props.hrvData?.newValue,
     props.hrvData?.avgValue,
     props.hrvData?.maxValue,
-    props.hrvData?.proxyMs,
     ...(Array.isArray(props.hrvData?.chartData) ? props.hrvData.chartData.map((item: Point) => item?.value) : [])
   ];
   return values.some((value) => {
@@ -151,15 +148,9 @@ const hasHrvMetric = computed(() => {
     return Number.isFinite(numeric) && numeric > 0 && numeric <= 300;
   });
 });
-const showHrvMetric = computed(() => !isHrvEmpty.value && hasHrvMetric.value);
-const hrvFallbackStatus = computed(() => {
-  if (isHrvProxy.value) return props.hrvData?.statusText || t('趋势参考');
-  return props.hrvData?.statusText || t('暂无数据');
-});
-const hrvFallbackTips = computed(() => {
-  if (props.hrvData?.tips) return props.hrvData.tips;
-  return isHrvProxy.value ? t('基于心率趋势估算，仅供参考') : t('数据不足，暂无法估算');
-});
+const showHrvMetric = computed(() => hasMeasuredHrv(props.hrvData) && hasHrvMetric.value);
+const hrvFallbackStatus = computed(() => '暂无有效 HRV 记录');
+const hrvFallbackTips = computed(() => '请在佩戴戒指并同步后查看。');
 const hrvYAxisMax = computed(() => {
   const values = (Array.isArray(props.hrvData?.chartData) ? props.hrvData.chartData : [])
     .map((item: Point) => Number(item?.value))
@@ -676,8 +667,8 @@ onUnload(() => {
         <text>{{ measureText }}</text>
       </view>
     </view>
-    <V2HrvContext v-if="isV13&&isHeartTate" :data="hrvData"/>
-    <button v-if="isV13&&isHeartTate&&!isHrvProxy&&showHrvMetric" class="v2-chart-toggle" :aria-expanded="showRecordChart" @tap="showRecordChart=!showRecordChart">{{showRecordChart?t('收起记录曲线'):t('查看所选记录曲线')}} {{showRecordChart?'⌃':'⌄'}}</button>
+    <V2HrvContext v-if="isV13&&isHeartTate&&showHrvMetric" :data="hrvData"/>
+    <button v-if="isV13&&isHeartTate&&showHrvMetric" class="v2-chart-toggle" :aria-expanded="showRecordChart" @tap="showRecordChart=!showRecordChart">{{showRecordChart?t('收起记录曲线'):t('查看所选记录曲线')}} {{showRecordChart?'⌃':'⌄'}}</button>
     <view class="metric-body" @click="jumpDetail">
       <view v-if="showHrvMetric&&(!isV13||!isHeartTate)" class="metric-current">
         <uv-image src="/static/images/homeDetail/heartLove.png" width="44rpx" height="44rpx" mode="aspectFit"></uv-image>
@@ -686,11 +677,11 @@ onUnload(() => {
           <text class="metric-current-unit">ms</text>
         </view>
       </view>
-      <view v-else-if="!isV13||!isHeartTate" class="hrv-fallback-panel">
+      <view v-else-if="!showHrvMetric" class="hrv-fallback-panel">
         <text class="hrv-fallback-status">{{ t(hrvFallbackStatus) }}</text>
         <text class="hrv-fallback-tips">{{ t(hrvFallbackTips) }}</text>
       </view>
-      <view v-if="showHrvMetric&&(!isV13||!isHeartTate||(!isHrvProxy&&showRecordChart))" class="metric-chart-wrap">
+      <view v-if="showHrvMetric&&(!isV13||!isHeartTate||(showRecordChart))" class="metric-chart-wrap">
         <MetricYAxisLabels :min="0" :max="hrvYAxisMax" :split-number="hrvYAxisSplitNumber" />
         <view class="metric-echart-box flex ai-center jc-center">
           <l-echart :key="metricChartKey" ref="chartRef" @finished="initChart" style="width: 100%; height: 340rpx; margin: 0"></l-echart>
@@ -712,7 +703,7 @@ onUnload(() => {
         </view>
         <view class="stat-item">
           <view class="stat-value">{{ formatIntegerRangeStat(hrvData?.avgValueRange) }}</view>
-          <view class="stat-label">{{ t('关键指数') }}</view>
+          <view class="stat-label">{{ t('记录范围') }}</view>
         </view>
       </view>
     </view>

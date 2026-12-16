@@ -8,6 +8,7 @@ import { lastWeekOption, todayOption } from '@/homeDetail/relaxStatus/echartOpti
 import type { Point, stressSummaryType } from '@/types/api/homeDetail';
 import { getSleepDurationHours, getSleepDurationMinutes } from '@/utils/utils.js';
 import { cloneDeep } from 'lodash-es';
+import { resolveStressSourceMode } from '@/utils/stressSource';
 
 const { t } = useI18n();
 
@@ -32,10 +33,39 @@ watch(
 const todayRef = ref<any>(null);
 const lastWeekRef = ref<any>(null);
 
-const todayScore = computed(() => props.stressSummaryObj?.todayStressScore ?? 0);
-const weekScore = computed(() => props.stressSummaryObj?.weekAvgStressScore ?? 0);
-const stressDifference = computed(() => todayScore.value - weekScore.value);
+const summarySourceMode = computed(() => {
+  const source = props.stressSummaryObj || {};
+  const charts = [source.todayStressChart, source.weekStressChart]
+    .filter(Array.isArray)
+    .flat() as Point[];
+  const hasValue = [
+    source.todayStressScore,
+    source.weekAvgStressScore,
+    source.relaxDuration,
+    source.normalDuration,
+    source.moderateStressDuration,
+    source.highStressDuration
+  ].some((value) => Number(value) > 0) || charts.some((item) => Number(item?.value) > 0);
+  return resolveStressSourceMode([source as any], hasValue);
+});
+const hasTrustedSummary = computed(() => summarySourceMode.value === 'real');
+const todayScore = computed(() => (hasTrustedSummary.value ? props.stressSummaryObj?.todayStressScore : null));
+const weekScore = computed(() => (hasTrustedSummary.value ? props.stressSummaryObj?.weekAvgStressScore : null));
+const hasStressComparison = computed(() => {
+  const today = Number(todayScore.value);
+  const week = Number(weekScore.value);
+  return Number.isFinite(today) && Number.isFinite(week) && today > 0 && week > 0;
+});
+const stressDifference = computed(() => Number(todayScore.value ?? 0) - Number(weekScore.value ?? 0));
 const stressDifferenceAbs = computed(() => Math.abs(stressDifference.value));
+const formatDurationValue = (value: unknown) => {
+  if (!hasTrustedSummary.value || value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) || Number(value) < 0) {
+    return '--';
+  }
+  const hours = getSleepDurationHours(Number(value));
+  const minutes = getSleepDurationMinutes(Number(value));
+  return `${hours}${t('小时')}${minutes}${t('分钟')}`;
+};
 
 const getMaxTime = (timeArray: string[] = []): string => {
   if (!timeArray || timeArray.length === 0) return '00:00';
@@ -126,14 +156,14 @@ const configureChartOptions = (newOption: any, xData: string[], seriesData: numb
 
 const getFirstOption = () => {
   const newOption = cloneDeep(todayOption);
-  const data = props.stressSummaryObj?.todayStressChart || [];
+  const data = hasTrustedSummary.value ? props.stressSummaryObj?.todayStressChart || [] : [];
   const { xData, seriesData } = formatTimeData(data);
   return configureChartOptions(newOption, xData, seriesData, t('今天：{time}', { time: getMaxTime(xData) }));
 };
 
 const getSecondOption = () => {
   const newOption = cloneDeep(lastWeekOption);
-  const data = props.stressSummaryObj?.weekStressChart || [];
+  const data = hasTrustedSummary.value ? props.stressSummaryObj?.weekStressChart || [] : [];
   const { xData, seriesData } = formatTimeData(data);
   return configureChartOptions(newOption, xData, seriesData, t('{range}：{time}', { range: getLastWeekDateRange(), time: getMaxTime(xData) }));
 };
@@ -164,88 +194,79 @@ const initLastWeekChart = async () => {
     <view class="flex jc-start">
       <view class="fs-36">{{ t('压力总结') }}</view>
     </view>
-    <view class="fs-28 mt-30">
-      {{ t('截至当前，您的压力值较上周平均{direction}{value}分。', { direction: t(stressDifference >= 0 ? '增加了' : '减少了'), value: stressDifferenceAbs || '00' }) }}
-    </view>
-    <view class="flex jc-between ai-center mt-50">
-      <view class="itemBox p-40 flex fd-c jc-center ai-center">
-        <view class="flex ai-center">
-          <text class="fs-28">{{ t('今天') }}</text>
-          <view :class="stressDifference > 0 ? 'arrow-up' : ''">
-            <view class="trend-arrow"></view>
+    <view v-if="!hasTrustedSummary" class="fs-28 mt-30">{{ t('暂无有效压力记录') }}</view>
+    <template v-else>
+      <view v-if="hasStressComparison" class="fs-28 mt-30">
+        {{ t('截至当前，您的压力值较上周平均{direction}{value}分。', { direction: t(stressDifference >= 0 ? '增加了' : '减少了'), value: stressDifferenceAbs }) }}
+      </view>
+      <view class="flex jc-between ai-center mt-50">
+        <view class="itemBox p-40 flex fd-c jc-center ai-center">
+          <view class="flex ai-center">
+            <text class="fs-28">{{ t('今天') }}</text>
+            <view :class="hasStressComparison && stressDifference > 0 ? 'arrow-up' : ''">
+              <view class="trend-arrow"></view>
+            </view>
+          </view>
+          <view>
+            <text class="fs-36">{{ todayScore ?? '--' }}</text>
+            <text class="fs-24">{{ t('分') }}</text>
           </view>
         </view>
-        <view>
-          <text class="fs-36">{{ todayScore }}</text>
-          <text class="fs-24">{{ t('分') }}</text>
+        <view class="flex ai-center jc-center chartBox">
+          <l-echart ref="todayRef" @finished="initTodayChart" style="width: 100%; height: 220rpx; margin: 0"></l-echart>
         </view>
       </view>
-      <view class="flex ai-center jc-center chartBox">
-        <l-echart ref="todayRef" @finished="initTodayChart" style="width: 100%; height: 220rpx; margin: 0"></l-echart>
-      </view>
-    </view>
-    <view class="flex jc-between ai-center mt-30">
-      <view class="itemBox p-40 flex fd-c jc-center ai-center">
-        <view class="flex ai-center">
-          <text class="fs-28">{{ t('上周') }}</text>
+      <view class="flex jc-between ai-center mt-30">
+        <view class="itemBox p-40 flex fd-c jc-center ai-center">
+          <view class="flex ai-center">
+            <text class="fs-28">{{ t('上周') }}</text>
+          </view>
+          <view>
+            <text class="fs-36">{{ weekScore ?? '--' }}</text>
+            <text class="fs-24">{{ t('分') }}</text>
+          </view>
         </view>
-        <view>
-          <text class="fs-36">{{ weekScore }}</text>
-          <text class="fs-24">{{ t('分') }}</text>
-        </view>
-      </view>
-      <view class="flex ai-center jc-center chartBox">
-        <l-echart ref="lastWeekRef" @finished="initLastWeekChart" style="width: 100%; height: 220rpx; margin: 0"></l-echart>
-      </view>
-    </view>
-    <view class="flex jc-between ai-center mt-50">
-      <view class="itemBottomBox r-50 flex fd-c jc-center ai-start mr-30 pl-45">
-        <view class="flex ai-center">
-          <text class="fs-28">{{ t('放松') }}</text>
-        </view>
-        <view>
-          <text class="fs-36">{{ getSleepDurationHours(stressSummaryObj?.relaxDuration) || '00' }}</text>
-          <text class="fs-24">{{ t('小时') }}</text>
-          <text class="fs-36">{{ getSleepDurationMinutes(stressSummaryObj?.relaxDuration) || '00' }}</text>
-          <text class="fs-24">{{ t('分钟') }}</text>
+        <view class="flex ai-center jc-center chartBox">
+          <l-echart ref="lastWeekRef" @finished="initLastWeekChart" style="width: 100%; height: 220rpx; margin: 0"></l-echart>
         </view>
       </view>
-      <view class="itemBottomBox r-50 flex fd-c jc-center ai-start pl-45">
-        <view class="flex ai-center">
-          <text class="fs-28">{{ t('正常') }}</text>
+      <view class="flex jc-between ai-center mt-50">
+        <view class="itemBottomBox r-50 flex fd-c jc-center ai-start mr-30 pl-45">
+          <view class="flex ai-center">
+            <text class="fs-28">{{ t('放松') }}</text>
+          </view>
+          <view>
+            <text class="fs-36">{{ formatDurationValue(stressSummaryObj?.relaxDuration) }}</text>
+          </view>
         </view>
-        <view>
-          <text class="fs-36">{{ getSleepDurationHours(stressSummaryObj?.normalDuration) || '00' }}</text>
-          <text class="fs-24">{{ t('小时') }}</text>
-          <text class="fs-36">{{ getSleepDurationMinutes(stressSummaryObj?.normalDuration) || '00' }}</text>
-          <text class="fs-24">{{ t('分钟') }}</text>
-        </view>
-      </view>
-    </view>
-    <view class="flex jc-between ai-center mt-30">
-      <view class="itemBottomBox r-50 flex fd-c jc-center ai-start mr-30 pl-45">
-        <view class="flex ai-center">
-          <text class="fs-28">{{ t('中等') }}</text>
-        </view>
-        <view>
-          <text class="fs-36">{{ getSleepDurationHours(stressSummaryObj?.moderateStressDuration) || '00' }}</text>
-          <text class="fs-24">{{ t('小时') }}</text>
-          <text class="fs-36">{{ getSleepDurationMinutes(stressSummaryObj?.moderateStressDuration) || '00' }}</text>
-          <text class="fs-24">{{ t('分钟') }}</text>
+        <view class="itemBottomBox r-50 flex fd-c jc-center ai-start pl-45">
+          <view class="flex ai-center">
+            <text class="fs-28">{{ t('正常') }}</text>
+          </view>
+          <view>
+            <text class="fs-36">{{ formatDurationValue(stressSummaryObj?.normalDuration) }}</text>
+          </view>
         </view>
       </view>
-      <view class="itemBottomBox r-50 flex fd-c jc-center ai-start pl-45">
-        <view class="flex ai-center">
-          <text class="fs-28">{{ t('偏高') }}</text>
+      <view class="flex jc-between ai-center mt-30">
+        <view class="itemBottomBox r-50 flex fd-c jc-center ai-start mr-30 pl-45">
+          <view class="flex ai-center">
+            <text class="fs-28">{{ t('中等') }}</text>
+          </view>
+          <view>
+            <text class="fs-36">{{ formatDurationValue(stressSummaryObj?.moderateStressDuration) }}</text>
+          </view>
         </view>
-        <view>
-          <text class="fs-36">{{ getSleepDurationHours(stressSummaryObj?.highStressDuration) || '00' }}</text>
-          <text class="fs-24">{{ t('小时') }}</text>
-          <text class="fs-36">{{ getSleepDurationMinutes(stressSummaryObj?.highStressDuration) || '00' }}</text>
-          <text class="fs-24">{{ t('分钟') }}</text>
+        <view class="itemBottomBox r-50 flex fd-c jc-center ai-start pl-45">
+          <view class="flex ai-center">
+            <text class="fs-28">{{ t('偏高') }}</text>
+          </view>
+          <view>
+            <text class="fs-36">{{ formatDurationValue(stressSummaryObj?.highStressDuration) }}</text>
+          </view>
         </view>
       </view>
-    </view>
+    </template>
   </view>
 </template>
 

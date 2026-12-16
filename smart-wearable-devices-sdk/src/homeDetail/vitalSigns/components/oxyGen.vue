@@ -28,7 +28,7 @@ import {
   formatMetricRecordTime,
   getLatestSpo2Reading,
   getSubmitDeviceMac,
-  isValidBloodOxygenValue,
+  isCurrentSpo2Sample,
   requestMetricRefresh
 } from '@/composables/useRingMetricReadings';
 import { useRwForegroundMeasurement } from '@/composables/useRwForegroundMeasurement';
@@ -124,11 +124,11 @@ const metricChartKey = computed(() => {
   const tickKey = visibleMetricAxisTicks.value.map((item) => item.label).join('|');
   return `${props.isHeartTate ? 'oxygen' : 'sleep-oxygen'}-${chartData.length}-${lastPoint?.time || ''}-${lastPoint?.value || ''}-${tickKey}`;
 });
-const formatIntegerStat = (value: unknown, fallback = '00') => {
+const formatIntegerStat = (value: unknown, fallback = '--') => {
   const numeric = Number(String(value ?? '').replace(/[^\d.-]/g, ''));
   return Number.isFinite(numeric) && numeric > 0 ? String(Math.round(numeric)) : fallback;
 };
-const formatIntegerRangeStat = (value: unknown, fallback = '00') => {
+const formatIntegerRangeStat = (value: unknown, fallback = '--') => {
   const parts = String(value ?? '')
     .split('-')
     .map((item) => formatIntegerStat(item, ''));
@@ -267,8 +267,6 @@ let measureStartedAt = 0;
 let measurementDeadlineAt = 0;
 let measurementFlowStartedAt = 0;
 let completedMeasurementReading: any = null;
-let spo2FallbackReading: any = null;
-let spo2FallbackLogged = false;
 let wearGatePending = false;
 let measurementRunToken = 0;
 let pageAlive = true;
@@ -291,8 +289,7 @@ const getBloodOxygenDiagnosticContext = (extra: Record<string, unknown> = {}) =>
     lockKind: vitalMeasurementLockKind.value,
     elapsedMs: measurementFlowStartedAt ? Date.now() - measurementFlowStartedAt : 0,
     measureElapsedMs: measureStartedAt ? Date.now() - measureStartedAt : 0,
-    currentSpo2: getLatestSpo2ReadingFromStores()?.bloodOxygen ?? null,
-    fallbackSpo2: spo2FallbackReading?.bloodOxygen ?? null,
+    hasCurrentSpo2: getLatestSpo2ReadingFromStores()?.bloodOxygen != null,
     ...extra
   };
 };
@@ -332,18 +329,6 @@ const completeOwnVitalMeasurement = () => {
 const getMeasurementMinimumDurationMs = () => MIN_VITAL_MEASUREMENT_DURATION_MS;
 const getLatestSpo2ReadingFromStores = () =>
   getLatestSpo2Reading(userStore, measureStartedAt) || getLatestSpo2Reading(ringStore, measureStartedAt);
-const captureSpo2FallbackReading = () => {
-  const latestStoredReading = getLatestSpo2Reading(userStore, 0) || getLatestSpo2Reading(ringStore, 0);
-  if (latestStoredReading) {
-    return { ...latestStoredReading };
-  }
-  const pageValue = Number(props.oxyGenData?.newValue);
-  if (!isValidBloodOxygenValue(Number.isFinite(pageValue) ? pageValue : null)) return null;
-  return {
-    bloodOxygen: pageValue,
-    timestamp: Date.now()
-  };
-};
 const getCurrentBloodOxygenWearState = () => {
   if (isRwDevice()) return wearConfirmedForRun ? 'worn' : 'unknown';
   const userMeasurementRecords = getRingMeasurementRecords(userStore.receivedData || [], measureStartedAt);
@@ -456,35 +441,13 @@ const completeMeasureWithLatestReading = async (forceDeadline = false) => {
     await stopMeasureForWearGate(wearState);
     return;
   }
-  if (wearState !== 'worn' && !forceDeadline) {
-    if (Date.now() >= measurementDeadlineAt - 250) {
+  const latestReading = getLatestSpo2ReadingFromStores();
+  const windowEnd = Math.min(Date.now(), measurementDeadlineAt);
+  if (wearState !== 'worn' || !latestReading || !isCurrentSpo2Sample(latestReading, measureStartedAt, windowEnd)) {
+    if (forceDeadline || Date.now() >= measurementDeadlineAt - 250) {
       await stopMeasureForWearGate('no_data');
     }
     return;
-  }
-  let latestReading = getLatestSpo2ReadingFromStores();
-  if (!latestReading) {
-    if (forceDeadline || Date.now() >= measurementDeadlineAt - 250) {
-      if (spo2FallbackReading) {
-        latestReading = {
-          ...spo2FallbackReading,
-          timestamp: Date.now(),
-          fallback: true
-        };
-        if (!spo2FallbackLogged) {
-          spo2FallbackLogged = true;
-          logBloodOxygenAnomaly('blood-oxygen-fallback', {
-            reason: 'current-window-no-valid-spo2',
-            fallbackValue: spo2FallbackReading.bloodOxygen
-          });
-        }
-      } else {
-        await stopMeasureForWearGate('no_data');
-        return;
-      }
-    } else {
-      return;
-    }
   }
   const remainingMs = forceDeadline ? 0 : getRemainingVitalMeasurementMs(measureStartedAt, getMeasurementMinimumDurationMs());
   if (remainingMs > 0) {
@@ -504,11 +467,13 @@ const completeMeasureWithLatestReading = async (forceDeadline = false) => {
   }
   clearMeasureCompleteTimer();
   measurementDeadlineAt = 0;
+  const runToken = measurementRunToken;
   completedMeasurementReading = { ...latestReading };
   popup.value?.close();
   if (isRwDevice()) {
     await stopRwBloodOxygenMeasurement('measurement-completed');
   }
+  if (runToken !== measurementRunToken || measureStatus.value !== 'measuring') return;
   completeOwnVitalMeasurement();
   measureStatus.value = 'completed';
 };
@@ -583,7 +548,6 @@ const startMeasure = async () => {
   }
   measurePopup.value?.close?.();
   measurementFlowStartedAt = Date.now();
-  spo2FallbackLogged = false;
   const hasDeviceIdentity = Boolean(
     getSubmitDeviceMac(userStore, isIOS.value) ||
       (userStore.deviceInfo as any)?.deviceId ||
@@ -627,9 +591,6 @@ const startMeasure = async () => {
   } finally {
     endMeasurementIntent('blood_oxygen');
   }
-  // 保存测量开始前该用户最近一次有效血氧；仅在完整采集窗口结束仍无合法值时使用。
-  spo2FallbackReading = captureSpo2FallbackReading();
-
   // 预检本身会下发探测命令；先确认锁还在，避免链路刚断开时白跑一轮。
   if (!isVitalMeasurementLockTokenActive(vitalMeasurementLockToken)) {
     vitalMeasurementLockToken = '';
@@ -782,11 +743,9 @@ watch(
   async (newStatus, oldStatus) => {
     if (newStatus === 'completed' && oldStatus !== 'completed') {
       const latest: any = completedMeasurementReading;
-      // 无效数据（包括 0）跳过，由 latest?.bloodOxygen > 0 判断
-      if (!(latest?.bloodOxygen > 0)) {
+      if (!isCurrentSpo2Sample(latest, measureStartedAt)) {
         logBloodOxygenAnomaly('blood-oxygen-invalid-result-error', {
-          result: latest?.bloodOxygen ?? null,
-          fallback: Boolean(latest?.fallback)
+          result: latest?.bloodOxygen ?? null
         });
         measureStatus.value = 'idle';
         showRingWearGuidance('no_data');
@@ -799,7 +758,7 @@ watch(
         // 调用提交数据的接口
         try {
           uni.showLoading({ title: t('提交中...') });
-          const recordTime = formatMetricRecordTime(latest.timestamp || Date.now());
+          const recordTime = formatMetricRecordTime(latest.timestamp);
           const submitDeviceMac = getSubmitDeviceMac(userStore, isIOS.value);
           await submitData({
             deviceMac: submitDeviceMac,
@@ -818,10 +777,9 @@ watch(
         } catch (error) {
           logBloodOxygenAnomaly('blood-oxygen-submit-error', {
             error: describeDiagnosticError(error),
-            result: latest.bloodOxygen,
-            fallback: Boolean(latest?.fallback)
+            result: latest.bloodOxygen
           });
-          uni.showToast({ title: t('测量已完成，数据稍后同步'), icon: 'none' });
+          uni.showToast({ title: t('记录未确认同步，请稍后查看'), icon: 'none' });
         } finally {
           uni.hideLoading();
           jumpDetail();
@@ -861,8 +819,6 @@ onShow(async () => {
   isMeasurementFinalizing = false;
   wearGatePending = false;
   wearConfirmedForRun = false;
-  spo2FallbackReading = null;
-  spo2FallbackLogged = false;
   measurementFlowStartedAt = 0;
   measureStatus.value = 'idle';
   measureStartedAt = 0;
@@ -878,8 +834,6 @@ onUnload(() => {
   }
   clearMeasureCompleteTimer();
   isMeasureCompletePending = false;
-  spo2FallbackReading = null;
-  spo2FallbackLogged = false;
   measurementFlowStartedAt = 0;
   void stopRwBloodOxygenMeasurement('page-unload');
   if (isRwDevice()) settleOwnVitalMeasurementLock('page-unload');

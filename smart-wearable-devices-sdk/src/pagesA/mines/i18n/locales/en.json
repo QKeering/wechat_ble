@@ -1444,5 +1444,7 @@
   "天岁健康": "Tiansui Health",
   "解绑未完成，请重试": "Unbind didn't complete. Please try again.",
   "尚未提供": "Not provided",
-  "连接未完成，正在重新搜索目标戒指…": "Connection not completed. Searching for the target ring again…"
+  "连接未完成，正在重新搜索目标戒指…": "Connection not completed. Searching for the target ring again…",
+  "相机关闭仍可查看已有记录；头像、反馈图片和戒号识别照片仅在主动操作时选择。": "With the camera off you can still view existing records; avatar, feedback and ring-size photos are selected only when you choose to.",
+  "查看权限不会自动申请相机，也不代表同意模型训练。": "Viewing permissions does not request camera access or take photos, nor does it mean consent to model training."
 }

@@ -15,6 +15,7 @@ import { isSuspiciousRwSleepRecord } from '@/utils/sleepDataQuality';
 import { useUserStore } from '@/stores/user';
 import { useRingStore } from '@/stores';
 import { resolveRingProtocol } from '@/sdk/ring-ble';
+import { hasMeasuredHrv } from '@/homeDetail/vitalSignsHeartDetail/metricFallback';
 
 const props=defineProps<{initialDate?:string;returnToFeedback?:()=>void;recordContext?:boolean}>();
 let entryDateApplied=false;
@@ -53,7 +54,7 @@ const sleepParts=computed(()=>durationParts(sleepMinutes.value));
 
 const measurements = computed(() => [
   { label: t('当日心率'), value: positive(vital.value.heartRateAvg ?? vital.value.heartRate), unit: '次/分' },
-  { label: t('当日HRV'), value: vital.value.hrvDisplay?.displayMode === 'proxy' ? null : positive(vital.value.hrvAvg ?? vital.value.hrv), unit: t('毫秒') },
+  { label: t('当日HRV'), value: hasMeasuredHrv(vital.value.hrvDisplay) ? positive(vital.value.hrvAvg ?? vital.value.hrv) : null, unit: t('毫秒') },
   { label: t('血氧'), value: positive(vital.value.spo2Avg ?? vital.value.spo2), unit: '%' },
   { label: t('皮肤温度'), value: positive(vital.value.temperatureAvg), unit: '°C' }
 ]);

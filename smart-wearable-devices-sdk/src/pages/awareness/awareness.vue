@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { hasMeasuredHrv } from '@/homeDetail/vitalSignsHeartDetail/metricFallback';
+import { resolveStressSourceMode } from '@/utils/stressSource';
 import RecordDateCalendar from '@/components/RecordDateCalendar.vue';
 import V13Today from '@/appearance/V13Today.vue';
 import { useAppearancePage } from '@/appearance/useAppearance';
@@ -28,7 +30,6 @@ import {
   getVitalSign,
   getBalanceScore,
   getSystemRuleTypeDict,
-  getSystemUnhealthDict,
   getUserGirlHealthAll,
   getGirlHealth
 } from '@/common/api/homeDetail';
@@ -115,14 +116,6 @@ import {
   normalizeDeviceSyncMac,
   type DeviceSyncSessionClaim
 } from '@/utils/deviceSyncSession';
-import {
-  PERIOD_PHASE_ICON,
-  PERIOD_PHASE_INDEX,
-  PERIOD_PHASE_LABEL,
-  resolvePeriodPhaseIndex,
-  resolvePeriodProfileState,
-  type PeriodPhaseKey
-} from '@/utils/periodPhase';
 import {
   buildRingHistorySubmitRecords,
   countRingHistoryRecordMetrics,
@@ -1805,13 +1798,6 @@ const { t } = useI18n();
 const popupSteps = ref<any>(null);
 
 const showPeriodDetail = ref(false);
-const periodPhases = ref(
-  (['menstrual', 'ovulation', 'fertile', 'safe'] as PeriodPhaseKey[]).map((key) => ({
-    key,
-    icon: PERIOD_PHASE_ICON[key],
-    label: PERIOD_PHASE_LABEL[key]
-  }))
-);
 const homeDetailRoutes = {
   sleep: '/homeDetail/sleepPage/sleepPage',
   exercise: '/homeDetail/exercise/exercise',
@@ -1839,9 +1825,7 @@ const resetAwarenessNavigationState = (reason: string) => {
     });
   }
 };
-const currentPhaseIndex = ref(3);
 const periodTodayDate = ref('');
-const periodTip = ref('');
 
 const togglePeriodDetail = () => {
   showPeriodDetail.value = !showPeriodDetail.value;
@@ -4279,34 +4263,6 @@ const getAwarenessValueByKeys = (source: Record<string, any>, keys: string[]) =>
 };
 const getHomeGoalNumber = (keys: string[], fallback: unknown) =>
   getPositiveMetricNumber(getAwarenessValueByKeys(homeGoalInfo.value, keys), fallback);
-const GIRL_HEALTH_ADVICE_KEYS = [
-  'periodTips',
-  'periodTip',
-  'healthTips',
-  'healthTip',
-  'healthAdvice',
-  'advice',
-  'advise',
-  'suggestion',
-  'suggestions',
-  'recommend',
-  'recommendation',
-  'recommendations',
-  'message',
-  'content'
-];
-const GIRL_HEALTH_PHASE_ADVICE_KEYS: Record<number, string[]> = {
-  0: ['menstrual', 'menstruation', 'period'],
-  1: ['ovulation'],
-  2: ['fertile', 'fertility'],
-  3: ['safe', 'luteal']
-};
-const GIRL_HEALTH_PHASE_FALLBACK_TIPS: Record<number, string> = {
-  0: '\u7ecf\u671f\u6ce8\u610f\u4fdd\u6696\uff0c\u907f\u514d\u751f\u51b7\u523a\u6fc0\uff0c\u4fdd\u8bc1\u5145\u8db3\u4f11\u606f\u3002',
-  1: '\u6392\u5375\u671f\u6ce8\u610f\u8eab\u4f53\u53d8\u5316\uff0c\u4fdd\u6301\u89c4\u5f8b\u4f5c\u606f\u548c\u9002\u91cf\u8fd0\u52a8\u3002',
-  2: '\u6613\u5b55\u671f\u8bf7\u7ed3\u5408\u4e2a\u4eba\u8ba1\u5212\uff0c\u505a\u597d\u5907\u5b55\u6216\u907f\u5b55\u5b89\u6392\u3002',
-  3: '\u5efa\u8bae\u4fdd\u6301\u89c4\u5f8b\u4f5c\u606f\uff0c\u6301\u7eed\u8bb0\u5f55\u5468\u671f\u53d8\u5316\u3002'
-};
 const consumeGirlHealthProfileUpdatedFlag = () => {
   try {
     const updatedAt = uni.getStorageSync(GIRL_HEALTH_PROFILE_UPDATED_STORAGE_KEY);
@@ -4444,11 +4400,7 @@ const hasGirlHealthProfilePayload = (source: any): boolean => {
     'birthday',
     'birthDay',
     'cycleRegularity',
-    'isRuleType',
-    'healthConditions',
-    'otherUnhealth',
-    'periodTips',
-    'periodTip'
+    'isRuleType'
   ];
   const profileFlagKeys = ['hasProfile', 'profileExists', 'configured', 'isConfigured', 'opened', 'isOpen'];
   const profileIdentityKeys = ['id', 'girlHealthId', 'profileId'];
@@ -4470,137 +4422,86 @@ const hasGirlHealthProfilePayload = (source: any): boolean => {
     return hasIdentity && Boolean(payload.userId || payload.user_id || payload.createTime || payload.updateTime);
   });
 };
+const GIRL_HEALTH_PROFILE_DATE_KEYS = [
+  'lastMenstruationDate',
+  'lastMenstruationStartDate',
+  'lastMenstrualStartDate',
+  'lastMenstrualDate',
+  'lastMenstrualTime',
+  'lastMenstruationTime',
+  'lastMenstruationStartTime',
+  'lastMenstrualDateTime',
+  'lastPeriodTime',
+  'lastPeriodTimePoint',
+  'lastPeriodDate',
+  'lastPeriodStartDate',
+  'lastPeriodStartTime',
+  'recentMenstruationDate',
+  'menstruationStartDate',
+  'menstruationStartTime',
+  'periodStartDate',
+  'periodStartTime',
+  'periodDates',
+  'menstrualDates',
+  'menstruationDates',
+  'records',
+  'startDate'
+];
+const GIRL_HEALTH_PROFILE_FIELDS = [
+  'id',
+  'birthday',
+  'birthDay',
+  'cycleDay',
+  'periodCycle',
+  'cycleLength',
+  'averageCycle',
+  'avgCycle',
+  'cycleDays',
+  'menstrualCycle',
+  'menstruationDay',
+  'periodRuntime',
+  'menstrualDays',
+  'periodDays',
+  'menstrualLength',
+  'menstruationLength',
+  'periodLength',
+  'duration',
+  'cycleRegularity',
+  'isRuleType',
+  ...GIRL_HEALTH_PROFILE_DATE_KEYS
+];
+const hasGirlHealthProfileDate = (source: any): boolean => {
+  if (!source || typeof source !== 'object') return false;
+  return getGirlHealthPayloadCandidates(source).some((payload) =>
+    GIRL_HEALTH_PROFILE_DATE_KEYS.some((key) => {
+      const value = payload[key];
+      return value !== undefined && value !== null && value !== '' && (!Array.isArray(value) || value.length > 0);
+    })
+  );
+};
 const writeLocalGirlHealthProfile = (userInfo: Record<string, any> | null | undefined, source: any) => {
   try {
     if (!hasGirlHealthProfilePayload(source)) return;
     const userId = getGirlHealthUserId(userInfo);
     if (!userId) return;
     const candidates = getGirlHealthPayloadCandidates(source);
-    const profile =
-      candidates.find((payload) => Boolean(resolvePeriodProfileState(new Date(), payload))) ||
-      candidates.find((payload) =>
-        [
-          'lastMenstruationDate',
-          'lastMenstruationStartDate',
-          'lastMenstrualStartDate',
-          'lastMenstrualDate',
-          'lastMenstrualTime',
-          'lastMenstruationTime',
-          'lastMenstruationStartTime',
-          'lastMenstrualDateTime',
-          'lastPeriodTime',
-          'lastPeriodTimePoint',
-          'lastPeriodStartTime',
-          'periodDates',
-          'menstrualDates',
-          'menstruationDates',
-          'records',
-          'startDate'
-        ].some((key) => payload[key] !== undefined && payload[key] !== null && payload[key] !== '')
-      );
+    const profile = candidates.find((payload) =>
+      GIRL_HEALTH_PROFILE_DATE_KEYS.some((key) => {
+        const value = payload[key];
+        return value !== undefined && value !== null && value !== '' && (!Array.isArray(value) || value.length > 0);
+      })
+    );
     if (!profile || typeof profile !== 'object') return;
     uni.setStorageSync(getGirlHealthProfileExistsStorageKey(userId), true);
-    uni.setStorageSync(getGirlHealthProfileStorageKey(userId), { ...profile, userId, user_id: userId });
+    const fields = GIRL_HEALTH_PROFILE_FIELDS;
+    const saved: Record<string, any> = { userId, user_id: userId };
+    for (const field of fields) if (profile[field] != null) saved[field] = profile[field];
+    uni.setStorageSync(getGirlHealthProfileStorageKey(userId), saved);
   } catch {
     // 首页缓存失败不阻塞女性模块展示。
   }
 };
-const getGirlHealthPredictedCycle = (source: any): Record<string, any> | null => {
-  const candidates = getGirlHealthPayloadCandidates(source);
-  for (const payload of candidates) {
-    const cycle = payload.predictedCycle || payload.cycle || payload.cycleInfo;
-    if (cycle && typeof cycle === 'object') return cycle as Record<string, any>;
-    const menstrual = payload.menstrual || payload.menstruation || payload.period;
-    const ovulation = payload.ovulation;
-    const fertility = payload.fertility || payload.fertile || payload.follicular;
-    const safe = payload.safe || payload.luteal;
-    if (
-      [menstrual, ovulation, fertility, safe].some((segment) => segment && typeof segment === 'object')
-    ) {
-      return { menstrual, ovulation, fertility, safe };
-    }
-  }
-  return null;
-};
-const syncHomePeriodCycle = (source: any, date: string) => {
-  const candidates = getGirlHealthPayloadCandidates(source);
-  for (const payload of candidates) {
-    const profileState = resolvePeriodProfileState(date, payload);
-    if (profileState) {
-      currentPhaseIndex.value = PERIOD_PHASE_INDEX[profileState.phaseKey];
-      return true;
-    }
-  }
-
-  const cycle = getGirlHealthPredictedCycle(source);
-  if (cycle) {
-    uni.setStorageSync('menstrual', cycle.menstrual || cycle.menstruation || cycle.period || null);
-    uni.setStorageSync('ovulation', cycle.ovulation || null);
-    uni.setStorageSync('fertility', cycle.fertility || cycle.fertile || cycle.follicular || null);
-    uni.setStorageSync('safe', cycle.safe || cycle.luteal || null);
-    currentPhaseIndex.value = resolvePeriodPhaseIndex(date, cycle, 'safe');
-    return true;
-  }
-  return false;
-};
-const normalizeGirlHealthAdviceText = (value: unknown): string => {
-  if (value === null || value === undefined) return '';
-  if (Array.isArray(value)) {
-    return value.map((item) => normalizeGirlHealthAdviceText(item)).filter(Boolean).join('\uff1b');
-  }
-  if (typeof value === 'string' || typeof value === 'number') {
-    return String(value).trim();
-  }
-  if (typeof value === 'object') {
-    const source = value as Record<string, any>;
-    for (const key of ['text', 'content', 'desc', 'description', 'message', 'title', 'value']) {
-      const text = normalizeGirlHealthAdviceText(source[key]);
-      if (text) return text;
-    }
-  }
-  return '';
-};
-const getGirlHealthAdviceFromPayload = (source: Record<string, any> | null | undefined): string => {
-  if (!source || typeof source !== 'object') return '';
-  for (const key of GIRL_HEALTH_ADVICE_KEYS) {
-    const value = source[key];
-    const directText = normalizeGirlHealthAdviceText(value);
-    if (directText) return directText;
-
-    if (value && typeof value === 'object') {
-      const phaseKeys = GIRL_HEALTH_PHASE_ADVICE_KEYS[currentPhaseIndex.value] || [];
-      for (const phaseKey of phaseKeys) {
-        const phaseText = normalizeGirlHealthAdviceText((value as Record<string, any>)[phaseKey]);
-        if (phaseText) return phaseText;
-      }
-    }
-  }
-  return '';
-};
-const extractGirlHealthAdvice = (source: any): string => {
-  const candidates = [
-    source,
-    source?.data,
-    source?.result,
-    source?.data?.data,
-    source?.data?.result,
-    source?.result?.data,
-    source?.result?.result,
-    source?.girlHealth,
-    source?.health,
-    source?.prediction,
-    source?.analysis,
-    source?.report
-  ];
-
-  for (const candidate of candidates) {
-    const text = getGirlHealthAdviceFromPayload(candidate);
-    if (text) return text;
-  }
-  return '';
-};
-const getGirlHealthPhaseFallbackTip = () =>
-  GIRL_HEALTH_PHASE_FALLBACK_TIPS[currentPhaseIndex.value] || GIRL_HEALTH_PHASE_FALLBACK_TIPS[3];
+const syncHomePeriodCycle = (source: any, _date: string) => hasGirlHealthProfileDate(source);
 const sleepPublicationPending = computed(() => (sleepOverviewObj.value as any)?.syncStatus === 'syncing');
 const rawSleepDurationMinutes = computed(() => {
   const overview = sleepOverviewObj.value as Record<string, any> | null | undefined;
@@ -4654,13 +4555,9 @@ const sleepQualityText = computed(() => {
 const relaxStressNumber = computed(() =>
   getStressScoreNumber(
     stressDetailObj.value?.avgStressValue,
+    stressDetailObj.value?.stressValue,
     stressSummaryObj.value?.todayStressScore,
-    stressSummaryObj.value?.weekAvgStressScore,
-    balanceScoreObj.value?.relaxScore,
-    userStore.healthData?.stress,
-    userStore.healthData?.stressIndex,
-    userStore.latestMetrics?.stress,
-    stressDetailObj.value?.stressValue
+    stressSummaryObj.value?.weekAvgStressScore
   )
 );
 const relaxStressLevel = computed(() =>
@@ -4668,64 +4565,34 @@ const relaxStressLevel = computed(() =>
     stressDetailObj.value?.stressValue,
     stressDetailObj.value?.stressLevel,
     (stressSummaryObj.value as any)?.stressValue,
-    (stressSummaryObj.value as any)?.stressLevel,
-    userStore.healthData?.stressStatus,
-    userStore.latestMetrics?.stressStatus
+    (stressSummaryObj.value as any)?.stressLevel
   )
 );
 const relaxStressValue = computed(() => (relaxStressNumber.value > 0 ? `${relaxStressNumber.value}` : '00'));
 const relaxHasRealStressDetail = computed(() => {
   const detail = stressDetailObj.value as stressDetail | undefined;
   const chart = Array.isArray(detail?.stressChart) ? detail.stressChart : [];
-  return chart.length > 0 || getStressScoreNumber(detail?.avgStressValue, detail?.stressValue) > 0;
+  return (
+    chart.some((item: any) => getStressScoreNumber(item?.value) > 0) ||
+    getStressScoreNumber(detail?.avgStressValue, detail?.stressValue) > 0
+  );
 });
-const relaxLocalHeartRateProxyMeta = computed(() => {
-  const bpm = getStressScoreNumber(vitalSignObj.value?.heartRateAvg, vitalSignObj.value?.heartRate);
-  if (relaxHasRealStressDetail.value || bpm <= 0) return undefined;
-  const statusText = bpm >= 90 ? '波动较大' : bpm >= 78 ? '略有波动' : '平稳';
-  return {
-    displayMode: 'proxy' as const,
-    hrvSource: 'local_daily_heart_rate_pressure_proxy',
-    proxyQuality: 20,
-    statusText,
-    tips: '基于平均心率趋势估算，仅供参考'
-  };
-});
-const relaxStressProxyMeta = computed(() => {
-  const detailMeta = stressDetailObj.value?.hrvDisplay;
-  if (detailMeta?.displayMode === 'proxy') return detailMeta;
-  const vitalMeta = (vitalSignObj.value as any)?.hrvDisplay;
-  if (!relaxHasRealStressDetail.value && vitalMeta?.displayMode === 'proxy') return vitalMeta;
-  return relaxLocalHeartRateProxyMeta.value || detailMeta || vitalMeta;
-});
-const relaxStressDisplayMode = computed(() => {
-  const detail = stressDetailObj.value as stressDetail | undefined;
-  if (relaxHasRealStressDetail.value) return 'real';
-  if (detail?.pressureDisplayMode === 'proxy' || relaxStressProxyMeta.value?.displayMode === 'proxy') return 'proxy';
-  if (detail?.pressureDisplayMode === 'empty' || relaxStressProxyMeta.value?.displayMode === 'empty') return 'empty';
-  return detail?.pressureDisplayMode || relaxStressProxyMeta.value?.displayMode || 'real';
-});
-const relaxStressIsProxy = computed(() => relaxStressDisplayMode.value === 'proxy');
+const relaxStressSourceMode = computed(() =>
+  resolveStressSourceMode([stressDetailObj.value as any], relaxHasRealStressDetail.value)
+);
+const relaxStressDisplayMode = computed(() => (relaxStressSourceMode.value === 'real' ? 'real' : 'empty'));
 const relaxStressIsEmpty = computed(() => relaxStressDisplayMode.value === 'empty');
 const relaxStressFallbackTip = computed(() => {
   return '';
 });
 const relaxStressStatus = computed(() => {
-  if (relaxStressIsProxy.value) {
-    const status =
-      stressDetailObj.value?.pressureStatusText || relaxStressProxyMeta.value?.statusText || '平稳';
-    if (status === '波动较大') return '压力偏高';
-    if (status === '略有波动') return '正常状态';
-    return '放松状态';
-  }
   if (relaxStressIsEmpty.value) return '暂无压力趋势';
   return resolveStressDisplayStatus({
     detail: stressDetailObj.value,
     summary: stressSummaryObj.value,
-    fallbackStatus: userStore.healthData?.stressStatus || userStore.latestMetrics?.stressStatus,
     score: relaxStressNumber.value,
     level: relaxStressLevel.value,
-    fallbackText: '\u5e73\u7a33\u72b6\u6001'
+    fallbackText: '\u5df2\u8bb0\u5f55'
   });
 });
 const activityStepNumber = computed(() =>
@@ -4907,28 +4774,10 @@ const buildStableAwarenessChartData = (
 
   return { xData, seriesData };
 };
-const vitalHeartRateNumber = computed(() =>
-  getPositiveMetricNumber(vitalSignObj.value?.heartRate, userStore.healthData?.heartRate, userStore.latestMetrics?.heartRate)
-);
-const vitalBloodOxygenNumber = computed(() =>
-  getPositiveMetricNumber(
-    vitalSignObj.value?.spo2,
-    userStore.healthData?.bloodOxygen,
-    userStore.healthData?.bloodOxygenSaturation,
-    userStore.latestMetrics?.bloodOxygen
-  )
-);
-const displayHeartRateValue = computed(() =>
-  getDisplayMetricValue(vitalSignObj.value?.heartRate, userStore.healthData?.heartRate, userStore.latestMetrics?.heartRate)
-);
-const displayBloodOxygenValue = computed(() =>
-  getDisplayMetricValue(
-    vitalSignObj.value?.spo2,
-    userStore.healthData?.bloodOxygen,
-    userStore.healthData?.bloodOxygenSaturation,
-    userStore.latestMetrics?.bloodOxygen
-  )
-);
+const vitalHeartRateNumber = computed(() => getPositiveMetricNumber(vitalSignObj.value?.heartRate));
+const vitalBloodOxygenNumber = computed(() => getPositiveMetricNumber(vitalSignObj.value?.spo2));
+const displayHeartRateValue = computed(() => getDisplayMetricValue(vitalSignObj.value?.heartRate));
+const displayBloodOxygenValue = computed(() => getDisplayMetricValue(vitalSignObj.value?.spo2));
 // 主数字保持后端日平均；副行只回答"最近一次读数是多少、什么时候"。
 // 优先用 BLE 内存里的最新读数，其次用服务端图表最后一个有效点。
 const formatSpotClock = (timestamp?: number) => {
@@ -4992,71 +4841,20 @@ const latestBloodOxygenSpot = computed(() => {
     getLastChartSpot(vitalSignObj.value?.spo2Chart, 50, 100)
   );
 });
-const vitalHrvNumber = computed(() =>
-  getPositiveMetricNumber(
-    vitalSignObj.value?.hrv,
-    vitalSignObj.value?.hrvAvg,
-    userStore.healthData?.hrv,
-    userStore.latestMetrics?.hrv
-  )
-);
-const vitalTemperatureNumber = computed(() =>
-  getPositiveMetricNumber(
-    vitalSignObj.value?.temperatureAvg,
-    userStore.healthData?.temperature,
-    userStore.healthData?.temperatureValue,
-    userStore.healthData?.skinTemperature,
-    userStore.latestMetrics?.temperature
-  )
-);
+const vitalHrvNumber = computed(() => {
+  const data = vitalSignObj.value;
+  return hasMeasuredHrv(data?.hrvDisplay) ? getPositiveMetricNumber(data?.hrv, data?.hrvAvg) : 0;
+});
+const vitalTemperatureNumber = computed(() => getPositiveMetricNumber(vitalSignObj.value?.temperatureAvg));
 const formatVitalMetricNumber = (value: number, digits = 0) => {
   if (!Number.isFinite(value) || value <= 0) return '--';
   return digits > 0 ? value.toFixed(digits) : `${Math.round(value)}`;
 };
-const getVitalMetricState = (key: string, value: number) => {
-  if (!Number.isFinite(value) || value <= 0) return { label: t('待同步'), hint: t('等待设备数据同步'), tone: 'pending' };
-  if (key === 'heart-rate') {
-    return value >= 55 && value <= 100
-      ? { label: t('平稳'), hint: t('静息表现正常'), tone: 'heart-rate' }
-      : { label: t('关注'), hint: t('建议留意近期波动'), tone: 'attention' };
-  }
-  if (key === 'blood-oxygen') {
-    return value >= 95
-      ? { label: t('正常'), hint: t('血氧数据稳定'), tone: 'blood-oxygen' }
-      : { label: t('关注'), hint: t('建议保持正确佩戴'), tone: 'attention' };
-  }
-  if (key === 'hrv') {
-    return value >= 40
-      ? { label: t('恢复中'), hint: t('恢复水平良好'), tone: 'hrv' }
-      : { label: t('关注'), hint: t('建议适当放松休息'), tone: 'attention' };
-  }
-  return value >= 35 && value <= 38
-    ? { label: t('正常'), hint: t('较昨日无明显波动'), tone: 'temperature' }
-    : { label: t('关注'), hint: t('建议留意近期变化'), tone: 'attention' };
-};
-const buildVitalTrend = (values: number[]) => {
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const range = Math.max(1, max - min);
-  return values.map((value, index) => ({
-    x: 4 + (index / Math.max(1, values.length - 1)) * 92,
-    y: 12 + ((value - min) / range) * 76
-  }));
-};
-const getVitalTrendSegmentStyle = (points: Array<{ x: number; y: number }>, index: number) => {
-  const start = points[index];
-  const end = points[index + 1];
-  if (!start || !end) return {};
-  const horizontalPercent = end.x - start.x;
-  const horizontalRpx = horizontalPercent * 2.72;
-  const verticalRpx = (end.y - start.y) * 0.62;
-  return {
-    left: `${start.x}%`,
-    bottom: `${start.y}%`,
-    width: `${Math.sqrt(horizontalPercent ** 2 + (verticalRpx / 2.72) ** 2)}%`,
-    transform: `rotate(${-Math.atan2(verticalRpx, horizontalRpx) * (180 / Math.PI)}deg)`
-  };
-};
+const getVitalMetricState = (key: string, value: number) => ({
+  label: Number.isFinite(value) && value > 0 ? t('已记录') : t('暂无记录'),
+  hint: Number.isFinite(value) && value > 0 ? t('查看戒指记录') : t('请检查佩戴和同步'),
+  tone: key
+});
 const vitalMetricCards = computed(() => {
   const heartRate = vitalHeartRateNumber.value;
   const bloodOxygen = vitalBloodOxygenNumber.value;
@@ -5069,8 +4867,7 @@ const vitalMetricCards = computed(() => {
       icon: '♥',
       value: formatVitalMetricNumber(heartRate),
       unit: t('次/分钟'),
-      state: getVitalMetricState('heart-rate', heartRate),
-      trend: buildVitalTrend([38, 52, 36, 36, 51, 38, 55, 86])
+      state: getVitalMetricState('heart-rate', heartRate)
     },
     {
       key: 'blood-oxygen',
@@ -5078,8 +4875,7 @@ const vitalMetricCards = computed(() => {
       icon: '●',
       value: formatVitalMetricNumber(bloodOxygen),
       unit: '%',
-      state: getVitalMetricState('blood-oxygen', bloodOxygen),
-      trend: buildVitalTrend([58, 58, 24, 58, 58, 89, 58, 58, 58, 20, 58])
+      state: getVitalMetricState('blood-oxygen', bloodOxygen)
     },
     {
       key: 'hrv',
@@ -5087,8 +4883,7 @@ const vitalMetricCards = computed(() => {
       icon: '⌁',
       value: formatVitalMetricNumber(hrv),
       unit: 'ms',
-      state: getVitalMetricState('hrv', hrv),
-      trend: buildVitalTrend([32, 54, 20, 67, 56, 88, 51, 77, 56, 65, 55])
+      state: getVitalMetricState('hrv', hrv)
     },
     {
       key: 'temperature',
@@ -5096,8 +4891,7 @@ const vitalMetricCards = computed(() => {
       icon: '℃',
       value: formatVitalMetricNumber(temperature, 1),
       unit: '℃',
-      state: getVitalMetricState('temperature', temperature),
-      trend: buildVitalTrend([22, 47, 47, 68, 68, 94, 68, 68, 46, 68, 68])
+      state: getVitalMetricState('temperature', temperature)
     }
   ];
   // RW and L19SE hardware have no temperature sensor. The backend may still
@@ -9302,8 +9096,12 @@ const getProcessedOption = () => {
 };
 const getRelaxOption = () => {
   const newOption = JSON.parse(JSON.stringify(relaxOption));
-  const stressChart = Array.isArray(stressDetailObj.value?.stressChart) ? stressDetailObj.value.stressChart : [];
-  const { xData, seriesData } = buildStableAwarenessChartData(stressChart, relaxStressNumber.value);
+  const stressChart =
+    !relaxStressIsEmpty.value && Array.isArray(stressDetailObj.value?.stressChart)
+      ? stressDetailObj.value.stressChart
+      : [];
+  const fallbackValue = relaxStressIsEmpty.value ? 0 : relaxStressNumber.value;
+  const { xData, seriesData } = buildStableAwarenessChartData(stressChart, fallbackValue);
 
   newOption.xAxis.data = xData;
   newOption.series[0].data = seriesData;
@@ -12203,13 +12001,14 @@ onShow(async () => {
     today.value = new Date();
     yesterday.value = getYesterday(today.value);
     beforeYesterday.value = getBeforeYesterday(today.value);
-    runAwarenessAuxiliaryCached(
-      'unhealthDict',
-      today.value,
-      () => getSystemUnhealthDict({}, getAwarenessSilentRequestConfig()),
-      (systemSync) => uni.setStorageSync('unhealthDict', systemSync),
-      AWARENESS_STRONG_AUXILIARY_CACHE_TTL_MS
-    );
+    try {
+      uni.removeStorageSync('unhealthDict');
+    } catch {}
+    for (const legacyPeriodKey of ['menstrual', 'ovulation', 'fertility', 'safe']) {
+      try {
+        uni.removeStorageSync(legacyPeriodKey);
+      } catch {}
+    }
     runAwarenessAuxiliaryCached(
       'ruleTypeDict',
       today.value,
@@ -12227,9 +12026,6 @@ onShow(async () => {
       if (localProfilePhaseSynced) {
         showStartGirlCard.value = false;
         showPeriodDetail.value = true;
-        if (!periodTip.value) {
-          periodTip.value = getGirlHealthPhaseFallbackTip();
-        }
       }
       // Female-health data is backend-only business data. It must not be
       // suppressed by a BLE history read/upload; otherwise every onShow during
@@ -12258,7 +12054,6 @@ onShow(async () => {
           const backendProfilePhaseSynced = syncHomePeriodCycle(healthData, girlHealthDate);
           let profilePhaseSynced = backendProfilePhaseSynced || localProfilePhaseSynced;
           let detailPhaseSynced = false;
-          let detailAdvice = '';
 
           const detailData = await requestAwarenessAuxiliary('userGirlHealthAll', today.value, () =>
             getUserGirlHealthAll({ date: girlHealthDate }, getAwarenessAuxiliaryRequestConfig())
@@ -12270,18 +12065,10 @@ onShow(async () => {
           if (detailData != null && detailData != '') {
             detailPhaseSynced = syncHomePeriodCycle(detailData, girlHealthDate);
             profilePhaseSynced = profilePhaseSynced || detailPhaseSynced;
-            detailAdvice = extractGirlHealthAdvice(detailData);
-            periodTip.value = detailAdvice || getGirlHealthPhaseFallbackTip();
-          }
-          if (profilePhaseSynced && !detailAdvice) {
-            periodTip.value = extractGirlHealthAdvice(healthData) || getGirlHealthPhaseFallbackTip();
           }
           if (profilePhaseSynced) {
             showStartGirlCard.value = false;
             showPeriodDetail.value = true;
-            if (!periodTip.value) {
-              periodTip.value = extractGirlHealthAdvice(healthData) || detailAdvice || getGirlHealthPhaseFallbackTip();
-            }
           } else {
             showStartGirlCard.value = true;
             showPeriodDetail.value = false;
@@ -12295,7 +12082,6 @@ onShow(async () => {
             hasPeriodProfile,
             profilePhaseSynced,
             detailPhaseSynced,
-            currentPhaseIndex: currentPhaseIndex.value,
             showStartGirlCard: showStartGirlCard.value,
             showPeriodDetail: showPeriodDetail.value
           });
@@ -12844,20 +12630,6 @@ onPullDownRefresh(async () => {
             </view>
             <view class="vital-mini-card__visual">
               <text class="vital-mini-card__state" :class="`vital-mini-card__state--${card.state.tone}`">{{ card.state.label }}</text>
-              <view class="vital-mini-card__trend" aria-hidden="true">
-                <view
-                  v-for="(point, index) in card.trend"
-                  :key="index"
-                  class="vital-mini-card__trend-point"
-                  :style="{ left: `${point.x}%`, bottom: `${point.y}%` }"
-                ></view>
-                <view
-                  v-for="(_, index) in card.trend.slice(0, -1)"
-                  :key="`line-${index}`"
-                  class="vital-mini-card__trend-line"
-                  :style="getVitalTrendSegmentStyle(card.trend, index)"
-                ></view>
-              </view>
             </view>
           </view>
         </view>
@@ -12889,28 +12661,11 @@ onPullDownRefresh(async () => {
       <view v-if="isFemaleCycleSupported && showPeriodDetail" class="module-card period-detail-card bg-white p-40 mt-30 r-50" @tap="openPeriodPage('/homeDetail/periodDetail/periodDetail')">
         <!-- 标题行 -->
         <view class="flex jc-between ai-center mb-30">
-          <view class="fs-34 fw-bold" style="color: #333">{{ t('当前周期阶段') }}</view>
+          <view class="fs-34 fw-bold" style="color: #333">{{ t('我的经期记录') }}</view>
           <view class="fs-24" style="color: #999">{{ periodTodayDate }}</view>
         </view>
-        <!-- 阶段 Tab  : idx === currentPhaseIndex-->
-        <view class="period-phases flex jc-between mb-30">
-          <view
-            v-for="(phase, idx) in periodPhases"
-            :key="phase.key"
-            class="period-phase-item flex fd-c ai-center jc-center"
-            :class="{ 'period-phase-item--active': idx === currentPhaseIndex }"
-          >
-            <view class="period-phase-icon mb-10">
-              <text class="fs-40" :style="{ color: idx === currentPhaseIndex ? '#ffffff' : idx === 0 ? '#ff80b0' : idx === 2 ? '#ff80b0' : '#999' }">{{ phase.icon }}</text>
-            </view>
-            <view class="fs-24" :style="{ color: idx === currentPhaseIndex ? '#ffffff' : '#666' }">{{ t(phase.label) }}</view>
-          </view>
-        </view>
-        <!-- 提示信息 -->
-        <view class="period-tip flex ai-start">
-          <!--  <text class="period-tip-icon fs-28 mr-10" style="color: #5b9bd5; flex-shrink: 0">ℹ</text> -->
-          <uv-icon name="error-circle-fill" size="13" style="top: 10rpx" color=" #5b9bd5"></uv-icon>
-          <text class="period-tip-text">{{ t(periodTip) }}</text>
+        <view class="period-tip">
+          <text class="period-tip-text">{{ t('回顾与编辑经期日期。记录不用于判断排卵或指导避孕。') }}</text>
         </view>
       </view>
     </view>

@@ -83,7 +83,7 @@ const createDefaultGroup = async () => {
   try {
     await createFamilyGroup({
       groupName: t('我的家庭照护组'),
-      description: t('用于多子女共同关注父母健康、设备同步和异常提醒。'),
+      description: t('用于查看家人授权共享的日常记录和设备同步情况。'),
       relationIds
     });
     if(!current())return;

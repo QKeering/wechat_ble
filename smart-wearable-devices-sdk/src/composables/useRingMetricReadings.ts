@@ -234,11 +234,7 @@ export const getSubmitDeviceMac = (store: RingStoreLike, isIOS: boolean) => {
   // HarmonyOS also exposes rotating communication IDs. Business submissions use
   // the advertised/bound identity, regardless of the phone OS; BLE keeps deviceId.
   const fullMac = (value: unknown) => /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/i.test(String(value || '').trim());
-  const currentIdentity = [
-    store.deviceInfo?.advertis?.macInfo,
-    store.deviceInfo?.uniMacId,
-    store.deviceInfo?.mac
-  ].find(fullMac);
+  const currentIdentity = [store.deviceInfo?.advertis?.macInfo, store.deviceInfo?.uniMacId, store.deviceInfo?.mac].find(fullMac);
   if (currentIdentity) return String(currentIdentity).trim().toUpperCase();
   if (fullMac(store.normalMac)) return String(store.normalMac).trim().toUpperCase();
   if (isIOS) return stableMac || store.iosMacId || store.deviceInfo?.uniMacId || '';
@@ -636,24 +632,43 @@ export const getLatestHeartRateReading = (store: RingStoreLike, since = 0) => {
   return reading;
 };
 
+// A timestamp from a different cached metric is not evidence of a new SpO2 sample.
+export const isCurrentSpo2Sample = (reading: any, since: number, end = Date.now()) =>
+  Number.isFinite(since) &&
+  since > 0 &&
+  !reading?.fallback &&
+  Number.isFinite(reading?.timestamp) &&
+  reading.timestamp >= since &&
+  reading.timestamp <= end &&
+  Number.isFinite(reading?.bloodOxygen) &&
+  isValidBloodOxygenValue(reading.bloodOxygen);
+
 export const getLatestSpo2Reading = (store: RingStoreLike, since = 0, afterIndex?: number) => {
   const isValidLegacySpo2Record = (record: any) =>
-    isLegacyBloodOxygenMetricRecord(record) && normalizeBloodOxygenMetricValue(getMetricValue(record, BLOOD_OXYGEN_VALUE_KEYS)) !== null;
+    isLegacyBloodOxygenMetricRecord(record) &&
+    (since <= 0 || (getMetricRecordKind(record) === 'active_OxyGenMeasure' && !hasRwHistoryRecords(record))) &&
+    normalizeBloodOxygenMetricValue(getMetricValue(record, BLOOD_OXYGEN_VALUE_KEYS)) !== null;
   const legacyData: any = findLatestReceivedAfterIndex(store, isValidLegacySpo2Record, afterIndex) || findLatestReceived(store, isValidLegacySpo2Record, since, afterIndex);
   if (legacyData) {
     const legacyValue = normalizeBloodOxygenMetricValue(getMetricValue(legacyData, BLOOD_OXYGEN_VALUE_KEYS));
     if (legacyValue === null) return undefined;
-    const legacyTimestamp = getMetricRecordTime(legacyData, 0);
+    const timestamp = getComparableMetricTime(legacyData);
+    if (since > 0 && !isCurrentSpo2Sample({ ...legacyData, timestamp, bloodOxygen: legacyValue }, since)) return undefined;
     return {
       ...normalizeMetricRecordNumbers(legacyData, BLOOD_OXYGEN_VALUE_KEYS),
-      timestamp: legacyTimestamp || Date.now(),
-      timestampSource: legacyTimestamp ? 'record' : 'fallback',
+      timestamp: timestamp || Date.now(),
+      timestampSource: timestamp ? 'record' : 'fallback',
       bloodOxygen: legacyValue
     };
   }
 
   const rwData: any = findLatestRwMetricReceived(store, BLOOD_OXYGEN_VALUE_KEYS, BLOOD_OXYGEN_VALUE_KEYS, 'blood_oxygen', since, afterIndex);
   const rwValue = getRwMetricValue(rwData, BLOOD_OXYGEN_VALUE_KEYS, 'blood_oxygen');
+  if (since > 0) {
+    const sample = { timestamp: getComparableMetricTime(rwData), bloodOxygen: rwValue };
+    if (!rwData || rwData.fallback || rwValue === null || !isCurrentSpo2Sample(sample, since)) return undefined;
+    return { ...sample, bloodOxygen: rwValue };
+  }
   const cachedValue = shouldUseCachedMetricFallback(store, since) ? normalizeBloodOxygenMetricValue(getHealthDataValue(store, BLOOD_OXYGEN_VALUE_KEYS)) : null;
   const value = rwValue ?? cachedValue;
   if (!isValidBloodOxygenValue(value)) return undefined;

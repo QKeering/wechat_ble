@@ -212,7 +212,7 @@ const isIOS = computed(() => {
   const systemInfo = uni.getSystemInfoSync();
   return systemInfo.platform.toLowerCase().includes('ios');
 });
-const formatTemperatureStat = (value: unknown, fallback = '00') => {
+const formatTemperatureStat = (value: unknown, fallback = '--') => {
   const numeric = Number(String(value ?? '').replace(/[^\d.-]/g, ''));
   if (!Number.isFinite(numeric) || numeric <= 0) return fallback;
   return `${numeric.toFixed(1)}°C`;

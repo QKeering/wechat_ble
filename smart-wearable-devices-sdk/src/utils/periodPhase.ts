@@ -28,9 +28,9 @@ export const PERIOD_PHASE_INDEX: Record<PeriodPhaseKey, number> = {
 
 export const PERIOD_PHASE_LABEL: Record<PeriodPhaseKey, string> = {
   menstrual: '月经期',
-  ovulation: '排卵期',
-  fertile: '易孕期',
-  safe: '安全期'
+  ovulation: '周期记录',
+  fertile: '周期记录',
+  safe: '周期记录'
 };
 
 export const PERIOD_PHASE_ICON: Record<PeriodPhaseKey, string> = {
@@ -42,23 +42,9 @@ export const PERIOD_PHASE_ICON: Record<PeriodPhaseKey, string> = {
 
 const PERIOD_PHASE_ORDER: PeriodPhaseKey[] = ['menstrual', 'ovulation', 'fertile', 'safe'];
 
-const PERIOD_SEGMENT_START_KEYS = [
-  'start',
-  'startDate',
-  'beginDate',
-  'from',
-  'startTime',
-  'start_time'
-];
+const PERIOD_SEGMENT_START_KEYS = ['start', 'startDate', 'beginDate', 'from', 'startTime', 'start_time'];
 
-const PERIOD_SEGMENT_END_KEYS = [
-  'end',
-  'endDate',
-  'finishDate',
-  'to',
-  'endTime',
-  'end_time'
-];
+const PERIOD_SEGMENT_END_KEYS = ['end', 'endDate', 'finishDate', 'to', 'endTime', 'end_time'];
 
 const PROFILE_LAST_PERIOD_START_KEYS = [
   'lastMenstruationDate',
@@ -81,34 +67,11 @@ const PROFILE_LAST_PERIOD_START_KEYS = [
   'startDate'
 ];
 
-const PROFILE_PERIOD_DATE_LIST_KEYS = [
-  'lastPeriodTime',
-  'periodDates',
-  'menstrualDates',
-  'menstruationDates',
-  'records'
-];
+const PROFILE_PERIOD_DATE_LIST_KEYS = ['lastPeriodTime', 'periodDates', 'menstrualDates', 'menstruationDates', 'records'];
 
-const PROFILE_CYCLE_LENGTH_KEYS = [
-  'cycleDay',
-  'periodCycle',
-  'cycleLength',
-  'averageCycle',
-  'avgCycle',
-  'cycleDays',
-  'menstrualCycle'
-];
+const PROFILE_CYCLE_LENGTH_KEYS = ['cycleDay', 'periodCycle', 'cycleLength', 'averageCycle', 'avgCycle', 'cycleDays', 'menstrualCycle'];
 
-const PROFILE_MENSTRUAL_LENGTH_KEYS = [
-  'menstruationDay',
-  'periodRuntime',
-  'menstrualDays',
-  'periodDays',
-  'menstrualLength',
-  'menstruationLength',
-  'periodLength',
-  'duration'
-];
+const PROFILE_MENSTRUAL_LENGTH_KEYS = ['menstruationDay', 'periodRuntime', 'menstrualDays', 'periodDays', 'menstrualLength', 'menstruationLength', 'periodLength', 'duration'];
 
 export function formatPeriodDateYmd(value: Date | string | number | null | undefined): string {
   if (value === null || value === undefined || value === '') return '';
@@ -148,10 +111,7 @@ function normalizePeriodPhaseSegment(segment: unknown): PeriodPhaseSegment | und
   };
 }
 
-export function getPeriodPhaseSegment(
-  cycle: PeriodPhaseCycle | null | undefined,
-  phase: PeriodPhaseKey
-): PeriodPhaseSegment | undefined {
+export function getPeriodPhaseSegment(cycle: PeriodPhaseCycle | null | undefined, phase: PeriodPhaseKey): PeriodPhaseSegment | undefined {
   if (!cycle || typeof cycle !== 'object') return undefined;
   let segment: PeriodPhaseSegment | undefined;
   if (phase === 'menstrual') {
@@ -170,11 +130,7 @@ export function getPeriodPhaseSegment(
   return normalizePeriodPhaseSegment(segment);
 }
 
-export function isDateInPeriodPhase(
-  date: Date | string | number,
-  cycle: PeriodPhaseCycle | null | undefined,
-  phase: PeriodPhaseKey
-): boolean {
+export function isDateInPeriodPhase(date: Date | string | number, cycle: PeriodPhaseCycle | null | undefined, phase: PeriodPhaseKey): boolean {
   const ymd = formatPeriodDateYmd(date);
   const seg = getPeriodPhaseSegment(cycle, phase);
   const start = formatPeriodDateYmd(seg?.start);
@@ -183,22 +139,14 @@ export function isDateInPeriodPhase(
   return ymd >= start && ymd <= end;
 }
 
-export function resolvePeriodPhaseKey(
-  date: Date | string | number,
-  cycle: PeriodPhaseCycle | null | undefined,
-  fallback: PeriodPhaseKey = 'safe'
-): PeriodPhaseKey {
+export function resolvePeriodPhaseKey(date: Date | string | number, cycle: PeriodPhaseCycle | null | undefined, fallback: PeriodPhaseKey = 'safe'): PeriodPhaseKey {
   for (const phase of PERIOD_PHASE_ORDER) {
     if (isDateInPeriodPhase(date, cycle, phase)) return phase;
   }
   return fallback;
 }
 
-export function resolvePeriodPhaseIndex(
-  date: Date | string | number,
-  cycle: PeriodPhaseCycle | null | undefined,
-  fallback: PeriodPhaseKey = 'safe'
-): number {
+export function resolvePeriodPhaseIndex(date: Date | string | number, cycle: PeriodPhaseCycle | null | undefined, fallback: PeriodPhaseKey = 'safe'): number {
   return PERIOD_PHASE_INDEX[resolvePeriodPhaseKey(date, cycle, fallback)];
 }
 
@@ -309,10 +257,7 @@ function resolveLastMenstruationStart(profile: Record<string, any>): Date | null
   return parseLocalPeriodDate(latestCluster[0]);
 }
 
-export function resolvePeriodProfileState(
-  date: Date | string | number,
-  profile: Record<string, any> | null | undefined
-): PeriodProfilePhaseState | null {
+export function resolvePeriodProfileState(date: Date | string | number, profile: Record<string, any> | null | undefined): PeriodProfilePhaseState | null {
   if (!profile || typeof profile !== 'object') return null;
   const selectedDate = parseLocalPeriodDate(date);
   const lastStart = resolveLastMenstruationStart(profile);

@@ -6,8 +6,9 @@ import { computed, ref, watch } from 'vue';
 import echarts from '@/utils/echarts';
 import { baseOption } from '@/homeDetail/relaxStatus/echartOptions';
 import type { Point, stressDetail, stressSummaryType } from '@/types/api/homeDetail';
-import { resolveStressDisplayStatus } from '@/utils/stressDisplay';
 import { cloneDeep } from 'lodash-es';
+
+import { hasTrustedStressHrv, resolveStressSourceMode } from '@/utils/stressSource';
 
 const { t } = useI18n();
 
@@ -31,69 +32,52 @@ watch(
   },
   { deep: true }
 );
+watch(
+  () => props.stressSummaryObj,
+  async (newVal, oldVal) => {
+    if (newVal !== oldVal) {
+      await initChart();
+    }
+  },
+  { deep: true }
+);
 
 const chartRef = ref<any>(null);
 
+const stressSourceMode = computed(() => {
+  const detail = props.stressDetail || {};
+  const summary = props.stressSummaryObj || {};
+  const raw = detail.stressValue ?? detail.avgStressValue ?? detail.stress ?? detail.value;
+  const numeric = Number(String(raw ?? '').replace(/[^\d.-]/g, ''));
+  const chart = Array.isArray(detail.stressChart) ? detail.stressChart : [];
+  const hasValue = (Number.isFinite(numeric) && numeric > 0) || chart.some((item: Point) => Number(item?.value) > 0);
+  return resolveStressSourceMode([detail, summary], hasValue);
+});
+const hasTrustedStress = computed(() => stressSourceMode.value === 'real');
 const stressValue = computed(() => {
+  if (!hasTrustedStress.value) return '--';
   const detail = props.stressDetail || {};
   const value = detail.stressValue ?? detail.avgStressValue ?? detail.stress ?? detail.value;
-  return value === null || value === undefined || value === '' ? '00' : value;
+  if (value === null || value === undefined || value === '') return '--';
+  const numeric = Number(String(value).replace(/[^\d.-]/g, ''));
+  return Number.isFinite(numeric) && numeric > 0 ? String(value) : '--';
 });
-
-const stressLevel = computed(() => props.stressDetail?.stressLevel || '压力');
-const PRESSURE_LEVEL_STATUS_TEXTS = new Set(['\u538b\u529b\u504f\u9ad8', '\u504f\u9ad8', '\u5f88\u9ad8', '\u4e2d\u7b49', '\u6b63\u5e38']);
-const STRESS_ALGORITHM_EMOTION_KEYS = [
-  'stressEmotion',
-  'pressureEmotion',
-  'emotion',
-  'emotionLabel',
-  'emotionStatus',
-  'emotionalState',
-  'mood',
-  'moodLabel',
-  'moodStatus',
-  'mentalState',
-  'stressMood'
-];
-const readStressEmotionText = (payload: any): string => {
-  if (!payload || typeof payload !== 'object') return '';
-  for (const key of STRESS_ALGORITHM_EMOTION_KEYS) {
-    const value = payload[key];
-    const text =
-      typeof value === 'string'
-        ? value
-        : value && typeof value === 'object'
-          ? value.text || value.label || value.name || value.value || value.status || value.state || ''
-          : '';
-    const normalized = String(text || '').trim();
-    if (normalized && !PRESSURE_LEVEL_STATUS_TEXTS.has(normalized.replace(/\s+/g, ''))) return normalized;
-  }
-  return readStressEmotionText(payload.algorithm);
-};
-const stressEmotionLevel = computed(() => {
-  const fallback = String(stressLevel.value || '').trim();
-  return readStressEmotionText(props.stressDetail) || (fallback && !PRESSURE_LEVEL_STATUS_TEXTS.has(fallback.replace(/\s+/g, '')) ? fallback : '\u538b\u529b');
-});
-const stressDisplayStatus = computed(() => {
-  return resolveStressDisplayStatus({
-    detail: props.stressDetail,
-    summary: props.stressSummaryObj,
-    fallbackStatus: props.stressDetail?.stressLevel,
-    score: Number(stressValue.value) || 0,
-    fallbackText: '\u538b\u529b'
-  });
-});
-const formatIntegerMetric = (value: unknown, fallback = '00') => {
+const formatIntegerMetric = (value: unknown, fallback = '--') => {
   if (value == null || value === '') return fallback;
   const numeric = Number(String(value).replace(/[^\d.-]/g, ''));
   return Number.isFinite(numeric) && numeric > 0 ? String(Math.round(numeric)) : fallback;
 };
-const latestHrvValue = computed(() => formatIntegerMetric(props.stressDetail?.latestHrvValue ?? props.stressDetail?.hrv));
-const dailyAvgHrvValue = computed(() => formatIntegerMetric(props.stressDetail?.dailyAvgHrvValue ?? props.stressDetail?.avgHrvValue));
+const hasTrustedHrv = computed(() => hasTrustedStressHrv((props.stressDetail?.hrvDisplay as any) || null));
+const latestHrvValue = computed(() =>
+  hasTrustedHrv.value ? formatIntegerMetric(props.stressDetail?.latestHrvValue ?? props.stressDetail?.hrv) : '--'
+);
+const dailyAvgHrvValue = computed(() =>
+  hasTrustedHrv.value ? formatIntegerMetric(props.stressDetail?.dailyAvgHrvValue ?? props.stressDetail?.avgHrvValue) : '--'
+);
 
 const getProcessedOption = () => {
   const newOption = cloneDeep(baseOption);
-  const chart = Array.isArray(props.stressDetail?.stressChart) ? props.stressDetail.stressChart : [];
+  const chart = hasTrustedStress.value && Array.isArray(props.stressDetail?.stressChart) ? props.stressDetail.stressChart : [];
   const xData = chart.map((item: Point) => item.time?.toString() || '00:00');
   const seriesData = chart.map((item: Point) => Number(item.value) || 0);
 
@@ -148,7 +132,7 @@ const initChart = async () => {
     <view class="p-20 r-50" style="background-color: #f5fdfb">
       <view class="ta-c">
         <text class="fs-72">{{ stressValue }}</text>
-        <text class="fs-28">{{ t(stressDisplayStatus) }}</text>
+        <text v-if="!hasTrustedStress" class="fs-28">{{ t('暂无有效压力记录') }}</text>
       </view>
       <view class="ta-c fs-28">{{ t('压力值') }}<slot></slot></view>
       <view class="flex ai-center jc-center">

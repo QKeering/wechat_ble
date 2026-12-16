@@ -184,10 +184,7 @@ export const submitData = (params: submitDataType, config: SubmitDataRequestConf
   });
 };
 
-export const finalizeDataSyncSummary = (
-  params: { deviceMac?: string; uploadSessionId?: string; dates: string[] },
-  config: HttpRequestConfig = {}
-) => {
+export const finalizeDataSyncSummary = (params: { deviceMac?: string; uploadSessionId?: string; dates: string[] }, config: HttpRequestConfig = {}) => {
   return (uni as any).$uv.http.post('/app/data/sync/summary/finalize', params, config);
 };
 
@@ -217,10 +214,7 @@ const isRawEnqueueUnsupportedResponse = (response: unknown) => {
   return code === 404 || code === 405;
 };
 
-export const submitRingHistoryRawFrames = async (
-  params: RingHistoryRawFramesSubmitParams,
-  config: HttpRequestConfig = {}
-) => {
+export const submitRingHistoryRawFrames = async (params: RingHistoryRawFramesSubmitParams, config: HttpRequestConfig = {}) => {
   const requestConfig = buildSilentRawUploadConfig(config);
   try {
     const response = await (uni as any).$uv.http.post('/app/data/rawHistory/enqueue', params, requestConfig);
@@ -261,12 +255,11 @@ export const getRingHistoryCoverage = (params: RingHistoryCoverageParams, config
 };
 
 type GirlHealthSubmitParams = {
-  birthday: string;         // 鍑虹敓鏃ユ湡 yyyy-MM-dd
-  cycleDay: number;         // 骞冲潎鐢熺悊鍛ㄦ湡澶╂暟
-  menstruationDay: number;  // 缁忔湡鎸佺画澶╂暟
+  birthday: string; // 鍑虹敓鏃ユ湡 yyyy-MM-dd
+  cycleDay: number; // 骞冲潎鐢熺悊鍛ㄦ湡澶╂暟
+  menstruationDay: number; // 缁忔湡鎸佺画澶╂暟
   lastMenstruationDate: string; // 鏈€杩戜竴娆℃湀缁忓紑濮嬫棩鏈?yyyy-MM-dd
-  cycleRegularity: string;  // 鍛ㄦ湡瑙勫緥锛歷ery_regular/regular/fairly_regular/irregular
-  healthConditions: string; // 鍋ュ悍鎯呭喌锛屽閫夐€楀彿鎷兼帴
+  cycleRegularity: string; // 周期规律：very_regular/regular/fairly_regular/irregular
   userId?: number | string;
   id?: number;
 };
@@ -278,7 +271,6 @@ type LegacyGirlHealthSubmitParams = Partial<GirlHealthSubmitParams> & {
   lastPeriodTime?: string | string[];
   lastPeriodTimePoint?: string;
   isRuleType?: string;
-  otherUnhealth?: string;
 };
 
 type GirlHealthSubmitCompatParams = GirlHealthSubmitParams & {
@@ -288,7 +280,6 @@ type GirlHealthSubmitCompatParams = GirlHealthSubmitParams & {
   lastPeriodTime: string[];
   lastPeriodTimePoint: string;
   isRuleType: string;
-  otherUnhealth: string;
 };
 
 const normalizeGirlHealthDateList = (value: unknown): string[] => {
@@ -320,22 +311,19 @@ const normalizeGirlHealthSubmitParams = (params: LegacyGirlHealthSubmitParams): 
   const cycleDay = Number(params.cycleDay ?? params.periodCycle ?? 0);
   const menstruationDay = Number(params.menstruationDay ?? params.periodRuntime ?? 0);
   const cycleRegularity = params.cycleRegularity || params.isRuleType || '';
-  const healthConditions = params.healthConditions || params.otherUnhealth || '';
   return {
     birthday,
     cycleDay,
     menstruationDay,
     lastMenstruationDate,
     cycleRegularity,
-    healthConditions,
-    // 鍏煎褰撳墠 FastAPI/鏃?Java 鍚庣琛ㄥ瓧娈碉細user_girl_health 浠嶈惤 birth_day銆乸eriod_cycle銆乸eriod_runtime銆乴ast_period_time銆?
+    // 兼容当前 FastAPI/旧 Java 后端表字段：user_girl_health 仍落 birth_day、period_cycle、period_runtime、last_period_time。
     birthDay: birthday,
     periodCycle: cycleDay,
     periodRuntime: menstruationDay,
     lastPeriodTime: periodDateList,
     lastPeriodTimePoint: lastMenstruationDate,
     isRuleType: cycleRegularity,
-    otherUnhealth: healthConditions,
     userId: params.userId,
     id: params.id
   };
@@ -447,24 +435,18 @@ export const getStressProportion = (params: { date?: string }, config: HttpReque
 export const getStressSummary = (params: { date?: string }, config: HttpRequestConfig = {}): Promise<stressSummaryType> => {
   return (uni as any).$uv.http.get('/app/data/stress/stressSummary', { params, ...config });
 };
-export const getSystemUnhealthDict =(params: { date?: string }, config: HttpRequestConfig = {}): Promise<stressSummaryType> => {
-  return (uni as any).$uv.http.get('/app/system/dict/data/type/other_unhealth', { params, ...config });
-};
-export const getSystemRuleTypeDict =(params: { date?: string }, config: HttpRequestConfig = {}): Promise<stressSummaryType> => {
+export const getSystemRuleTypeDict = (params: { date?: string }, config: HttpRequestConfig = {}): Promise<stressSummaryType> => {
   return (uni as any).$uv.http.get('/app/system/dict/data/type/is_rule_type', { params, ...config });
 };
-export const getGirlHealth=(params: { date?: string }, config: HttpRequestConfig = {}): Promise<stressSummaryType> => {
+export const getGirlHealth = (params: { date?: string }, config: HttpRequestConfig = {}): Promise<stressSummaryType> => {
   return (uni as any).$uv.http.get('/app/girlHealth/getGirlHealth', { params, ...config });
 };
-export const getUserIsOpenCard =(params: { cardGroup?: string }, config: HttpRequestConfig = {}): Promise<stressSummaryType> => {
+export const getUserIsOpenCard = (params: { cardGroup?: string }, config: HttpRequestConfig = {}): Promise<stressSummaryType> => {
   return (uni as any).$uv.http.get('/app/user/cardConfig/getCardConfig?cardGroup=girlHealth', { params, ...config });
 };
 export const getUserGirlHealthAll = (params: { date?: string }, config: HttpRequestConfig = {}): Promise<UserGirlHealthAllResponse> => {
   return (uni as any).$uv.http.get('/app/girlHealth/getUserGirlHealthAll', { params, ...config });
 };
-export const getHealthTempStats = (
-  params: { newDate?: string },
-  config: HttpRequestConfig = {}
-): Promise<HealthTempStatItem[]> => {
+export const getHealthTempStats = (params: { newDate?: string }, config: HttpRequestConfig = {}): Promise<HealthTempStatItem[]> => {
   return (uni as any).$uv.http.get('/app/girlHealth/getHealthTempStats', { params, ...config });
 };
