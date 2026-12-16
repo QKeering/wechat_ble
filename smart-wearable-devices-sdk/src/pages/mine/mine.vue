@@ -236,12 +236,6 @@ const menuList: MineMenuItem[] = [
     path: '/pagesA/mines/appearance'
   },
   {
-    iconText: '友',
-    iconClass: 'menu-icon-family',
-    title: '\u4eb2\u53cb\u5173\u6000',
-    path: '/pages/family/family'
-  },
-  {
     icon: '/static/images/mine/menu01.png',
     title: '\u8bbe\u5907\u4fe1\u606f',
     path: '/pagesA/mines/device'
@@ -4509,7 +4503,7 @@ const handleMineRwL19Acceptance = async () => {
       </view>
 
       <view class="menu-section">
-        <TiansuiActivityEntry classic />
+        <TiansuiActivityEntry v-if="false" classic />
         <view class="menu-item flex jc-between ai-center bg-white r-50 mb-30 pt-30 pr-40 pb-30 pl-40" v-for="(item, index) in menuList" :key="index" @tap.stop="handleMineMenuTap(item)">
           <view class="menu-item__content flex ai-center">
             <view v-if="item.iconText" class="menu-icon menu-icon-badge" :class="item.iconClass">

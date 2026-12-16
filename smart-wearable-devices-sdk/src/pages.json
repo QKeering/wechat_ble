@@ -497,12 +497,6 @@
         "text": "感知"
       },
       {
-        "pagePath": "pages/health/health",
-        "iconPath": "static/tabbar/health.png",
-        "selectedIconPath": "static/tabbar/health-active.png",
-        "text": "健康"
-      },
-      {
         "pagePath": "pages/mine/mine",
         "iconPath": "static/tabbar/mine.png",
         "selectedIconPath": "static/tabbar/mine-active.png",

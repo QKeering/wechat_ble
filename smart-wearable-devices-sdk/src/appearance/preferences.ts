@@ -2,9 +2,10 @@ import { t } from '@/i18n';
 
 export type AppearanceTemplate = 'classic' | 'v13';
 export const APPEARANCE_STORAGE_KEY = 'qkeer:appearance-template:v1';
-export const normalizeAppearance = (value: unknown): AppearanceTemplate => (value === 'v13' ? 'v13' : 'classic');
+// ios-simple-2：简化版仅保留经典外观，避免切到轻刻后重新露出睡眠等内容。
+export const normalizeAppearance = (_value: unknown): AppearanceTemplate => 'classic';
 
-export const appearanceTabs = (template: AppearanceTemplate) => (template === 'v13' ? ['今日', '身体', '我的'] : ['感知', '健康', '我的']);
+export const appearanceTabs = (_template: AppearanceTemplate) => ['感知', '我的'];
 
 /** Null stays missing: a missing measurement must never become a zero. */
 export const optionalNumber = (value: unknown): number | null => {

@@ -6,6 +6,8 @@ import V13Today from '@/appearance/V13Today.vue';
 import { useAppearancePage } from '@/appearance/useAppearance';
 import { getSleepGoalMinutes } from '@/utils/goalSettings';
 const { isV13 } = useAppearancePage();
+// ios-simple-2：首页仅保留活动卡片，睡眠、压力、生命体征、生理期等先隐藏。
+const SHOW_NON_ACTIVITY_MODULES = false;
 const openV13Body = () => uni.switchTab({ url: '/pages/health/health' });
 const openV13Mine = () => uni.switchTab({ url: '/pages/mine/mine' });
 import { ref, nextTick, onMounted, computed, watch } from 'vue';
@@ -12470,6 +12472,7 @@ onPullDownRefresh(async () => {
 
       <!-- 睡眠模块 -->
       <view
+        v-if="SHOW_NON_ACTIVITY_MODULES"
         class="module-card sleep-module bg-white p-40 mt-30 r-50"
         @tap="openHomeDetail('sleep')"
       >
@@ -12570,6 +12573,7 @@ onPullDownRefresh(async () => {
 
       <!-- 放松状态模块 -->
       <view
+        v-if="SHOW_NON_ACTIVITY_MODULES"
         class="module-card relax-module bg-white p-40 mt-30 r-50"
         @tap="openHomeDetail('relax')"
       >
@@ -12598,7 +12602,7 @@ onPullDownRefresh(async () => {
       </view>
 
       <!-- 生命体征：四项指标均进入生命体征详情页 -->
-      <view class="vital-overview mt-30">
+      <view v-if="SHOW_NON_ACTIVITY_MODULES" class="vital-overview mt-30">
         <view class="vital-overview__header flex jc-between ai-center">
           <view class="vital-overview__title flex ai-center">
             <text>{{ t('生命体征') }}</text>
@@ -12636,7 +12640,7 @@ onPullDownRefresh(async () => {
       </view>
 
       <!-- 生理期预测卡片 -->
-      <view v-if="isFemaleCycleSupported && showStartGirlCard" class="module-card period-card bg-white p-40 mt-30 r-50">
+      <view v-if="SHOW_NON_ACTIVITY_MODULES && isFemaleCycleSupported && showStartGirlCard" class="module-card period-card bg-white p-40 mt-30 r-50">
         <!-- 右箭头：绝对定位到卡片右上角 -->
         <view class="period-arrow-right">
           <uv-icon name="arrow-right" color="#C6C6C6" size="14"></uv-icon>
@@ -12658,7 +12662,7 @@ onPullDownRefresh(async () => {
       </view>
 
       <!-- 生理期周期详情卡片（点击去开启后展开） -->
-      <view v-if="isFemaleCycleSupported && showPeriodDetail" class="module-card period-detail-card bg-white p-40 mt-30 r-50" @tap="openPeriodPage('/homeDetail/periodDetail/periodDetail')">
+      <view v-if="SHOW_NON_ACTIVITY_MODULES && isFemaleCycleSupported && showPeriodDetail" class="module-card period-detail-card bg-white p-40 mt-30 r-50" @tap="openPeriodPage('/homeDetail/periodDetail/periodDetail')">
         <!-- 标题行 -->
         <view class="flex jc-between ai-center mb-30">
           <view class="fs-34 fw-bold" style="color: #333">{{ t('我的经期记录') }}</view>

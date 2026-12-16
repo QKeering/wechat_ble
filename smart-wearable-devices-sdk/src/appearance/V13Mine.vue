@@ -32,7 +32,6 @@ const menus = computed<V13MineMenuItem[]>(() => [
   { title: t('小轻服务'), icon: 'chat', caption: t('开放状态与服务入口'), path: '/pagesA/mines/aiService', service: true },
   { title: t('目标设置'), icon: 'setting', caption: t('睡眠、步数与活动目标'), path: '/pagesA/mines/setting' },
   { title: t('计划与提醒'), icon: 'calendar', path: '/pagesA/mines/v2Center?section=plans' },
-  { title: t('亲友关怀'), icon: 'heart', caption: t('按授权共享'), path: '/pages/family/family' },
   { title: t('形象与显示'), icon: 'grid', caption: t('外观与阅读'), path: '/pagesA/mines/appearance' },
   { title: t('帮助与反馈'), icon: 'question-circle', path: '/pagesA/mines/v2Center?section=help' },
   { title: t('资料、隐私与权限'), icon: 'lock', path: '/pagesA/mines/v2Center?section=privacy' },
@@ -58,7 +57,7 @@ const tools = computed<V13MineMenuItem[]>(() => [
         <view class="v13-mine__ring-info"><text class="v13-mine__label">{{ t('我的戒指') }}</text><text class="v13-mine__status">{{connectedText}}</text><text class="v13-mine__status">{{battery && connected ? t('电量 {battery}', { battery }) : t('电量尚未确认')}}</text></view>
         <uv-icon name="arrow-right" color="#526b7c" size="15"/>
       </view>
-      <TiansuiActivityEntry />
+      <TiansuiActivityEntry v-if="false" />
       <view v-for="item in menus" :key="item.path" class="v13-row" role="button" @tap="emit('navigate', item.path)"><uv-icon :name="item.icon" color="#526b7c" size="20"/><text class="v13-mine__label">{{ item.title }}</text><text v-if="item.caption" class="v13-mine__meta">{{ item.service ? serviceCaption : item.caption }}</text><uv-icon name="arrow-right" color="#102640" size="15" /></view>
       <button class="v13-mine__tools-toggle" :aria-expanded="showTools" @tap="showTools=!showTools"><text>{{ t('更多工具与设置') }}</text><uv-icon :name="showTools?'arrow-up':'arrow-down'" color="#163348" size="15"/></button>
       <view v-if="showTools" class="v13-mine__tools">

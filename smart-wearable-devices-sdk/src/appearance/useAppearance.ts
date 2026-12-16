@@ -60,7 +60,8 @@ export const useAppearance = () => ({
   isV13,
   applyTemplate(value: AppearanceTemplate) {
     // Persist first. A failed write must not look like a successful selection.
-    if (value !== 'classic' && value !== 'v13') throw Error(t('不支持的外观选择'));
+    // ios-simple-2：简化版只开放经典外观。
+    if (value !== 'classic') throw Error(t('不支持的外观选择'));
     uni.setStorageSync(APPEARANCE_STORAGE_KEY, value);
     if (uni.getStorageSync(APPEARANCE_STORAGE_KEY) !== value) throw Error(t('外观保存结果尚未确认'));
     template.value = value;
