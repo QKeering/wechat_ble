@@ -2,6 +2,7 @@ type RingHistoryRecord = Record<string, any>;
 export type RingHistorySubmitRecord = RingHistoryRecord & { recordTime: string };
 
 import { resolveRingProtocol } from '@/sdk/ring-ble';
+import { sanitizeActivitySubmitRecord } from '@/utils/activityDataPolicy';
 
 export interface RingHistorySyncResultLike {
   records?: RingHistoryRecord[];
@@ -32,7 +33,6 @@ export interface SubmitRingHistorySyncResultResult {
 }
 
 const HISTORY_FUTURE_TOLERANCE_SECONDS = 10 * 60;
-const RW_FALLBACK_TEMPERATURE_CELSIUS = 36.6;
 const SLEEP_AWAKE_STATE = 1;
 const SLEEP_MAX_POINT_GAP_SECONDS = 90 * 60;
 const SLEEP_DEFAULT_SAMPLE_SECONDS = 5 * 60;
@@ -365,9 +365,6 @@ const isRwHistoryRecord = (record: RingHistoryRecord) => {
   const sourceType = getLowerRecordText(record, ['sourceType', 'source_type', 'type']);
   return sourceType === 'rw' || sourceType.startsWith('rw_');
 };
-
-const getRwFallbackTemperature = (record: RingHistoryRecord, value: unknown) =>
-  isRwHistoryRecord(record) && normalizeTemperatureNumber(value) == null ? RW_FALLBACK_TEMPERATURE_CELSIUS : undefined;
 
 const getRwCurrentDayCumulativeStepCountValue = (record: RingHistoryRecord) => {
   const rawDataType = getLowerRecordText(record, ['rawDataType']);
@@ -956,97 +953,10 @@ const clipSleepSegmentToMainSleepWindow = (segment: SleepSegmentDraft) => {
 };
 
 export const buildRingHistorySleepSegmentRecords = (
-  records: RingHistorySubmitRecord[] = []
+  _records: RingHistorySubmitRecord[] = []
 ): RingHistorySubmitRecord[] => {
-  const points = records
-    .map((record) => {
-      const time = parseRecordTime(record.recordTime);
-      const state = getSleepStateValue(record);
-      if (!time || state == null) return null;
-      return { time, state, record };
-    })
-    .filter((point): point is { time: number; state: number; record: RingHistorySubmitRecord } => Boolean(point))
-    .sort((left, right) => left.time - right.time);
-
-  if (points.length === 0) return [];
-
-  const sampleSeconds = getSleepTimelineSampleSeconds(points);
-  const rawSegments: SleepSegmentDraft[] = points
-    .map((point, index) => {
-      const durationMinutes = getSleepDurationMinutes(point.record);
-      const explicitEnd = parseRecordTime(point.record.endTime) || (durationMinutes ? point.time + durationMinutes * 60 : undefined);
-      const next = points[index + 1];
-      const nextGap = next ? next.time - point.time : 0;
-      const end =
-        explicitEnd && explicitEnd > point.time
-          ? explicitEnd
-          : next && nextGap > 0 && nextGap <= SLEEP_MAX_POINT_GAP_SECONDS
-            ? next.time
-            : point.time + sampleSeconds;
-      return {
-        state: point.state,
-        start: point.time,
-        end
-      };
-    })
-    .filter((segment) => segment.end > segment.start);
-
-  const sleepWindowSegments = rawSegments.flatMap((segment) => clipSleepSegmentToMainSleepWindow(segment));
-  if (sleepWindowSegments.length === 0) return [];
-
-  const groups: SleepSegmentDraft[][] = [];
-  sleepWindowSegments.forEach((segment) => {
-    const currentGroup = groups[groups.length - 1];
-    const previous = currentGroup?.[currentGroup.length - 1];
-    if (!currentGroup || !previous || segment.start - previous.end > SLEEP_MAX_POINT_GAP_SECONDS) {
-      groups.push([segment]);
-      return;
-    }
-    currentGroup.push(segment);
-  });
-
-  const normalizedSegments = groups.flatMap((group) => {
-    const firstSleepIndex = group.findIndex((segment) => segment.state !== SLEEP_AWAKE_STATE);
-    if (firstSleepIndex < 0) return [];
-
-    let lastSleepIndex = -1;
-    for (let index = group.length - 1; index >= 0; index -= 1) {
-      if (group[index].state !== SLEEP_AWAKE_STATE) {
-        lastSleepIndex = index;
-        break;
-      }
-    }
-
-    return mergeAdjacentSleepSegments(group.slice(firstSleepIndex, lastSleepIndex + 1));
-  });
-
-  return normalizedSegments
-    .map((segment) => {
-      const sleepTime = Math.max(1, Math.round((segment.end - segment.start) / 60));
-      const startTime = formatUnixTime(segment.start);
-      const endTime = formatUnixTime(segment.end);
-      const dateRef = resolveSleepDateRef(undefined, startTime, endTime);
-      const record: RingHistorySubmitRecord = {
-        recordTime: startTime,
-        sleepState: segment.state,
-        sleepType: segment.state,
-        type: segment.state,
-        sleepDuration: sleepTime,
-        durationMinutes: sleepTime,
-        sleepTime,
-        startTime,
-        endTime,
-        dateRef,
-        sourceType: 'l19_sleep_segment'
-      };
-
-      Object.keys(record).forEach((key) => {
-        if (record[key] == null || record[key] === '') delete record[key];
-      });
-
-      return record;
-    })
-    .filter((record) => Boolean(record.startTime && record.endTime && record.dateRef));
+  // Activity-only release: do not synthesize sleep segment records.
+  return [];
 };
 
 export const isRingHistoryPayload = (item: RingHistoryRecord) => HISTORY_SOURCE_TYPES.has(item?.type);
@@ -1160,51 +1070,6 @@ export const buildRingHistorySubmitRecords = (records: RingHistoryRecord[] = [],
       return !sinceTimestamp || !unixTime || unixTime >= sinceTimestamp;
     })
     .map((record) => {
-      const rrIntervals = getRecordValue(record, ['rrIntervals', 'rrintervals', 'ppg']);
-      const bloodPressure = getBloodPressureParts(record);
-      const sleepState = getSleepStateValue(record);
-      const sleepDuration = getSleepDurationMinutes(record);
-      const hasSleepPayload = sleepState != null || sleepDuration != null || isSleepHistoryRecord(record);
-      const rawTemperature =
-        getRecordNumber(record, TEMPERATURE_ALIASES) ??
-        getTypedHistoryNumber(record, [/temperature|temp|body[_-]?temp/]);
-      const sleepStartTime = hasSleepPayload
-        ? getRingHistoryRecordTimeByAliases(record, [
-            'startTime',
-            'start_time',
-            'startTimestamp',
-            'start_timestamp',
-            'beginTime',
-            'begin_time',
-            'beginTimestamp',
-            'begin_timestamp',
-            'sleepStartTime',
-            'sleep_start_time'
-          ])
-        : undefined;
-      const sleepEndTime = hasSleepPayload
-        ? getRingHistoryRecordTimeByAliases(record, [
-            'endTime',
-            'end_time',
-            'endTimestamp',
-            'end_timestamp',
-            'stopTime',
-            'stop_time',
-            'finishTime',
-            'finish_time',
-            'finishTimestamp',
-            'finish_timestamp',
-            'sleepEndTime',
-            'sleep_end_time'
-          ])
-        : undefined;
-      const sleepDateRef = hasSleepPayload
-        ? resolveSleepDateRef(
-            getRecordValue(record, ['dateRef', 'date_ref', 'recordDate', 'record_date', 'day', 'date']),
-            sleepStartTime,
-            sleepEndTime
-          )
-        : undefined;
       const stepCount = getHistoryStepCountValue(record);
       const rawStepCount = getRwCurrentDayCumulativeStepCountValue(record);
       const item: RingHistorySubmitRecord = {
@@ -1221,33 +1086,6 @@ export const buildRingHistorySubmitRecords = (records: RingHistoryRecord[] = [],
               rawDataType: getRecordValue(record, ['rawDataType'])
             }
           : {}),
-        heartRate: normalizeHeartRateNumber(
-          getRecordValue(record, HEART_RATE_ALIASES) ??
-            getTypedHistoryNumber(record, [/heart[_-]?rate|(^|[_\-.])hr($|[_\-.])/, /heart_rate_raw/])
-        ),
-        hrv: normalizeHrvNumber(
-          getRecordNumber(record, HRV_ALIASES) ?? getTypedHistoryNumber(record, [/hrv|rmssd/])
-        ),
-        spo2:
-          normalizeBloodOxygenNumber(getRecordValue(record, BLOOD_OXYGEN_ALIASES)) ??
-          normalizeBloodOxygenNumber(getTypedHistoryNumber(record, [/blood[_-]?oxygen|spo2|oxygen|(^|[_\-.])bo($|[_\-.])/, /blood_oxygen_raw/])),
-        stress: normalizeStressNumber(
-          getRecordNumber(record, STRESS_ALIASES) ?? getTypedHistoryNumber(record, [/stress|fatigue|(^|[_\-.])pressure($|[_\-.])/])
-        ),
-        bloodSugar: normalizeBloodSugarNumber(
-          getRecordValue(record, BLOOD_SUGAR_ALIASES) ??
-            getTypedHistoryNumber(record, [/blood[_-]?sugar|glucose|(^|[_\-.])bs($|[_\-.])/])
-        ),
-        systolic:
-          normalizeBloodPressurePart(getRecordNumber(record, SYSTOLIC_ALIASES), 50, 260) ?? bloodPressure.systolic,
-        diastolic:
-          normalizeBloodPressurePart(getRecordNumber(record, DIASTOLIC_ALIASES), 30, 180) ?? bloodPressure.diastolic,
-        temperature: normalizeTemperatureNumber(rawTemperature) ?? getRwFallbackTemperature(record, rawTemperature),
-        sleepState,
-        sleepDuration,
-        startTime: sleepStartTime,
-        endTime: sleepEndTime,
-        dateRef: sleepDateRef,
         motionIntensity: getRecordNumber(record, [
           'motionIntensity',
           'motion_intensity',
@@ -1258,26 +1096,20 @@ export const buildRingHistorySubmitRecords = (records: RingHistoryRecord[] = [],
           'intensity',
           'intensityLevel',
           'intensity_level'
-        ]),
-        perfusionIndex: getRecordNumber(record, ['perfusion', 'perfusionIndex']),
-        rrIntervals: formatRrIntervals(rrIntervals)
+        ])
       };
 
-      Object.keys(item).forEach((key) => {
-        if (item[key] == null || item[key] === '') delete item[key];
-      });
-
-      return item;
+      // Activity-only build: strip everything outside the activity allowlist so
+      // mixed device packets can never leak vitals into upload dataList.
+      return sanitizeActivitySubmitRecord(item);
     })
     .filter((record) => Object.keys(record).some((key) => key !== 'recordTime') && record.recordTime);
 
   const directSubmitRecords = submitRecords.filter((record) =>
     shouldSubmitRingHistoryRecordAfterWindow(record, lastReadTimestamp)
   );
-  const sleepSegmentRecords = buildRingHistorySleepSegmentRecords(submitRecords).filter((record) =>
-    shouldSubmitRingHistoryRecordAfterSince(record, getSleepSegmentBackfillSinceTimestamp(lastReadTimestamp))
-  );
-  return dedupeRingHistorySubmitRecords([...directSubmitRecords, ...sleepSegmentRecords]);
+  // Sleep segments are outside the activity-only release scope.
+  return dedupeRingHistorySubmitRecords([...directSubmitRecords]);
 };
 
 export const submitRingHistorySyncResult = async (

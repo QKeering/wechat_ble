@@ -28,7 +28,7 @@ import {
   isWechatBluetoothPrivacyScopeBlocked
 } from '@/utils/wechatBluetoothPrivacy';
 import { hasBoundRingIdentity } from '@/utils/ringBinding';
-import { appendRingDiagnosticLog, RW_DIAGNOSTIC_BUILD_TAG } from '@/composables/useRwForegroundMeasurement';
+import { appendRingDiagnosticLog, RW_DIAGNOSTIC_BUILD_TAG } from '@/utils/ringDiagnosticLog';
 import type { DeviceModel } from '@/types/api/device';
 
 const ring = useRingBusinessController();

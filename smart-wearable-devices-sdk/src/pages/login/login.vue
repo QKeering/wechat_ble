@@ -69,7 +69,7 @@ const finishLogin = async (response, loginOptions = {}) => {
   });
   await new Promise(resolve => setTimeout(resolve, 300));
   if(!live)return;
-  const lotteryReturn=uni.getStorageSync('qkeer-lottery-return');if(lotteryReturn&&/^[a-f0-9]{32}$/.test(lotteryReturn.id)&&Date.now()-lotteryReturn.at<1800000){uni.removeStorageSync('qkeer-lottery-return');uni.reLaunch({url:'/pagesA/mines/activity-lottery?id='+lotteryReturn.id});return;}if(isV13.value){await returnAfterLogin();return;}
+  if(isV13.value){await returnAfterLogin();return;}
   await withTimeout(new Promise((resolve, reject) => {
     uni.reLaunch({ url: '/pages/awareness/awareness', success: resolve, fail: reject });
   }), 10000, t('首页打开超时，请重新进入小程序'));

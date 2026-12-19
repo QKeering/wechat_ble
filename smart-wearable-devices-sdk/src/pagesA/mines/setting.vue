@@ -26,7 +26,7 @@ import {
 } from '@/utils/calorieGoal';
 import { USER_GOAL_UPDATED_EVENT, type UserGoalUpdatedPayload } from '@/utils/goalSettings';
 
-type PickerType = 'sleep' | 'step' | 'calorie' | 'activity' | 'collect';
+type PickerType = 'step' | 'calorie' | 'activity';
 
 const LANGUAGE_MODES: LocaleMode[] = ['system', 'zh-Hans', 'zh-Hant', 'en'];
 // 语言名一律用各语言自身书写，不随界面语言翻译。
@@ -64,31 +64,26 @@ let statusClearTimer: any = null;
 let initialLoadTimer: any = null;
 
 const DEFAULT_GOAL_VALUES: Record<PickerType, string> = {
-  sleep: '8',
   step: '8000',
   calorie: String(DEFAULT_CALORIE_GOAL_KCAL),
-  activity: '30',
-  collect: '30'
+  activity: '30'
 };
 
-const sleepTarget = ref(DEFAULT_GOAL_VALUES.sleep);
 const stepTarget = ref(DEFAULT_GOAL_VALUES.step);
 const calorieTarget = ref(DEFAULT_GOAL_VALUES.calorie);
 const activityDurationTarget = ref(DEFAULT_GOAL_VALUES.activity);
-const collectPeriodTarget = ref(DEFAULT_GOAL_VALUES.collect);
-
-const collectPeriodOptions = ['20', '30'];
+// Snapshot of values loaded from the server so saving only submits fields the
+// user actually changed (no untouched sleep/cycle fields).
+const initialGoalValues = ref<Record<PickerType, string>>({ ...DEFAULT_GOAL_VALUES });
 
 const calorieGoalRange = computed(() => getCalorieGoalRange(userStore.userInfo?.sex));
 const calorieGoalRangeText = computed(
   () => t('建议范围 {min}–{max} 千卡', { min: calorieGoalRange.value.min, max: calorieGoalRange.value.max })
 );
 const pickerOptions = computed<Record<PickerType, string[]>>(() => ({
-  sleep: ['5', '6', '7', '8', '9', '10', '11', '12'],
   step: ['4000', '6000', '8000', '10000', '12000', '15000', '20000'],
   calorie: buildCalorieGoalOptions(userStore.userInfo?.sex),
-  activity: ['15', '30', '45', '60', '90', '120'],
-  collect: collectPeriodOptions
+  activity: ['15', '30', '45', '60', '90', '120']
 }));
 
 const isBusy = computed(() => Boolean(busyText.value) || controller.isRestoringDevice.value || controller.isRefreshingBusinessData.value);
@@ -123,30 +118,6 @@ const toPositiveIntegerText = (value: unknown, fallback: string) => {
   return String(Math.round(numeric));
 };
 
-const toSleepHourText = (data: Record<string, any>) => {
-  const hourValue = getValueByKeys(data, ['sleepHour', 'sleep', 'sleepTarget', 'sleepHours', 'targetSleepHours']);
-  if (hourValue !== undefined) {
-    const numeric = Number(hourValue);
-    // Older data stored the sleep target in minutes (for example 480), even
-    // though the current user_goal.sleep field and UI both use hours.
-    if (Number.isFinite(numeric) && numeric > 24) {
-      return String(Math.max(1, Math.round(numeric / 60)));
-    }
-    return toPositiveIntegerText(hourValue, sleepTarget.value);
-  }
-  const minuteValue = getValueByKeys(data, ['sleepDuration', 'sleepDurationTarget', 'targetSleepMinutes']);
-  const minutes = Number(minuteValue);
-  if (Number.isFinite(minutes) && minutes > 0) return String(Math.max(1, Math.round(minutes / 60)));
-  return sleepTarget.value;
-};
-const toCollectPeriodText = (value: unknown, fallback = collectPeriodTarget.value) => {
-  let numeric = Number(value);
-  if (!Number.isFinite(numeric) || numeric <= 0) return fallback;
-  if (numeric > 120) numeric = Math.round(numeric / 60);
-  const normalizedMinutes = String(Math.round(numeric));
-  return collectPeriodOptions.includes(normalizedMinutes) ? normalizedMinutes : DEFAULT_GOAL_VALUES.collect;
-};
-
 const loadBoundInfo = async () => {
   try {
     const info = await getBindInfo();
@@ -160,7 +131,6 @@ const loadGoalInfo = async () => {
   try {
     const result = await getGoalInfo({}, { custom: { toast: false, catch: true } });
     const data = unwrapApiData(result);
-    sleepTarget.value = toSleepHourText(data);
     stepTarget.value = toPositiveIntegerText(getValueByKeys(data, ['step', 'stepTarget', 'targetStep', 'stepsTarget']), stepTarget.value);
     calorieTarget.value = String(
       normalizeCalorieGoalKcal(
@@ -173,41 +143,27 @@ const loadGoalInfo = async () => {
       getValueByKeys(data, ['motionTime', 'activityDurationTarget', 'targetActivityDuration', 'targetMotionTime', 'motionTimeTarget']),
       activityDurationTarget.value
     );
-    collectPeriodTarget.value = toCollectPeriodText(
-      getValueByKeys(data, [
-        'acquisitionCycle',
-        'acquisitionCycleMinutes',
-        'collectPeriodTarget',
-        'collectPeriodMinutes',
-        'collectPeriod',
-        'healthCollectPeriod'
-      ]),
-      collectPeriodTarget.value
-    );
-    const collectSeconds = Number(getValueByKeys(data, ['acquisitionCycleSeconds', 'collectPeriodSeconds', 'collect_period_seconds']));
-    if (Number.isFinite(collectSeconds) && collectSeconds > 0) {
-      collectPeriodTarget.value = toCollectPeriodText(collectSeconds);
-    }
+    initialGoalValues.value = {
+      step: stepTarget.value,
+      calorie: calorieTarget.value,
+      activity: activityDurationTarget.value
+    };
   } catch (error) {
     lastActionText.value = formatBleErrorMessage(error, '目标配置读取失败，请稍后重试');
   }
 };
 
 const getCurrentPickerValue = (type: PickerType) => {
-  if (type === 'sleep') return sleepTarget.value;
   if (type === 'step') return stepTarget.value;
   if (type === 'calorie') return calorieTarget.value;
-  if (type === 'activity') return activityDurationTarget.value;
-  return collectPeriodTarget.value;
+  return activityDurationTarget.value;
 };
 
 const setCurrentPickerValue = (type: PickerType, value: string) => {
   if (!value) return;
-  if (type === 'sleep') sleepTarget.value = value;
-  else if (type === 'step') stepTarget.value = value;
+  if (type === 'step') stepTarget.value = value;
   else if (type === 'calorie') calorieTarget.value = value;
-  else if (type === 'activity') activityDurationTarget.value = value;
-  else collectPeriodTarget.value = value;
+  else activityDurationTarget.value = value;
 };
 
 const getPickerOptionList = (type: PickerType) => {
@@ -236,58 +192,45 @@ const getGoalNumber = (value: string, fallback: string) => {
   return Number.isFinite(numeric) && numeric > 0 ? Math.round(numeric) : Number(fallback);
 };
 
-const buildGoalPayload = () => {
-  const sleepHour = getGoalNumber(sleepTarget.value, DEFAULT_GOAL_VALUES.sleep);
-  const step = getGoalNumber(stepTarget.value, DEFAULT_GOAL_VALUES.step);
-  const calorie = getGoalNumber(calorieTarget.value, DEFAULT_GOAL_VALUES.calorie);
-  const motionTime = getGoalNumber(activityDurationTarget.value, DEFAULT_GOAL_VALUES.activity);
-  const acquisitionCycle = getGoalNumber(collectPeriodTarget.value, DEFAULT_GOAL_VALUES.collect);
-
-  return {
-    sleep: sleepHour,
-    sleepHour,
-    step,
-    calorie,
-    motionTime,
-    acquisitionCycle
+const buildGoalPayload = (): UserGoalUpdatedPayload => {
+  // Only submit permitted activity goals that actually changed. Sleep target
+  // and acquisition cycle are not part of this release and must not be written.
+  const nextValues: Record<PickerType, number> = {
+    step: getGoalNumber(stepTarget.value, DEFAULT_GOAL_VALUES.step),
+    calorie: getGoalNumber(calorieTarget.value, DEFAULT_GOAL_VALUES.calorie),
+    activity: getGoalNumber(activityDurationTarget.value, DEFAULT_GOAL_VALUES.activity)
   };
-};
-
-const ensureDeviceReady = async () => {
-  if (controller.isReady.value) return true;
-  return controller.restoreLastBusinessDevice({ refreshAfterRestore: false });
-};
-
-const applyCollectPeriodToDevice = async () => {
-  const minutes = Number(collectPeriodTarget.value);
-  if (!Number.isFinite(minutes) || minutes <= 0) return;
-  if (!hasBoundRingIdentity(boundInfo.value) && !controller.isReady.value) return;
-  const ready = await ensureDeviceReady();
-  if (!ready) throw new Error('设备未连接，采集周期将在下次连接后生效');
-  await ringBle.sendCollectPeriodSettingCommand(minutes * 60);
+  const payload: UserGoalUpdatedPayload = {};
+  if (String(nextValues.step) !== String(initialGoalValues.value.step)) payload.step = nextValues.step;
+  if (String(nextValues.calorie) !== String(initialGoalValues.value.calorie)) payload.calorie = nextValues.calorie;
+  if (String(nextValues.activity) !== String(initialGoalValues.value.activity)) payload.motionTime = nextValues.activity;
+  return payload;
 };
 
 const handleOk = async () => {
   if (isSaving.value || isBusy.value) return;
+  const savedGoals = buildGoalPayload();
+  if (Object.keys(savedGoals).length === 0) {
+    lastActionText.value = t('目标未修改');
+    uni.showToast({ title: t('目标未修改'), icon: 'none' });
+    return;
+  }
   isSaving.value = true;
   busyText.value = t('保存中');
   lastActionText.value = '';
-  let collectWarning = '';
   try {
-    const savedGoals = buildGoalPayload() as UserGoalUpdatedPayload;
     await updateGoalInfo(savedGoals, { custom: { toast: false, catch: true } });
     // 保存接口成功后立即把本次确定值同步给仍在页面栈中的首页、活动页。
-    // 不等待各业务接口缓存刷新，避免返回后仍短暂显示旧目标。
     uni.$emit(USER_GOAL_UPDATED_EVENT, savedGoals);
-    try {
-      await applyCollectPeriodToDevice();
-    } catch (error) {
-      collectWarning = formatBleErrorMessage(error, '设备采集周期下发失败');
-    }
-    lastActionText.value = collectWarning ? t('目标已保存，{warning}', { warning: collectWarning }) : t('目标已保存');
-    clearStatusLater(collectWarning ? 4200 : 2600);
+    initialGoalValues.value = {
+      step: String(getGoalNumber(stepTarget.value, DEFAULT_GOAL_VALUES.step)),
+      calorie: String(getGoalNumber(calorieTarget.value, DEFAULT_GOAL_VALUES.calorie)),
+      activity: String(getGoalNumber(activityDurationTarget.value, DEFAULT_GOAL_VALUES.activity))
+    };
+    lastActionText.value = t('目标已保存');
+    clearStatusLater(2600);
     uni.showToast({
-      title: collectWarning ? t('目标已保存') : t('保存成功'),
+      title: t('保存成功'),
       icon: 'success'
     });
   } catch (error) {
@@ -349,19 +292,6 @@ onUnmounted(() => {
     <view>
       <view class="mb-50 fs-36 pl-40 pr-40 mb-50">{{ t('设置目标') }}</view>
       <view>
-        <picker v-if="false" mode="selector" :header-text="t('睡眠时长')" :range="getPickerOptionList('sleep')" :value="getPickerIndex('sleep')" @change="onPickerChange('sleep', $event)">
-          <view class="bg-white p-40 r-50 flex jc-between ai-center mb-30 fs-36">
-            <view style="width: 50%">
-              <text>{{ t('睡眠时长') }}</text>
-              <text class="t-979797 fs-24">{{ t('（小时）') }}</text>
-            </view>
-            <view class="flex ai-center">
-              <text class="mr-20">{{ sleepTarget || t('请选择') }}</text>
-              <uv-icon name="arrow-right" color="#010101" size="14"></uv-icon>
-            </view>
-          </view>
-        </picker>
-
         <picker mode="selector" :header-text="t('步数目标')" :range="getPickerOptionList('step')" :value="getPickerIndex('step')" @change="onPickerChange('step', $event)">
           <view class="bg-white p-40 r-50 flex jc-between ai-center mb-30 fs-36">
             <view style="width: 50%">
@@ -401,18 +331,6 @@ onUnmounted(() => {
           </view>
         </picker>
 
-        <picker mode="selector" :header-text="t('设备采集周期')" :range="getPickerOptionList('collect')" :value="getPickerIndex('collect')" @change="onPickerChange('collect', $event)">
-          <view class="bg-white p-40 r-50 flex jc-between ai-center mb-30 fs-36">
-            <view style="width: 80%">
-              <text>{{ t('设备采集周期') }}</text>
-              <text class="t-979797 fs-24">{{ t('（分钟）') }}</text>
-            </view>
-            <view class="flex ai-center">
-              <text class="mr-20">{{ collectPeriodTarget || t('请选择') }}</text>
-              <uv-icon name="arrow-right" color="#010101" size="14"></uv-icon>
-            </view>
-          </view>
-        </picker>
       </view>
     </view>
 

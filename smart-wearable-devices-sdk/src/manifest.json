@@ -2,8 +2,8 @@
     "name" : "qkeer-ring",
     "appid" : "__UNI__31A4F95",
     "description" : "qkeer ring app",
-    "versionName" : "1.0.5",
-    "versionCode" : "16",
+    "versionName" : "1.0.6",
+    "versionCode" : "17",
     "transformPx" : false,
     "vueVersion" : "3",
     "mp-weixin" : {
@@ -70,11 +70,11 @@
                 "plistcmds" : [ "<key>ITSAppUsesNonExemptEncryption</key><false/>" ],
                 "UIBackgroundModes" : [ "bluetooth-central" ],
                 "privacyDescription" : {
-                    "NSBluetoothAlwaysUsageDescription" : "用于搜索并连接智能戒指，同步步数、心率、血氧、睡眠等日常记录数据",
-                    "NSBluetoothPeripheralUsageDescription" : "用于与智能戒指保持连接并同步日常记录数据",
-                    "NSPhotoLibraryUsageDescription" : "用于选择头像、反馈图片和戒号识别照片",
-                    "NSPhotoLibraryAddUsageDescription" : "用于保存客服二维码到相册",
-                    "NSCameraUsageDescription" : "用于拍摄头像、反馈图片和戒号识别照片"
+                    "NSBluetoothAlwaysUsageDescription" : "用于搜索并连接你的智能戒指，将步数和活动记录同步到你的账号。",
+                    "NSBluetoothPeripheralUsageDescription" : "用于与你的智能戒指保持连接并同步步数和活动记录。",
+                    "NSPhotoLibraryUsageDescription" : "用于在你主动选取头像或提交反馈图片时使用相册。",
+                    "NSPhotoLibraryAddUsageDescription" : "用于在你主动保存客服二维码时写入相册。",
+                    "NSCameraUsageDescription" : "用于在你主动扫描戒指二维码、拍摄头像或提交反馈图片时使用相机。"
                 }
             },
             "icons" : {

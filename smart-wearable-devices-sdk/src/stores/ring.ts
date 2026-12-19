@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia';
+import { sanitizeActivityLocalRecord } from '@/utils/activityDataPolicy';
 import { reportReceivedBatteryLog } from '@/utils/deviceBatteryLog';
 import { writeBatteryDisplayCache } from '@/utils/batteryCache';
 import { computed, ref, shallowRef, watch } from 'vue';
@@ -589,13 +590,19 @@ export const useRingStore = defineStore('ring', () => {
     });
   };
 
+  const sanitizeHistoryRecords = (records: RingHistoricalRecord[]) =>
+    (Array.isArray(records) ? records : [])
+      .map((record) => sanitizeActivityLocalRecord(record as Record<string, any>))
+      .filter((record): record is RingHistoricalRecord => Boolean(record));
+
   const appendHistoryRecords = (records: RingHistoricalRecord[]) => {
-    historyRecords.value = mergeHistoryRecords(historyRecords.value, records);
-    localData.value = mergeHistoryRecords(localData.value, records);
+    const safeRecords = sanitizeHistoryRecords(records);
+    historyRecords.value = mergeHistoryRecords(historyRecords.value, safeRecords);
+    localData.value = mergeHistoryRecords(localData.value, safeRecords);
   };
 
   const setLocalData = (records: RingHistoricalRecord[]) => {
-    localData.value = records;
+    localData.value = sanitizeHistoryRecords(records);
   };
 
   const setNormalMac = (mac: string) => {
@@ -652,7 +659,9 @@ export const useRingStore = defineStore('ring', () => {
           ? localData.value.filter((record) => getNormalizedHistoryRecordDataType(record) !== resetDataType)
           : [];
       } else if (Array.isArray(parsed.records)) {
-        const records = parsed.records.map((record) => withHistoryRecordContext(record, parsed));
+        const records = parsed.records
+          .map((record) => sanitizeActivityLocalRecord(withHistoryRecordContext(record, parsed) as Record<string, any>))
+          .filter((record): record is RingHistoricalRecord => Boolean(record));
         localData.value = mergeHistoryRecords(localData.value, records);
       }
     }
@@ -660,7 +669,9 @@ export const useRingStore = defineStore('ring', () => {
     if (parsed.type === 'rw_upload_file') {
       const source = parsed as Record<string, any>;
       const uploadRecords = Array.isArray(source.records) && source.records.length > 0 ? source.records : [source];
-      const records = uploadRecords.map((record) => withRwUploadFileRecordContext(record as RingHistoricalRecord, parsed));
+      const records = uploadRecords
+        .map((record) => sanitizeActivityLocalRecord(withRwUploadFileRecordContext(record as RingHistoricalRecord, parsed) as Record<string, any>))
+        .filter((record): record is RingHistoricalRecord => Boolean(record));
       localData.value = mergeHistoryRecords(localData.value, records);
     }
 

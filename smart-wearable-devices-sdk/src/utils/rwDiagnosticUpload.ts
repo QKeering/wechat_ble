@@ -1,5 +1,6 @@
 import { getApiBase } from '@/utils/apiBase';
 import { getFullUrl } from '@/utils/utils.js';
+import { sanitizeDiagnosticDetails } from '@/utils/activityDataPolicy';
 
 export interface RwDiagnosticUploadEntry {
   id?: number;
@@ -54,7 +55,15 @@ const readQueue = (): RwDiagnosticUploadEntry[] => {
   if (queueCache) return queueCache;
   try {
     const raw = uni.getStorageSync?.(QUEUE_STORAGE_KEY);
-    queueCache = Array.isArray(raw) ? raw.filter((item) => item && typeof item === 'object').slice(-MAX_QUEUE_COUNT) : [];
+    queueCache = Array.isArray(raw)
+      ? raw
+          .filter((item) => item && typeof item === 'object')
+          .slice(-MAX_QUEUE_COUNT)
+          .map((item) => {
+            const { deviceId: _deviceId, userId: _userId, ...rest } = item as Record<string, any>;
+            return { ...rest, details: sanitizeDiagnosticDetails(item.details) } as RwDiagnosticUploadEntry;
+          })
+      : [];
   } catch {
     queueCache = [];
   }
@@ -136,28 +145,6 @@ const pickBuildTag = (entry: RwDiagnosticUploadEntry) => {
   return details?.buildTag || details?.snapshot?.buildTag;
 };
 
-const pickDeviceId = (entry: RwDiagnosticUploadEntry) => {
-  if (entry.deviceId) return entry.deviceId;
-  const details = parseDetails(entry.details);
-  return (
-    details?.deviceId ||
-    details?.deviceMac ||
-    details?.mac ||
-    details?.snapshot?.deviceId ||
-    details?.snapshot?.deviceMac ||
-    details?.snapshot?.currentDevice?.deviceId ||
-    details?.snapshot?.storeDevice?.deviceId ||
-    details?.snapshot?.userDevice?.deviceId
-  );
-};
-
-const pickUserId = (entry: RwDiagnosticUploadEntry) => {
-  if (typeof entry.userId === 'number' && Number.isFinite(entry.userId)) return entry.userId;
-  const details = parseDetails(entry.details);
-  const value = Number(details?.userId ?? details?.snapshot?.userId ?? details?.snapshot?.userInfo?.id);
-  return Number.isFinite(value) && value > 0 ? value : undefined;
-};
-
 const normalizeUploadEntry = (entry: RwDiagnosticUploadEntry): RwDiagnosticUploadEntry => {
   const id = typeof entry.id === 'number' ? entry.id : Date.now() * 1000 + Math.floor(Math.random() * 1000);
   const sessionId = entry.sessionId || getRwDiagnosticUploadSessionId();
@@ -169,10 +156,8 @@ const normalizeUploadEntry = (entry: RwDiagnosticUploadEntry): RwDiagnosticUploa
     time: entry.time ? String(entry.time) : undefined,
     source: String(entry.source || 'RW').slice(0, 64),
     event: String(entry.event || 'log').slice(0, 128),
-    details: entry.details ?? '',
+    details: sanitizeDiagnosticDetails(entry.details ?? ''),
     buildTag: pickBuildTag(entry),
-    deviceId: pickDeviceId(entry),
-    userId: pickUserId(entry),
     sessionId,
     noisy: entry.noisy === true
   };

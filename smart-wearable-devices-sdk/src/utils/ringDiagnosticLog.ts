@@ -1,7 +1,9 @@
 import { enqueueRwDiagnosticUpload } from '@/utils/rwDiagnosticUpload';
 import { QKEER_BUILD_INFO, QKEER_BUILD_TAG } from '@/utils/buildInfo';
+import { sanitizeDiagnosticDetails } from '@/utils/activityDataPolicy';
 
 export const RING_DIAGNOSTIC_LOG_STORAGE_KEY = 'qkeer:ring-diagnostic-logs';
+export const RW_DIAGNOSTIC_BUILD_TAG = 'rw-visible-build-tag-20260720-2048';
 export const RING_DIAGNOSTIC_VERBOSE_STORAGE_KEY = 'qkeer:ring-diagnostic-verbose';
 const RING_DIAGNOSTIC_LOG_MAX_COUNT = 180;
 const RING_DIAGNOSTIC_LOG_MAX_DETAILS_LENGTH = 1200;
@@ -281,7 +283,10 @@ const readDiagnosticLogCache = () => {
   try {
     const raw = uni.getStorageSync?.(RING_DIAGNOSTIC_LOG_STORAGE_KEY);
     diagnosticLogCache = Array.isArray(raw)
-      ? raw.filter((item): item is RingDiagnosticLogEntry => Boolean(item && typeof item === 'object')).slice(-RING_DIAGNOSTIC_LOG_MAX_COUNT)
+      ? raw
+          .filter((item): item is RingDiagnosticLogEntry => Boolean(item && typeof item === 'object'))
+          .slice(-RING_DIAGNOSTIC_LOG_MAX_COUNT)
+          .map((item) => ({ ...item, details: String(sanitizeDiagnosticDetails(typeof item.details === 'string' ? item.details : item.details) ?? '') }))
       : [];
   } catch {
     diagnosticLogCache = [];
@@ -327,7 +332,10 @@ export const appendRingDiagnosticLog = (source: string, event: string, details?:
   if (isRingDiagnosticNodeRuntime()) return;
   try {
     if (shouldHideDiagnosticLogByDefault(event)) return;
-    const sampled = sampleDiagnosticLog(source, event, details);
+    // Activity-only release: strip samples, raw frames and sensor values
+    // before any log is stored locally or queued for upload.
+    const safeDetails = sanitizeDiagnosticDetails(details);
+    const sampled = sampleDiagnosticLog(source, event, safeDetails);
     if (!sampled.keep) return;
     const logs = readDiagnosticLogCache();
     const versionedDetails =

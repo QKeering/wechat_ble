@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useAppearancePage } from '@/appearance/useAppearance';
 import { useDisplayPreferences } from '@/appearance/displayPreferences';
 import V13Header from '@/appearance/V13Header.vue';
@@ -47,6 +47,48 @@ const showToast = (title) => {
   });
 };
 const getErrorMessage = (error, fallback) => formatBleErrorMessage(error, fallback);
+
+// Supported registration regions for the three-store release: mainland China,
+// Hong Kong and the United States. Both getPhoneCode and phoneLogin must send
+// the exact same normalized number for a given region.
+const PHONE_REGIONS = [
+  { code: '86', label: '+86', localLength: 11, pattern: /^1[3-9]\d{9}$/ },
+  { code: '852', label: '+852', localLength: 8, pattern: /^[4-9]\d{7}$/ },
+  { code: '1', label: '+1', localLength: 10, pattern: /^[2-9]\d{2}[2-9]\d{6}$/ }
+];
+const countryRegionIndex = ref(0);
+const phoneRegions = PHONE_REGIONS;
+const countryRegionLabels = PHONE_REGIONS.map((region) => region.label);
+const currentPhoneRegion = computed(() => PHONE_REGIONS[countryRegionIndex.value] || PHONE_REGIONS[0]);
+const currentCountryLabel = computed(() => currentPhoneRegion.value.label);
+const phoneMaxLength = computed(() => currentPhoneRegion.value.localLength);
+const onCountryRegionChange = (event) => {
+  const index = Number(event?.detail?.value);
+  if (Number.isInteger(index) && index >= 0 && index < PHONE_REGIONS.length) {
+    countryRegionIndex.value = index;
+    loginError.value = '';
+  }
+};
+
+/** Parse user input into the region's local digits (accepts a pasted country prefix). */
+const getLocalPhoneDigits = (region, value) => {
+  let digits = String(value || '').replace(/\D/g, '');
+  if (digits.startsWith(region.code) && digits.length === region.code.length + region.localLength) {
+    digits = digits.slice(region.code.length);
+  }
+  return digits;
+};
+
+const validatePhoneForRegion = (region, value) => {
+  const localDigits = getLocalPhoneDigits(region, value);
+  return region.pattern.test(localDigits);
+};
+
+/** API format: keep plain 11 digits for +86 to stay compatible with existing mainland accounts. */
+const normalizePhoneForApi = (region, value) => {
+  const localDigits = getLocalPhoneDigits(region, value);
+  return region.code === '86' ? localDigits : `${region.code}${localDigits}`;
+};
 const getCode = async () => {
   if(sendingCode.value||isLoggingIn.value)return;
   // 校验手机号
@@ -66,7 +108,7 @@ const getCode = async () => {
     try {
       await getPhoneCode(
         {
-          phone: phone.value
+          phone: normalizePhoneForApi(currentPhoneRegion.value, phone.value)
         },
         {
           custom: {
@@ -115,7 +157,7 @@ const handlePhoneLogin = async () => {
     showToast(t('请先同意用户协议'));
     return;
   }
-  const loginPhone=String(phone.value).trim(),loginCode=String(code.value);
+  const loginPhone=normalizePhoneForApi(currentPhoneRegion.value, phone.value),loginCode=String(code.value);
   let loginApplied=false;
   isLoggingIn.value = true;
   try {
@@ -141,7 +183,7 @@ const handlePhoneLogin = async () => {
       title: t('登录成功'),
       icon: 'success'
     });
-    const lotteryReturn=uni.getStorageSync('qkeer-lottery-return');if(lotteryReturn&&/^[a-f0-9]{32}$/.test(lotteryReturn.id)&&Date.now()-lotteryReturn.at<1800000){uni.removeStorageSync('qkeer-lottery-return');uni.reLaunch({url:'/pagesA/mines/activity-lottery?id='+lotteryReturn.id});return;}if(isV13.value){await returnAfterLogin();return;}
+    if(isV13.value){await returnAfterLogin();return;}
     uni.switchTab({
       url: '/pages/awareness/awareness'
     });
@@ -159,8 +201,7 @@ const handlePhoneLogin = async () => {
  */
 const validatePhoneNumber = (phone) => {
   if (!phone || typeof phone === 'boolean') return false;
-  const str = String(phone).trim();
-  return /^1[3-9]\d{9}$/.test(str);
+  return validatePhoneForRegion(currentPhoneRegion.value, phone);
 };
 
 const leftClick = () => {
@@ -185,9 +226,14 @@ const leftClick = () => {
         <view>
           <text v-if="isV13" class="account-label">{{ t('手机号') }}</text>
           <view class="form-row flex ai-center r-50 bg-white p-40">
-            <view v-if="!isV13" class="country-code fs-36">+86</view>
-            <view v-if="!isV13" class="ml-30 mr-30">|</view>
-            <input v-model="phone" :disabled="isLoggingIn || sendingCode" type="number" :placeholder="t('请输入手机号')" class="input-phone flex-1 fs-36" :maxlength="11" />
+            <picker mode="selector" :range="countryRegionLabels" :value="countryRegionIndex" @change="onCountryRegionChange">
+              <view class="country-code-picker flex ai-center">
+                <text class="country-code fs-36">{{ currentCountryLabel }}</text>
+                <uv-icon name="arrow-down" size="12" color="#222222"></uv-icon>
+              </view>
+            </picker>
+            <view class="ml-30 mr-30">|</view>
+            <input v-model="phone" :disabled="isLoggingIn || sendingCode" type="number" :placeholder="t('请输入手机号')" class="input-phone flex-1 fs-36" :maxlength="phoneMaxLength" />
           </view>
           <text v-if="isV13" class="account-label">{{ t('验证码') }}</text>
           <view class="form-row flex ai-center r-50 bg-white p-40 mt-50">
@@ -245,6 +291,11 @@ const leftClick = () => {
 <style lang="scss" scoped>
 .form-row {
   border: 2rpx solid #2e70fc;
+}
+
+.country-code-picker {
+  min-height: 44px;
+  flex-shrink: 0;
 }
 
 .agreement-row {

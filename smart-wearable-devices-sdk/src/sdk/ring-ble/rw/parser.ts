@@ -883,22 +883,22 @@ function parseLegacyCompatLocalDataFrame(frameId: number, data: Uint8Array, raw:
       rrIntervals.push((data[rrStart + index * 2] || 0) | ((data[rrStart + index * 2 + 1] || 0) << 8));
     }
 
+    // Activity-only release: discard mixed-packet sensor fields at decode.
+    void heartRate;
+    void spo2;
+    void hrv;
+    void stress;
+    void temperature;
+    void sleepType;
+    void perfusion;
+    void rrIntervals;
     records.push({
       seq,
       unixTime,
       timestamp: new Date(unixTime * 1000).toLocaleString(),
       recordTime: formatLegacyCompatRecordTime(unixTime * 1000),
       stepCount,
-      heartRate: heartRate > 0 ? heartRate : null,
-      spo2: normalizeRwBloodOxygenValue(spo2),
-      hrv: hrv > 0 ? hrv : null,
-      stress: stress >= 0 && stress <= 100 ? stress : null,
-      temperature,
-      activityLevel,
-      sleepType,
-      perfusion: perfusion > 0 ? perfusion : null,
-      rrCount,
-      rrIntervals
+      activityLevel
     });
 
     offset += 21 + rrCount * 2;

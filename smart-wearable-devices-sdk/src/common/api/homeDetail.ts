@@ -24,6 +24,7 @@
 import type { HttpRequestConfig } from '@/uni_modules/uv-ui-tools/libs/luch-request/index';
 import type { RingRawHistoryFrame } from '@/api/ringDevice';
 import { getFullUrl } from '@/utils/utils.js';
+import { sanitizeActivitySubmitRecords } from '@/utils/activityDataPolicy';
 // 钃濈墮娴嬮噺瀹屾彁浜ゆ暟鎹帴鍙?
 type SubmitDataRequestConfig = HttpRequestConfig & {
   timeout?: number;
@@ -78,6 +79,12 @@ const buildSubmitDataError = (payload: Record<string, any>) => ({
 });
 
 export const submitData = (params: submitDataType, config: SubmitDataRequestConfig = {}) => {
+  // Last choke point before the network: activity-only release must never send
+  // sensor/vital fields even if an older caller or queued payload still has them.
+  const rawDataList = Array.isArray((params as any)?.dataList) ? ((params as any).dataList as Array<Record<string, any>>) : null;
+  const safeParams = rawDataList
+    ? ({ ...(params as any), dataList: sanitizeActivitySubmitRecords(rawDataList) } as submitDataType)
+    : params;
   return new Promise((resolve, reject) => {
     const timeout = Number(config.timeout || 10000);
     let requestTask: { abort?: () => void } | null = null;
@@ -99,12 +106,12 @@ export const submitData = (params: submitDataType, config: SubmitDataRequestConf
     notifyTiming('before-request', {
       url: DATA_SYNC_URL,
       method: 'POST',
-      dataCount: Array.isArray((params as any)?.dataList) ? (params as any).dataList.length : undefined
+      dataCount: Array.isArray((safeParams as any)?.dataList) ? (safeParams as any).dataList.length : undefined
     });
     requestTask = uni.request({
       url: getFullUrl(DATA_SYNC_URL),
       method: 'POST',
-      data: params,
+      data: safeParams,
       timeout,
       header: buildSubmitDataHeaders(config),
       success: (response: any) => {
@@ -214,17 +221,19 @@ const isRawEnqueueUnsupportedResponse = (response: unknown) => {
   return code === 404 || code === 405;
 };
 
-export const submitRingHistoryRawFrames = async (params: RingHistoryRawFramesSubmitParams, config: HttpRequestConfig = {}) => {
-  const requestConfig = buildSilentRawUploadConfig(config);
-  try {
-    const response = await (uni as any).$uv.http.post('/app/data/rawHistory/enqueue', params, requestConfig);
-    if (isRawEnqueueUnsupportedResponse(response)) {
-      throw new Error('raw enqueue api unsupported');
-    }
-    return response;
-  } catch (error) {
-    return (uni as any).$uv.http.post('/app/data/rawHistory/upload', params, requestConfig);
-  }
+export const submitRingHistoryRawFrames = async (
+  params: RingHistoryRawFramesSubmitParams,
+  config: HttpRequestConfig = {}
+): Promise<unknown> => {
+  // Activity-only release: mixed raw history frames are disabled. They can
+  // contain vitals and previously bypassed dataList filtering. Do not send.
+  void params;
+  void config;
+  return {
+    code: 200,
+    msg: 'raw history upload disabled for activity-only release',
+    data: { skipped: true, rawStatus: 'none', rawFrameCount: 0 }
+  };
 };
 
 export type RingHistoryRawRepairParams = {
@@ -234,8 +243,11 @@ export type RingHistoryRawRepairParams = {
   clearExisting?: boolean;
 };
 
-export const repairRingHistoryRawToday = (params: RingHistoryRawRepairParams, config = {}) => {
-  return (uni as any).$uv.http.post('/app/data/rawHistory/repairToday', params, config);
+export const repairRingHistoryRawToday = async (params: RingHistoryRawRepairParams, config = {}) => {
+  // Raw history repair is disabled together with raw frame upload.
+  void params;
+  void config;
+  return { code: 200, msg: 'raw history disabled', data: { skipped: true } };
 };
 
 export type RingHistoryCoverageParams = {

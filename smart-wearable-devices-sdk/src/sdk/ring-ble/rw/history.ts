@@ -2,6 +2,7 @@ import type { LegacyRingAdapter, LegacyReadLocalDataOptions } from '../legacy/ad
 import type { RingParsedData } from '../types';
 import { getRwDiagnosticCommandLock } from '@/utils/rwDiagnosticCommandLock';
 import { enqueueRwDiagnosticUpload } from '@/utils/rwDiagnosticUpload';
+import { sanitizeDiagnosticDetails } from '@/utils/activityDataPolicy';
 import {
   buildRwDeleteHealthDataCommand,
   buildRwQkeerV2HistoryListCommand,
@@ -1994,7 +1995,7 @@ const appendRwHistoryDiagnosticLog = (event: string, details?: unknown) => {
       time: formatRwHistoryDiagnosticTime(),
       source: 'RW HISTORY',
       event,
-      details: normalizeRwHistoryDiagnosticDetails(details)
+      details: normalizeRwHistoryDiagnosticDetails(sanitizeDiagnosticDetails(details))
     };
     logs.push(entry);
     uniRuntime.setStorageSync(RING_DIAGNOSTIC_LOG_STORAGE_KEY, logs.slice(-RING_DIAGNOSTIC_LOG_MAX_COUNT));

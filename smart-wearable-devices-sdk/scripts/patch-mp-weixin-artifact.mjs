@@ -65,16 +65,16 @@ exports.sanitizeMetricChartData = sanitizeMetricChartData;
 exports.withMetricDetailFallback = withMetricDetailFallback;
 `;
 
-if (!existsSync(vitalSignsDetailDir)) {
-  throw new Error(`mp-weixin vital detail dir is missing: ${vitalSignsDetailDir}`);
+if (existsSync(vitalSignsDetailDir)) {
+  mkdirSync(dirname(metricFallbackPath), { recursive: true });
+  // This generated file bypasses Vite. Keep it on the same syntax target as
+  // release bundles when DevTools' second ES6/Babel conversion is disabled.
+  writeFileSync(metricFallbackPath, transformSync(metricFallbackSource, {
+    target: 'es2015', minify: true, legalComments: 'none'
+  }).code, 'utf8');
+} else {
+  console.log(`skip vital metric fallback: ${vitalSignsDetailDir} is not part of this release`);
 }
-
-mkdirSync(dirname(metricFallbackPath), { recursive: true });
-// This generated file bypasses Vite. Keep it on the same syntax target as
-// release bundles when DevTools' second ES6/Babel conversion is disabled.
-writeFileSync(metricFallbackPath, transformSync(metricFallbackSource, {
-  target: 'es2015', minify: true, legalComments: 'none'
-}).code, 'utf8');
 
 // Preserve source assets for development, but keep unreferenced files out of
 // the generated mini-program package.
@@ -122,20 +122,23 @@ for (const unusedPath of unusedArtifactPaths) {
   }
 }
 
-console.log(`patched mp-weixin artifact: ${metricFallbackPath}`);
+if (existsSync(metricFallbackPath)) console.log(`patched mp-weixin artifact: ${metricFallbackPath}`);
 
 // The ring-size demonstration is only used after the mines subpackage loads.
 // Keep its bytes out of the main package; the image contents are unchanged.
 const sharedAssetsPath = join(distRoot, 'common', 'assets.js');
-let sharedAssets = readFileSync(sharedAssetsPath, 'utf8');
-for (const filename of readdirSync(join(distRoot, 'assets')).filter(name => /^(ring-size-photo-card-example\..+\.jpg|xiaoqing-identity\..+\.png)$/.test(name))) {
-  const originalPath = join(distRoot, 'assets', filename);
-  const targetDir = join(distRoot, 'pagesA', 'mines', 'assets');
-  mkdirSync(targetDir, { recursive: true });
-  sharedAssets = sharedAssets.replaceAll(`/assets/${filename}`, `/pagesA/mines/assets/${filename}`);
-  renameSync(originalPath, join(targetDir, filename));
+const sharedAssetsDir = join(distRoot, 'assets');
+if (existsSync(sharedAssetsPath) && existsSync(sharedAssetsDir)) {
+  let sharedAssets = readFileSync(sharedAssetsPath, 'utf8');
+  for (const filename of readdirSync(sharedAssetsDir).filter(name => /^(ring-size-photo-card-example\..+\.jpg|xiaoqing-identity\..+\.png)$/.test(name))) {
+    const originalPath = join(sharedAssetsDir, filename);
+    const targetDir = join(distRoot, 'pagesA', 'mines', 'assets');
+    mkdirSync(targetDir, { recursive: true });
+    sharedAssets = sharedAssets.replaceAll(`/assets/${filename}`, `/pagesA/mines/assets/${filename}`);
+    renameSync(originalPath, join(targetDir, filename));
+  }
+  writeFileSync(sharedAssetsPath, sharedAssets, 'utf8');
 }
-writeFileSync(sharedAssetsPath, sharedAssets, 'utf8');
 
 // Critical brand images must not depend on compiler-assigned render field slots.
 for (const [relative, marker, asset] of [
@@ -143,7 +146,9 @@ for (const [relative, marker, asset] of [
  ['appearance/V13Mine.wxml','v13-mine__ring-image','/static/images/mine/logo3.png'],
  ['pages/awareness/aiLab.wxml','mode="aspectFit"','/static/images/ai-health-agent-blue.png']
 ]) {
- const file=join(distRoot,relative),source=readFileSync(file,'utf8');
+ const file=join(distRoot,relative);
+ if(!existsSync(file)) continue;
+ const source=readFileSync(file,'utf8');
  let changed=false;
  const output=source.replace(/<image\b[^>]*>/g,tag=>{
   if(!tag.includes(marker))return tag;

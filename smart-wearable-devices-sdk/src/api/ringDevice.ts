@@ -1,4 +1,5 @@
 import type { RingBindPayload, RingBoundDevice, RingHistoricalRecord, RingParsedData, RingUnbindPayload } from '@/sdk/ring-ble';
+import { sanitizeActivityLocalRecord } from '@/utils/activityDataPolicy';
 
 const BOUND_RING_KEY = 'qkeer:bound-ring-device';
 const RING_HISTORY_KEY = 'qkeer:ring-history-records';
@@ -220,18 +221,21 @@ export const uploadRingHistoryRecords = async (records: RingHistoricalRecord[], 
   const keyedHistory = new Map<string, RingHistoricalRecord>();
 
   for (const record of history) {
-    keyedHistory.set(getHistoryRecordKey(record), record);
+    const safeRecord = sanitizeActivityLocalRecord(record as Record<string, any>);
+    if (safeRecord) keyedHistory.set(getHistoryRecordKey(safeRecord as RingHistoricalRecord), safeRecord as RingHistoricalRecord);
   }
 
   for (const record of records) {
+    const safeRecord = sanitizeActivityLocalRecord(record as Record<string, any>);
+    if (!safeRecord) continue;
     const nextRecord = {
-      ...record,
-      advertis: record.advertis || parsedIdentity.advertis,
-      mac: record.mac || parsedIdentity.mac,
-      uniMacId: record.uniMacId || parsedIdentity.uniMacId,
-      deviceId: record.deviceId || parsedIdentity.deviceId,
-      sourceType: record.sourceType || sourceType,
-      protocol: record.protocol || protocol,
+      ...safeRecord,
+      advertis: safeRecord.advertis || parsedIdentity.advertis,
+      mac: safeRecord.mac || parsedIdentity.mac,
+      uniMacId: safeRecord.uniMacId || parsedIdentity.uniMacId,
+      deviceId: safeRecord.deviceId || parsedIdentity.deviceId,
+      sourceType: safeRecord.sourceType || sourceType,
+      protocol: safeRecord.protocol || protocol,
       uploadedAt
     };
     keyedHistory.set(getHistoryRecordKey(nextRecord), nextRecord);
@@ -246,65 +250,22 @@ export const uploadRingHistoryRecords = async (records: RingHistoricalRecord[], 
 };
 
 export const buildRingRawHistoryFrames = (
-  records: Array<RingHistoricalRecord | AnyRecord>,
-  parsed: (RingParsedData & AnyRecord) | AnyRecord | null | undefined,
-  forcedDeviceKey = ''
+  _records: Array<RingHistoricalRecord | AnyRecord>,
+  _parsed: (RingParsedData & AnyRecord) | AnyRecord | null | undefined,
+  _forcedDeviceKey = ''
 ): RingRawHistoryFrame[] => {
-  if (!parsed || typeof parsed !== 'object') return [];
-  const rawChunks = getParsedRawChunks(parsed as RingParsedData);
-  if (rawChunks.length === 0) return [];
-
-  const parsedIdentity = getParsedHistoryIdentity(parsed as RingParsedData);
-  const firstRecord = records[0] as RingHistoricalRecord | undefined;
-  const parsedProtocol = String(parsed.protocol || '').toLowerCase();
-  const parsedStableDeviceKey = normalizeRingIdentity(parsedIdentity.mac || parsedIdentity.uniMacId);
-  const parsedDeviceIdKey = parsedProtocol === 'rw' ? '' : normalizeRingIdentity(parsedIdentity.deviceId);
-  const rawFallbackIdentity =
-    parsedProtocol === 'rw'
-      ? String(forcedDeviceKey || parsedIdentity.mac || parsedIdentity.uniMacId || '').trim()
-      : String(forcedDeviceKey || parsedIdentity.mac || parsedIdentity.uniMacId || parsedIdentity.deviceId || '').trim();
-  const deviceKey =
-    normalizeRingIdentity(forcedDeviceKey) ||
-    parsedStableDeviceKey ||
-    parsedDeviceIdKey ||
-    (firstRecord ? getHistoryRecordDeviceKey(firstRecord) : '') ||
-    rawFallbackIdentity;
-  const recordTimes = (records as RingHistoricalRecord[])
-    .map(getHistoryRecordTime)
-    .filter((time) => time > 0)
-    .sort((left, right) => left - right);
-  const recordTimeStart = formatHistoryUnixTime(recordTimes[0]);
-  const recordTimeEnd = formatHistoryUnixTime(recordTimes[recordTimes.length - 1]);
-  const receivedAt = Date.now();
-
-  return rawChunks.map((raw, index) => {
-    const rawHex = bytesToHex(raw);
-    const protocol = String(parsed.protocol || '');
-    const sourceType = String(parsed.type || '');
-    const rawHash = hashRawHistoryFrame(`${deviceKey}:${protocol}:${sourceType}:${rawHex}`);
-    return {
-      deviceKey,
-      protocol: parsed.protocol,
-      sourceType: parsed.type,
-      status: parsed.status,
-      rawHex,
-      rawHash,
-      rawByteLength: raw.length,
-      receivedAt,
-      lastSeenAt: receivedAt,
-      seenCount: 1,
-      chunkIndex: index,
-      chunkCount: rawChunks.length,
-      recordCount: records.length,
-      totalNum: Number.isFinite(Number(parsed.totalNum)) ? Number(parsed.totalNum) : undefined,
-      maxSeq: Number.isFinite(Number(parsed.maxSeq)) ? Number(parsed.maxSeq) : undefined,
-      recordTimeStart,
-      recordTimeEnd
-    };
-  });
+  // Activity-only release: raw mixed frames (which include vitals) are never
+  // constructed, stored or uploaded. Keep the export for call-site stability.
+  return [];
 };
 
 const stageRingRawHistoryFrames = (records: RingHistoricalRecord[], parsed: RingParsedData) => {
+  // Raw frames are disabled; also purge any raw frames persisted by older builds.
+  try {
+    uni.removeStorageSync(RING_RAW_HISTORY_KEY);
+  } catch {
+    // Best effort cleanup of legacy raw frames.
+  }
   const rawFrames = buildRingRawHistoryFrames(records, parsed);
   if (rawFrames.length === 0) {
     return { rawStored: false, rawFrameCount: 0, rawStoredCount: 0 };

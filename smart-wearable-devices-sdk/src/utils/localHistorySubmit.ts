@@ -1,6 +1,7 @@
 import { submitData } from '@/common/api/homeDetail';
 import type { SyncData } from '@/types/api/homeDetail';
 import { formatMetricRecordTime, getMetricSubmitDeviceMac } from '@/utils/metricSubmit';
+import { sanitizeActivitySubmitRecord } from '@/utils/activityDataPolicy';
 
 type LocalHistoryRecord = Record<string, any>;
 
@@ -101,7 +102,7 @@ export const isLocalHistoryReadComplete = (packets: LocalHistoryRecord[] = []) =
 export const buildLocalHistorySubmitRecords = (
   records: LocalHistoryRecord[] = [],
   lastReadTimestamp = 0,
-  options: BuildLocalHistorySubmitOptions = {}
+  _options: BuildLocalHistorySubmitOptions = {}
 ): SyncData[] => {
   return records
     .filter((record) => {
@@ -109,31 +110,15 @@ export const buildLocalHistorySubmitRecords = (
       return !lastReadTimestamp || !unixTime || unixTime >= lastReadTimestamp;
     })
     .map((record) => {
-      const rrIntervals = getRecordValue(record, ['rrIntervals', 'rrintervals', 'ppg']);
-      const sleepState = getNumber(getRecordValue(record, ['sleepState', 'sleep_state', 'sleepType', 'sleep_type', 'sleepStage', 'stage']));
+      // Activity-only build: only steps, activity intensity and time may leave
+      // the phone; heart rate / SpO2 / HRV / stress / temperature / sleep and
+      // RR intervals are dropped here.
       const item: SyncData = {
         recordTime: formatHistoryRecordTime(record),
         stepCount: normalizePositiveNumber(getRecordValue(record, ['stepCount', 'steps', 'step']), 300000),
-        heartRate: normalizeRangeNumber(getRecordValue(record, ['heartRate', 'heart_rate', 'hr']), 25, 240),
-        hrv: normalizeRangeNumber(getRecordValue(record, ['hrv', 'heartRateVariability', 'heart_rate_variability']), 1, 300),
-        spo2: normalizeRangeNumber(getRecordValue(record, ['spo2', 'spO2', 'SPO2', 'bloodOxygen', 'blood_oxygen']), 70, 100),
-        temperature: normalizeRangeNumber(getRecordValue(record, ['temperature', 'bodyTemperature', 'body_temperature', 'skinTemperature']), 20, 45),
-        sleepState: sleepState && sleepState >= 1 && sleepState <= 5 ? sleepState : undefined,
-        motionIntensity: normalizeRangeNumber(getRecordValue(record, ['motionIntensity', 'motion_intensity', 'activityLevel', 'activity_level']), 0, 255),
-        perfusionIndex: normalizePositiveNumber(getRecordValue(record, ['perfusion', 'perfusionIndex', 'perfusion_index']), 1000),
-        rrIntervals: rrIntervals == null || rrIntervals === '' ? undefined : typeof rrIntervals === 'string' ? rrIntervals : JSON.stringify(rrIntervals)
+        motionIntensity: normalizeRangeNumber(getRecordValue(record, ['motionIntensity', 'motion_intensity', 'activityLevel', 'activity_level']), 0, 255)
       };
-
-      if (options.includeDeviceStress) {
-        item.stress = normalizeRangeNumber(getRecordValue(record, ['stress', 'stressIndex', 'pressure']), 0, 100);
-      }
-
-      Object.keys(item).forEach((key) => {
-        const value = (item as Record<string, unknown>)[key];
-        if (value === undefined || value === null || value === '') delete (item as Record<string, unknown>)[key];
-      });
-
-      return item;
+      return sanitizeActivitySubmitRecord(item) as SyncData;
     })
     .filter((record) => Boolean(record.recordTime && Object.keys(record).some((key) => key !== 'recordTime')));
 };

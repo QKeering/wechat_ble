@@ -1,63 +1,20 @@
 <script setup lang="ts">
-import { hasMeasuredHrv } from '@/homeDetail/vitalSignsHeartDetail/metricFallback';
-import { resolveStressSourceMode } from '@/utils/stressSource';
 import RecordDateCalendar from '@/components/RecordDateCalendar.vue';
-import V13Today from '@/appearance/V13Today.vue';
 import { useAppearancePage } from '@/appearance/useAppearance';
-import { getSleepGoalMinutes } from '@/utils/goalSettings';
-const { isV13 } = useAppearancePage();
-// ios-simple-2：首页仅保留活动卡片，睡眠、压力、生命体征、生理期等先隐藏。
-const SHOW_NON_ACTIVITY_MODULES = false;
-const openV13Body = () => uni.switchTab({ url: '/pages/health/health' });
-const openV13Mine = () => uni.switchTab({ url: '/pages/mine/mine' });
-import { ref, nextTick, onMounted, computed, watch } from 'vue';
-import { useI18n } from '@/i18n';
-import { onLoad, onShow, onReady, onHide, onPageScroll, onUnload, onPullDownRefresh } from '@dcloudio/uni-app';
+const { isV13 } = useAppearancePage();import { ref, nextTick, computed, watch } from 'vue';
+import { useI18n } from '@/i18n';import { onLoad, onShow, onHide, onPageScroll, onUnload, onPullDownRefresh } from '@dcloudio/uni-app';
 import { useUserStore } from '@/stores/user';
 import { useRingStore } from '@/stores';
-import { useRingBLE } from '@/composables/useRingBLE';
-import { getLatestHeartRateReading, getLatestSpo2Reading } from '@/composables/useRingMetricReadings';
-import { getDateInfo, getYesterday, getBeforeYesterday, getSleepDurationHours, getSleepDurationMinutes } from '@/utils/utils.js';
-import { chartOptionFirst, chartOptionSecound, chartOptionThird, vitalOption, relaxOption } from './echartOptions';
+import { useRingBLE } from '@/composables/useRingBLE';import { getDateInfo, getYesterday, getBeforeYesterday } from '@/utils/utils.js';import { chartOptionFirst, chartOptionThird } from './echartOptions';
 import { weightedSyncProgress } from './syncProgress';
-import { isSuspiciousRwSleepRecord } from '@/utils/sleepDataQuality';
-import {
-  getSleepOverview,
-  getMotionOverview,
-  getStressData,
-  getHeartRateDetail,
-  getBloodOxygenDetail,
-  getMotionSummary,
-  getStressSummary,
-  getVitalSign,
-  getBalanceScore,
-  getSystemRuleTypeDict,
-  getUserGirlHealthAll,
-  getGirlHealth
-} from '@/common/api/homeDetail';
-import type {
-  sleepOverview,
-  motionOverview,
-  stressDetail,
-  heartRateDetail,
-  motionSummary,
-  stressSummaryType,
-  vitalSignType,
-  Point,
-  balanceScoreType,
-  SyncData
-} from '@/types/api/homeDetail';
-import CustomSteps from '@/components/customSteps.vue';
-import ProgressBar from '@/components/progressBar.vue';
+import { isSuspiciousRwSleepRecord } from '@/utils/sleepDataQuality';import { getMotionOverview, getMotionSummary } from '@/common/api/homeDetail';import type { sleepOverview, motionOverview, stressDetail, motionSummary, vitalSignType, balanceScoreType, SyncData } from '@/types/api/homeDetail';
 import { finalizeDataSyncSummary, submitData, submitRingHistoryRawFrames, getRingHistoryCoverage } from '@/common/api/homeDetail';
-import { buildRingRawHistoryFrames } from '@/api/ringDevice';
-import { bind, unbind, getBindInfo } from '@/common/api/device';
+import { buildRingRawHistoryFrames } from '@/api/ringDevice';import { getBindInfo } from '@/common/api/device';
 import { getGoalInfo } from '@/common/api/user';
 import DetailInfo from '@/components/DetailInfo.vue';
 import { usePopupFixer } from '@/hooks/usePopupFixer';
 import { formatBleErrorMessage } from '@/utils/bleError';
 import { isForegroundLinkVerificationPending } from '@/utils/foregroundLinkGate';
-import { normalizeHealthText } from '@/utils/healthText';
 import {
   normalizeSleepScore,
   SLEEP_OVERVIEW_UPDATED_EVENT,
@@ -67,17 +24,13 @@ import {
   HEALTH_METRICS_RECORDED_EVENT,
   readHealthMetricsRecordedAt,
   type HealthMetricsRecordedPayload
-} from '@/utils/healthMetricsRefresh';
-import { getStressLevelNumber, getStressScoreNumber, resolveStressDisplayStatus } from '@/utils/stressDisplay';
-import { clearFrontendRingBindingState, getBoundRingIdentity, hasBoundRingIdentity } from '@/utils/ringBinding';
+} from '@/utils/healthMetricsRefresh';import { clearFrontendRingBindingState, hasBoundRingIdentity } from '@/utils/ringBinding';
 import { hasAnyRingCommunicationReady, hasRingCommunicationReady, isRingConnectionActive, isRingConnectionConnecting } from '@/utils/ringConnectionStatus';
 import { useRingBusinessHistoryPageSync } from '@/composables/useRingBusinessHistoryPageSync';
 import { useUnifiedBatteryDisplay } from '@/composables/useUnifiedBatteryDisplay';
-import { appendRingDiagnosticLog, RW_DIAGNOSTIC_BUILD_TAG } from '@/composables/useRwForegroundMeasurement';
+import { appendRingDiagnosticLog, RW_DIAGNOSTIC_BUILD_TAG } from '@/utils/ringDiagnosticLog';
 import { MOTION_CALORIE_DISPLAY_UNIT, normalizeMotionCalorieKcal } from '@/utils/motionCalorie';
-import { normalizeCalorieGoalKcal } from '@/utils/calorieGoal';
-import { formatBatteryStatusForDisplay, getRawBatteryPercent, isBatteryChargingLike } from '@/utils/batteryDisplay';
-import { readBatteryDisplayCache } from '@/utils/batteryCache';
+import { normalizeCalorieGoalKcal } from '@/utils/calorieGoal';import { getRawBatteryPercent, isBatteryChargingLike } from '@/utils/batteryDisplay';
 import { setRwDiagnosticBusinessUploadActive } from '@/utils/rwDiagnosticUpload';
 import { getAppForegroundSessionId } from '@/utils/appForegroundSession';
 import {
@@ -129,7 +82,6 @@ import {
   markUploadedRingHistorySubmitRecordsForDeviceAsync
 } from '@/composables/useRingHistoryUpload';
 import { getLegacyBleHistoryExclusiveSnapshot, resolveRingProtocol, type RwHistoryDataName } from '@/sdk/ring-ble';
-import { hasQKeerL19SeDevice } from '@/utils/deviceCapabilities';
 // import AiLab from './aiLab.vue'
 
 const { isPopupActive, fixedPageStyle } = usePopupFixer();
@@ -138,10 +90,6 @@ import echarts from '@/utils/echarts';
 
 const userStore = useUserStore();
 const ringStore = useRingStore();
-const isL19SeDevice = computed(() =>
-  hasQKeerL19SeDevice([ringBleDeviceInfo.value, ringStore.boundDevice, ringStore.deviceInfo, userStore.deviceInfo])
-);
-const isFemaleCycleSupported = computed(() => !isL19SeDevice.value);
 const unifiedBattery = useUnifiedBatteryDisplay(userStore, ringStore);
 const {
   initBluetooth,
@@ -170,30 +118,19 @@ const LEGACY_HOME_EMPTY_HISTORY_FALLBACK_TIMEOUT_MS = 5000;
 const LEGACY_HOME_EMPTY_HISTORY_FULL_FALLBACK_TIMEOUT_MS = 6000;
 const LEGACY_HOME_EMPTY_HISTORY_FULL_FALLBACK_SETTLE_MS = 400;
 const LEGACY_HOME_HISTORY_READ_WATCHDOG_EXTRA_MS = 5000;
-// 辅助业务（如女性健康）不能因为 BLE 后台同步让页面保持 1~2 秒的“未完成”状态。
-// 这里只做一次极短让步；仍在同步时由请求自身缓存/超时策略处理，不阻塞用户交互。
-const AWARENESS_AUXILIARY_SYNC_IDLE_INITIAL_DELAY_MS = 100;
-const AWARENESS_AUXILIARY_SYNC_IDLE_POLL_MS = 100;
-const AWARENESS_AUXILIARY_SYNC_IDLE_MAX_WAIT_MS = 400;
 const AWARENESS_FOREGROUND_SYNC_BUDGET_MS = 12000;
 // 0x36 终帧到达后给 Notify/Store 回调一个很短的落稳窗口，再只构建一次
 // 后台上传快照。该等待不占用前台“同步中”状态。
 const LEGACY_HOME_HISTORY_TERMINAL_UPLOAD_SETTLE_MS = 0;
 const RW_HOME_HISTORY_DATA_TYPES: RwHistoryDataName[] = [
   'lastData',
-  'sleepData',
-  'activity',
-  // 压力由后端根据已入库指标计算，首页不主动从设备采集 stress 历史。
-  'heartRate',
-  'bloodOxygen',
-  'hrv',
-  'bloodSugar',
-  'bloodPressure'
+  // Activity-only release: request only step/activity history. Mixed packets
+  // are stripped at the earliest decode step.
+  'activity'
 ];
 
 const sleepOverviewObj = ref<sleepOverview>();
 const sleepOverviewConfirmedDate = ref('');
-let sleepOverviewRequestSeq = 0;
 const sleepOverviewDateCache = new Map<string, sleepOverview>();
 const SLEEP_OVERVIEW_DATE_CACHE_LIMIT = 7;
 const rememberSleepOverviewForDate = (date: string, overview: sleepOverview) => {
@@ -207,24 +144,10 @@ const rememberSleepOverviewForDate = (date: string, overview: sleepOverview) => 
 };
 const motionOverviewObj = ref<motionOverview>();
 const stressDetailObj = ref<stressDetail>();
-const heartRateDetailObj = ref<heartRateDetail>();
-const bloodOxygenDetailObj = ref<heartRateDetail>();
 const motionSummaryObj = ref<motionSummary>();
-const stressSummaryObj = ref<stressSummaryType>();
 const vitalSignObj = ref<vitalSignType>();
-// vitalSignObj 成功加载时对应的日期；图表兜底必须与当前选中日期一致，
-// 否则切换日期请求失败时会把上一日期的点标成"最近一次"。
-const vitalSignDate = ref('');
 const balanceScoreObj = ref<balanceScoreType>();
 const homeGoalInfo = ref<Record<string, any>>({});
-
-const healthAvgScore = computed(() => {
-  const sleepScore = balanceScoreObj.value?.sleepScore || 0;
-  const vitalSignsScore = balanceScoreObj.value?.vitalSignScore || 0;
-  const motionScore = balanceScoreObj.value?.activityScore || 0;
-  const relaxationScore = balanceScoreObj.value?.relaxScore || 0;
-  return (sleepScore + vitalSignsScore + motionScore + relaxationScore) / 4;
-});
 
 const selectedDayIndex = ref(2);
 const chartRef1 = ref<any>(null);
@@ -356,7 +279,6 @@ let lastAwarenessPageShowRefreshKey = '';
 let lastAwarenessPageShowRefreshAt = 0;
 let lastAwarenessMetricsRecordedAt = 0;
 const awarenessAuxiliaryRefreshAt = new Map<string, number>();
-const awarenessStressInfoRefreshAt = new Map<string, number>();
 const awarenessHomeSyncCompletedAt = new Map<string, number>();
 const isLegacyLocalDataUploadWorkActive = () =>
   Boolean(
@@ -421,10 +343,6 @@ const LEGACY_LOCAL_DATA_STABLE_READY_TTL_MS = 5000;
 const LEGACY_LOCAL_DATA_STABLE_BLOCK_STALE_MS = 10000;
 const LEGACY_LOCAL_DATA_UPLOAD_WATCHER_STALE_MS = 15000;
 const LEGACY_HOME_HISTORY_UPLOAD_SOFT_WAIT_MS = 3000;
-const LEGACY_HOME_HISTORY_UPLOAD_EARLY_FLUSH_ENABLED = true;
-const LEGACY_HOME_HISTORY_UPLOAD_EARLY_FLUSH_MIN_MS = 3000;
-const LEGACY_HOME_HISTORY_UPLOAD_EARLY_FLUSH_MIN_RECORDS = 30;
-const LEGACY_HOME_HISTORY_ACTIVE_FLUSH_DEDUP_MS = 10000;
 const LEGACY_LOCAL_DATA_TIMEOUT_FLUSH_TTL_MS = 30000;
 const LEGACY_LOCAL_DATA_TIMEOUT_FLUSH_DEDUP_MS = 30000;
 const LEGACY_HOME_HISTORY_UPLOAD_DISPATCH_DEDUP_MS = 30000;
@@ -462,17 +380,10 @@ const AWARENESS_BUSINESS_REFRESH_QUEUE_DEDUP_MS = 5000;
 // 前台快通道：离开 <60 秒直接复用缓存，≥60 秒回前台才重新拉服务端概览。
 const AWARENESS_PAGE_SHOW_REFRESH_DEDUP_MS = 60 * 1000;
 const AWARENESS_RECENT_SUCCESS_OVERVIEW_TTL_MS = 2 * 60 * 1000;
-const AWARENESS_AUXILIARY_REFRESH_TTL_MS = 5 * 60 * 1000;
-const AWARENESS_STRONG_AUXILIARY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-const AWARENESS_GIRL_HEALTH_BACKGROUND_DELAY_MS = 3000;
-const GIRL_HEALTH_PROFILE_UPDATED_STORAGE_KEY = 'qkeer_girl_health_profile_updated_at';
 const POST_BINDING_REFRESH_STORAGE_KEY = 'qkeer_post_binding_refresh_at';
 const POST_BINDING_REFRESH_MAX_AGE_MS = 2 * 60 * 1000;
-const GIRL_HEALTH_PROFILE_EXISTS_STORAGE_KEY_PREFIX = 'qkeer_girl_health_profile_exists';
-const GIRL_HEALTH_PROFILE_STORAGE_KEY_PREFIX = 'qkeer_girl_health_profile';
 const AWARENESS_BUSINESS_REQUEST_SOFT_TIMEOUT_MS = 8000;
 const AWARENESS_STRESS_REQUEST_SOFT_TIMEOUT_MS = 6000;
-const AWARENESS_STRESS_INFO_REFRESH_TTL_MS = 60 * 1000;
 const AWARENESS_AUXILIARY_REQUEST_SOFT_TIMEOUT_MS = 5000;
 const AWARENESS_BUSINESS_STAGE_SOFT_TIMEOUT_MS = 10000;
 const AWARENESS_CHART_STAGE_SOFT_TIMEOUT_MS = 12000;
@@ -1684,7 +1595,6 @@ const homeDataRefreshingAfterSync = ref(false);
 const homeFreshBatteryReadingAfterSync = ref(false);
 let homeFreshBatteryBarrierSequence = 0;
 let homeFreshBatteryBarrierTimer: ReturnType<typeof setTimeout> | null = null;
-const LEGACY_HOME_FRESH_BATTERY_BARRIER_TIMEOUT_MS = LEGACY_HOME_DEVICE_INFO_TIMEOUT_MS + 600;
 const finishLegacyHomeFreshBatteryBarrier = (barrierId: number, trigger: string) => {
   if (!barrierId || barrierId !== homeFreshBatteryBarrierSequence) return;
   if (homeFreshBatteryBarrierTimer) {
@@ -1702,27 +1612,6 @@ const finishLegacyHomeFreshBatteryBarrier = (barrierId: number, trigger: string)
     });
     scheduleAwarenessVisibleSyncReconcile(`fresh-battery-finished:${trigger}`);
   }
-};
-const beginLegacyHomeFreshBatteryBarrier = (protocol: string, reason: string) => {
-  homeFreshBatteryBarrierSequence += 1;
-  const barrierId = homeFreshBatteryBarrierSequence;
-  if (homeFreshBatteryBarrierTimer) {
-    clearTimeout(homeFreshBatteryBarrierTimer);
-  }
-  homeFreshBatteryReadingAfterSync.value = true;
-  homeFreshBatteryBarrierTimer = setTimeout(() => {
-    homeFreshBatteryBarrierTimer = null;
-    finishLegacyHomeFreshBatteryBarrier(barrierId, 'timeout');
-  }, LEGACY_HOME_FRESH_BATTERY_BARRIER_TIMEOUT_MS);
-  appendAwarenessDiagnosticLog('legacy-home-fresh-battery-barrier-started', {
-    protocol,
-    reason,
-    barrierId,
-    timeoutMs: LEGACY_HOME_FRESH_BATTERY_BARRIER_TIMEOUT_MS,
-    batteryBefore: displayBatteryValue.value,
-    snapshot: getAwarenessConnectionSnapshot()
-  });
-  return barrierId;
 };
 let homeSyncForegroundBudgetTimer: ReturnType<typeof setTimeout> | null = null;
 let homeSyncForegroundDeadlineAt = 0;
@@ -1798,8 +1687,6 @@ const selectedDateInfo = ref({
 const { t } = useI18n();
 
 const popupSteps = ref<any>(null);
-
-const showPeriodDetail = ref(false);
 const homeDetailRoutes = {
   sleep: '/homeDetail/sleepPage/sleepPage',
   exercise: '/homeDetail/exercise/exercise',
@@ -1827,25 +1714,8 @@ const resetAwarenessNavigationState = (reason: string) => {
     });
   }
 };
-const periodTodayDate = ref('');
-
-const togglePeriodDetail = () => {
-  showPeriodDetail.value = !showPeriodDetail.value;
-  if (showPeriodDetail.value && !periodTodayDate.value) {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = (now.getMonth() + 1).toString().padStart(2, '0');
-    const d = now.getDate().toString().padStart(2, '0');
-    periodTodayDate.value = `${y}-${m}-${d}`;
-  }
-};
 
 let lastLocalDataLength = 0;
-
-const isIOS = computed(() => {
-  const systemInfo = uni.getSystemInfoSync();
-  return systemInfo.platform.toLowerCase().includes('ios');
-});
 const local = computed(() => userStore.localData);
 const getRecordSourceTypeForLog = (record: Record<string, any>) =>
   String(record?.sourceType || record?.source_type || record?.type || '').toLowerCase();
@@ -2963,73 +2833,6 @@ const getLegacyLocalDataUploadableCount = (snapshot: ReturnType<typeof getLegacy
     Number(snapshot?.builtSubmitCount || 0),
     Number(snapshot?.rawFrameCount || 0)
   );
-
-const shouldFlushLegacyLocalDataDuringHistoryRead = (
-  snapshot: ReturnType<typeof getLegacyLocalDataStableSnapshot>,
-  historyReadElapsedMs: number
-) =>
-  LEGACY_HOME_HISTORY_UPLOAD_EARLY_FLUSH_ENABLED &&
-  hasLegacyLocalDataUploadableSnapshot(snapshot) &&
-  historyReadElapsedMs >= LEGACY_HOME_HISTORY_UPLOAD_EARLY_FLUSH_MIN_MS &&
-  getLegacyLocalDataUploadableCount(snapshot) >= LEGACY_HOME_HISTORY_UPLOAD_EARLY_FLUSH_MIN_RECORDS;
-
-const requestLegacyLocalDataActiveHistoryFlush = (
-  trigger: string,
-  protocol: string,
-  snapshot: ReturnType<typeof getLegacyLocalDataStableSnapshot>,
-  historyReadElapsedMs: number
-) => {
-  // Never freeze/upload a moving snapshot. A legacy history read can emit
-  // health records first and sleep records near the tail; flushing here used
-  // to submit only the first slice and made the current sleep disappear.
-  if (legacyHomeHistoryReadInFlight.value || legacyHomeHistoryReadPromise) {
-    legacyLocalDataUploadWatcherPending = true;
-    appendAwarenessDiagnosticLog('legacy-local-data-active-history-flush-blocked', {
-      protocol,
-      trigger,
-      reason: 'history-read-active-require-terminal-snapshot',
-      historyReadElapsedMs,
-      uploadableCount: getLegacyLocalDataUploadableCount(snapshot),
-      stableSnapshot: snapshot,
-      snapshot: getAwarenessConnectionSnapshot()
-    });
-    return true;
-  }
-  const flushKey = getLegacyLocalDataIncompleteFlushKey(snapshot);
-  const now = Date.now();
-  if (
-    legacyLocalDataActiveHistoryFlushKey === flushKey &&
-    legacyLocalDataActiveHistoryFlushRequestedAt > 0 &&
-    now - legacyLocalDataActiveHistoryFlushRequestedAt < LEGACY_HOME_HISTORY_ACTIVE_FLUSH_DEDUP_MS
-  ) {
-    appendAwarenessDiagnosticLog('legacy-local-data-incomplete-flush-active-history-skip', {
-      protocol,
-      trigger,
-      reason: 'same-active-history-flush-recently-requested',
-      historyReadElapsedMs,
-      activeFlushDedupMs: LEGACY_HOME_HISTORY_ACTIVE_FLUSH_DEDUP_MS,
-      uploadableCount: getLegacyLocalDataUploadableCount(snapshot),
-      stableSnapshot: snapshot,
-      snapshot: getAwarenessConnectionSnapshot()
-    });
-    return true;
-  }
-
-  legacyLocalDataActiveHistoryFlushKey = flushKey;
-  legacyLocalDataActiveHistoryFlushRequestedAt = now;
-  appendAwarenessDiagnosticLog('legacy-local-data-incomplete-flush-allowed-during-history-read', {
-    protocol,
-    trigger,
-    reason: 'history-read-active-large-stable-snapshot',
-    historyReadElapsedMs,
-    minElapsedMs: LEGACY_HOME_HISTORY_UPLOAD_EARLY_FLUSH_MIN_MS,
-    minRecords: LEGACY_HOME_HISTORY_UPLOAD_EARLY_FLUSH_MIN_RECORDS,
-    uploadableCount: getLegacyLocalDataUploadableCount(snapshot),
-    stableSnapshot: snapshot,
-    snapshot: getAwarenessConnectionSnapshot()
-  });
-  return requestLegacyLocalDataTimeoutFlush(`${trigger}:history-read-active-large-snapshot`, protocol, snapshot);
-};
 
 const isLegacyLocalDataTimeoutFlushAllowed = (snapshot: ReturnType<typeof getLegacyLocalDataStableSnapshot>) => {
   if (!legacyLocalDataTimeoutFlushDeviceMacNorm || !snapshot.deviceMacNorm) return false;
@@ -4173,43 +3976,6 @@ const isSummaryFinalizeResponseReady = (response: unknown) => {
   const payload = getSubmitDataResponsePayload(response);
   return payload?.summaryReady === true;
 };
-const openPeriodPage = (url: string) => {
-  if (!isFemaleCycleSupported.value) return;
-  const targetUrl = String(url || '').trim();
-  if (!targetUrl) return;
-  const navigationTarget = `period:${targetUrl}`;
-  if (!claimAwarenessNavigationTarget(navigationTarget)) {
-    appendAwarenessDiagnosticLog('period-navigate-skip', {
-      url: targetUrl,
-      reason: 'same-target-navigation-in-flight'
-    });
-    return;
-  }
-  const startedAt = Date.now();
-  appendAwarenessDiagnosticLog('period-navigate-start', { url: targetUrl });
-  uni.navigateTo({
-      url: targetUrl,
-      success: () => {
-        releaseAwarenessNavigationTarget(navigationTarget);
-        appendAwarenessDiagnosticLog('period-navigate-success', {
-          url: targetUrl,
-          elapsedMs: Date.now() - startedAt
-        });
-      },
-      fail: (error) => {
-        releaseAwarenessNavigationTarget(navigationTarget);
-        appendAwarenessDiagnosticLog('period-navigate-fail', {
-          url: targetUrl,
-          elapsedMs: Date.now() - startedAt,
-          error: String((error as any)?.errMsg || error || '')
-        });
-        uni.showToast({ title: t('页面加载失败，请稍后重试'), icon: 'none' });
-      },
-      complete: () => {
-        releaseAwarenessNavigationTarget(navigationTarget);
-      }
-    });
-};
 const getSubmitDataResponseBoolean = (response: unknown, field: string) => {
   const payload = getSubmitDataResponsePayload(response);
   const value = payload?.[field] ?? (response && typeof response === 'object' ? (response as Record<string, any>)[field] : undefined);
@@ -4243,8 +4009,6 @@ const getPositiveMetricNumber = (...values: unknown[]) => {
   return 0;
 };
 const HOME_MAIN_SLEEP_MAX_MINUTES = 16 * 60;
-const HOME_VITAL_CHART_Y_AXIS_MAX = 260;
-const HOME_RELAX_CHART_Y_AXIS_MAX = 300;
 const getPlausibleHomeSleepDurationNumber = (...values: unknown[]) => {
   for (const value of values) {
     const numeric = getPositiveMetricNumber(value);
@@ -4265,165 +4029,6 @@ const getAwarenessValueByKeys = (source: Record<string, any>, keys: string[]) =>
 };
 const getHomeGoalNumber = (keys: string[], fallback: unknown) =>
   getPositiveMetricNumber(getAwarenessValueByKeys(homeGoalInfo.value, keys), fallback);
-const consumeGirlHealthProfileUpdatedFlag = () => {
-  try {
-    const updatedAt = uni.getStorageSync(GIRL_HEALTH_PROFILE_UPDATED_STORAGE_KEY);
-    if (!updatedAt) return false;
-    uni.removeStorageSync(GIRL_HEALTH_PROFILE_UPDATED_STORAGE_KEY);
-    return true;
-  } catch {
-    return false;
-  }
-};
-const getGirlHealthProfileExistsStorageKey = (userId?: unknown) =>
-  `${GIRL_HEALTH_PROFILE_EXISTS_STORAGE_KEY_PREFIX}:${String(userId || 'anonymous')}`;
-const getGirlHealthProfileStorageKey = (userId?: unknown) =>
-  `${GIRL_HEALTH_PROFILE_STORAGE_KEY_PREFIX}:${String(userId || 'anonymous')}`;
-const getGirlHealthUserId = (userInfo?: Record<string, any> | null) =>
-  userInfo?.id ||
-  userInfo?.userId ||
-  userInfo?.user_id ||
-  userInfo?.uid ||
-  userStore.userInfo?.id ||
-  userStore.userInfo?.userId ||
-  (userStore.userInfo as any)?.user_id ||
-  (userStore.userInfo as any)?.uid;
-const hasLocalGirlHealthProfileFlag = (userInfo?: Record<string, any> | null) => {
-  try {
-    const userId = getGirlHealthUserId(userInfo);
-    return Boolean(userId && uni.getStorageSync(getGirlHealthProfileExistsStorageKey(userId)));
-  } catch {
-    return false;
-  }
-};
-const readLocalGirlHealthProfile = (userInfo?: Record<string, any> | null): Record<string, any> | null => {
-  try {
-    const userId = getGirlHealthUserId(userInfo);
-    if (!userId) return null;
-    const cached = uni.getStorageSync(getGirlHealthProfileStorageKey(userId));
-    if (!cached) return null;
-    const profile = typeof cached === 'string' ? JSON.parse(cached) : cached;
-    return profile && typeof profile === 'object' ? (profile as Record<string, any>) : null;
-  } catch {
-    return null;
-  }
-};
-const normalizeGirlHealthPayload = (source: any): Record<string, any> | null => {
-  if (!source || source === '') return null;
-  if (Array.isArray(source)) {
-    return source.length > 0 ? { list: source } : null;
-  }
-  if (typeof source !== 'object') return { value: source };
-  const wrapped = source.data ?? source.result;
-  if (wrapped && wrapped !== source) {
-    return normalizeGirlHealthPayload(wrapped);
-  }
-  return source as Record<string, any>;
-};
-const getGirlHealthPayloadCandidates = (source: any, depth = 0): Array<Record<string, any>> => {
-  if (!source || source === '' || depth > 4) return [];
-  if (Array.isArray(source)) {
-    return source.flatMap((item) => getGirlHealthPayloadCandidates(item, depth + 1));
-  }
-  if (typeof source !== 'object') return [];
-  const payload = source as Record<string, any>;
-  const candidates: Array<Record<string, any>> = [payload];
-  for (const key of [
-    'data',
-    'payload',
-    'body',
-    'result',
-    'profile',
-    'info',
-    'detail',
-    'girlHealth',
-    'girlHealthInfo',
-    'girlHealthData',
-    'femaleHealth',
-    'periodInfo',
-    'userGirlHealth',
-    'health',
-    'prediction',
-    'analysis'
-  ]) {
-    const value = payload[key];
-    if (value && value !== source) candidates.push(...getGirlHealthPayloadCandidates(value, depth + 1));
-  }
-  for (const key of ['list', 'rows', 'records', 'items']) {
-    const value = payload[key];
-    if (Array.isArray(value)) candidates.push(...getGirlHealthPayloadCandidates(value, depth + 1));
-  }
-  return candidates;
-};
-const hasGirlHealthProfilePayload = (source: any): boolean => {
-  const normalizedPayload = normalizeGirlHealthPayload(source);
-  const candidates = getGirlHealthPayloadCandidates(normalizedPayload || source);
-  const profileValueKeys = [
-    'predictedCycle',
-    'cycle',
-    'cycleInfo',
-    'cycleDay',
-    'periodCycle',
-    'cycleLength',
-    'averageCycle',
-    'avgCycle',
-    'cycleDays',
-    'menstrualCycle',
-    'menstruationDay',
-    'periodRuntime',
-    'menstrualDays',
-    'periodDays',
-    'menstrualLength',
-    'menstruationLength',
-    'periodLength',
-    'lastMenstruationDate',
-    'lastMenstruationStartDate',
-    'lastMenstrualStartDate',
-    'lastMenstrualDate',
-    'lastMenstrualTime',
-    'lastMenstruationTime',
-    'lastMenstruationStartTime',
-    'lastMenstrualDateTime',
-    'lastPeriodTime',
-    'lastPeriodTimePoint',
-    'lastPeriodDate',
-    'lastPeriodStartDate',
-    'lastPeriodStartTime',
-    'recentMenstruationDate',
-    'menstruationStartDate',
-    'menstruationStartTime',
-    'periodStartDate',
-    'periodStartTime',
-    'periodDates',
-    'menstrualDates',
-    'menstruationDates',
-    'records',
-    'startDate',
-    'birthday',
-    'birthDay',
-    'cycleRegularity',
-    'isRuleType'
-  ];
-  const profileFlagKeys = ['hasProfile', 'profileExists', 'configured', 'isConfigured', 'opened', 'isOpen'];
-  const profileIdentityKeys = ['id', 'girlHealthId', 'profileId'];
-  return candidates.some((payload) => {
-    for (const key of profileFlagKeys) {
-      const value = payload[key];
-      if (value === true || value === 1 || value === '1' || value === 'true') return true;
-    }
-    const hasValue = profileValueKeys.some((key) => {
-      const value = payload[key];
-      if (Array.isArray(value)) return value.length > 0;
-      return value !== undefined && value !== null && value !== '';
-    });
-    if (hasValue) return true;
-    const hasIdentity = profileIdentityKeys.some((key) => {
-      const value = payload[key];
-      return value !== undefined && value !== null && value !== '' && value !== 0;
-    });
-    return hasIdentity && Boolean(payload.userId || payload.user_id || payload.createTime || payload.updateTime);
-  });
-};
 const GIRL_HEALTH_PROFILE_DATE_KEYS = [
   'lastMenstruationDate',
   'lastMenstruationStartDate',
@@ -4472,39 +4077,6 @@ const GIRL_HEALTH_PROFILE_FIELDS = [
   'isRuleType',
   ...GIRL_HEALTH_PROFILE_DATE_KEYS
 ];
-const hasGirlHealthProfileDate = (source: any): boolean => {
-  if (!source || typeof source !== 'object') return false;
-  return getGirlHealthPayloadCandidates(source).some((payload) =>
-    GIRL_HEALTH_PROFILE_DATE_KEYS.some((key) => {
-      const value = payload[key];
-      return value !== undefined && value !== null && value !== '' && (!Array.isArray(value) || value.length > 0);
-    })
-  );
-};
-const writeLocalGirlHealthProfile = (userInfo: Record<string, any> | null | undefined, source: any) => {
-  try {
-    if (!hasGirlHealthProfilePayload(source)) return;
-    const userId = getGirlHealthUserId(userInfo);
-    if (!userId) return;
-    const candidates = getGirlHealthPayloadCandidates(source);
-    const profile = candidates.find((payload) =>
-      GIRL_HEALTH_PROFILE_DATE_KEYS.some((key) => {
-        const value = payload[key];
-        return value !== undefined && value !== null && value !== '' && (!Array.isArray(value) || value.length > 0);
-      })
-    );
-    if (!profile || typeof profile !== 'object') return;
-    uni.setStorageSync(getGirlHealthProfileExistsStorageKey(userId), true);
-    const fields = GIRL_HEALTH_PROFILE_FIELDS;
-    const saved: Record<string, any> = { userId, user_id: userId };
-    for (const field of fields) if (profile[field] != null) saved[field] = profile[field];
-    uni.setStorageSync(getGirlHealthProfileStorageKey(userId), saved);
-  } catch {
-    // 首页缓存失败不阻塞女性模块展示。
-  }
-};
-const syncHomePeriodCycle = (source: any, _date: string) => hasGirlHealthProfileDate(source);
-const sleepPublicationPending = computed(() => (sleepOverviewObj.value as any)?.syncStatus === 'syncing');
 const rawSleepDurationMinutes = computed(() => {
   const overview = sleepOverviewObj.value as Record<string, any> | null | undefined;
   if (
@@ -4539,63 +4111,6 @@ const sleepDurationMinutes = computed(() => (hasSuspiciousRwSleepData.value ? 0 
 const sleepScoreNumber = computed(() => {
   if (sleepOverviewConfirmedDate.value !== getAwarenessSelectedDateString() || hasSuspiciousRwSleepData.value || !sleepDurationMinutes.value) return null;
   return normalizeSleepScore(sleepOverviewObj.value?.sleepScore);
-});
-// Backend publication barrier: sleep rows are only published after the final
-// upload batch, so a pending sync must keep the previous score visible.
-const sleepQualityText = computed(() => {
-  const quality = sleepScoreNumber.value;
-  if (quality == null || quality < 0 || quality > 100) return '--';
-
-  if (quality <= 20) return '\u8f83\u5dee';
-  if (quality <= 40) return '\u5f85\u6539\u5584';
-  if (quality <= 60) return '\u4e2d\u7b49';
-  if (quality <= 80) return '\u826f\u597d';
-  if (quality <= 100) return '\u4f18\u79c0';
-
-  return '--';
-});
-const relaxStressNumber = computed(() =>
-  getStressScoreNumber(
-    stressDetailObj.value?.avgStressValue,
-    stressDetailObj.value?.stressValue,
-    stressSummaryObj.value?.todayStressScore,
-    stressSummaryObj.value?.weekAvgStressScore
-  )
-);
-const relaxStressLevel = computed(() =>
-  getStressLevelNumber(
-    stressDetailObj.value?.stressValue,
-    stressDetailObj.value?.stressLevel,
-    (stressSummaryObj.value as any)?.stressValue,
-    (stressSummaryObj.value as any)?.stressLevel
-  )
-);
-const relaxStressValue = computed(() => (relaxStressNumber.value > 0 ? `${relaxStressNumber.value}` : '00'));
-const relaxHasRealStressDetail = computed(() => {
-  const detail = stressDetailObj.value as stressDetail | undefined;
-  const chart = Array.isArray(detail?.stressChart) ? detail.stressChart : [];
-  return (
-    chart.some((item: any) => getStressScoreNumber(item?.value) > 0) ||
-    getStressScoreNumber(detail?.avgStressValue, detail?.stressValue) > 0
-  );
-});
-const relaxStressSourceMode = computed(() =>
-  resolveStressSourceMode([stressDetailObj.value as any], relaxHasRealStressDetail.value)
-);
-const relaxStressDisplayMode = computed(() => (relaxStressSourceMode.value === 'real' ? 'real' : 'empty'));
-const relaxStressIsEmpty = computed(() => relaxStressDisplayMode.value === 'empty');
-const relaxStressFallbackTip = computed(() => {
-  return '';
-});
-const relaxStressStatus = computed(() => {
-  if (relaxStressIsEmpty.value) return '暂无压力趋势';
-  return resolveStressDisplayStatus({
-    detail: stressDetailObj.value,
-    summary: stressSummaryObj.value,
-    score: relaxStressNumber.value,
-    level: relaxStressLevel.value,
-    fallbackText: '\u5df2\u8bb0\u5f55'
-  });
 });
 const activityStepNumber = computed(() =>
   getPositiveMetricNumber(motionOverviewObj.value?.step)
@@ -4654,36 +4169,6 @@ const thirdCricle = computed(() => {
 
   return Math.min(Math.max(Percentage * 100, 0), 100);
 });
-const getBatteryDisplaySourceValue = (item: Record<string, any> | null | undefined) =>
-  item?.metrics?.battery ?? item?.metrics?.batteryValue ?? item?.metrics?.value ?? item?.battery ?? item?.batteryValue ?? item?.value;
-const getBatteryDisplayStatusValue = (item: Record<string, any> | null | undefined) =>
-  item?.metrics?.chargingStatusText ??
-  item?.metrics?.batteryStatus ??
-  item?.chargingStatusText ??
-  item?.chargeStatusText ??
-  item?.batteryStatus ??
-  item?.status;
-const isValidBatteryDisplayValue = (value: unknown) => {
-  if (value == null || value === '') return false;
-  const numeric = Number(String(value).replace('%', '').trim());
-  return Number.isFinite(numeric) && numeric >= 0 && numeric <= 100;
-};
-const latestBattery = computed(() => {
-  const sources = [userStore.normalizedData || [], userStore.receivedData || []];
-  for (const source of sources) {
-    if (!Array.isArray(source)) continue;
-    for (let index = source.length - 1; index >= 0; index -= 1) {
-      const item = source[index] as Record<string, any>;
-      const type = item?.type || item?.dataType || item?.sourceType;
-      if (type !== 'battery' && type !== 'firmware_version') continue;
-      if (
-        isValidBatteryDisplayValue(getBatteryDisplaySourceValue(item)) ||
-        isBatteryChargingLike(getBatteryDisplaySourceValue(item), getBatteryDisplayStatusValue(item))
-      ) return item;
-    }
-  }
-  return null;
-});
 const displayBatteryValue = computed(() => {
   return unifiedBattery.displayText.value || '';
 });
@@ -4691,13 +4176,6 @@ const hasAwarenessBatteryDisplayValue = () => {
   const value = String(displayBatteryValue.value || '').trim();
   return Boolean(value && value !== '-' && value !== '--' && value !== '00');
 };
-const getAwarenessBatteryLogMac = () =>
-  getBoundRingIdentity(ringBleDeviceInfo.value as Record<string, any> | null | undefined) ||
-  getBoundRingIdentity(ringStore.deviceInfo as Record<string, any> | null | undefined) ||
-  getBoundRingIdentity(userStore.deviceInfo as Record<string, any> | null | undefined) ||
-  userStore.normalMac ||
-  userStore.iosMacId ||
-  '';
 const getAwarenessRawBatteryValue = () =>
   unifiedBattery.rawValue.value;
 const getAwarenessRawBatteryStatusValue = () =>
@@ -4707,202 +4185,6 @@ const hasAwarenessFreshBatteryDisplayValue = () => {
   const rawStatus = getAwarenessRawBatteryStatusValue();
   return getRawBatteryPercent(rawBattery) != null || isBatteryChargingLike(rawBattery, rawStatus);
 };
-function getAwarenessBatteryCacheRecord() {
-  return readBatteryDisplayCache(getAwarenessHomeSyncUserId(), getAwarenessBatteryLogMac());
-}
-const getDisplayMetricValue = (...values: unknown[]) => {
-  for (const value of values) {
-    if (value == null || value === '') continue;
-    const numeric = getPositiveMetricNumber(value);
-    if (Number.isFinite(numeric) && numeric > 0) return `${Math.round(numeric)}`;
-    const text = String(value).trim();
-    if (text && text !== '--' && text !== '-' && text !== '00') return text;
-  }
-  return '00';
-};
-const getAwarenessChartNumber = (value: unknown) => {
-  if (value == null || value === '') return null;
-  const numeric = Number(String(value).replace(/[^\d.-]/g, ''));
-  return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
-};
-const buildStableAwarenessChartData = (
-  chartData: Point[] | undefined,
-  fallbackValue: number,
-  fallbackLabel = '\u5f53\u524d'
-) => {
-  const source = Array.isArray(chartData) ? chartData : [];
-  const fallbackNumber = getAwarenessChartNumber(fallbackValue);
-  if (!source.length) {
-    return fallbackNumber != null
-      ? { xData: [fallbackLabel], seriesData: [Math.round(fallbackNumber)] }
-      : { xData: [], seriesData: [] as number[] };
-  }
-
-  const xData = source.map((item: Point) => item.time?.toString() || '00:00');
-  const rawValues = source.map((item: Point) => getAwarenessChartNumber(item.value));
-  const validValues = rawValues.filter((item): item is number => item != null);
-  const average =
-    fallbackNumber ??
-    (validValues.length
-      ? validValues.reduce((total, item) => total + item, 0) / validValues.length
-      : null);
-
-  if (average == null) return { xData, seriesData: [] as number[] };
-
-  const seriesData = rawValues.map((value, index) => {
-    if (value != null) return Math.round(value);
-
-    let prev: number | null = null;
-    for (let i = index - 1; i >= 0; i -= 1) {
-      if (rawValues[i] != null) {
-        prev = rawValues[i];
-        break;
-      }
-    }
-
-    let next: number | null = null;
-    for (let i = index + 1; i < rawValues.length; i += 1) {
-      if (rawValues[i] != null) {
-        next = rawValues[i];
-        break;
-      }
-    }
-
-    if (prev != null && next != null) return Math.round((prev + next) / 2);
-    if (prev != null) return Math.round(prev);
-    if (next != null) return Math.round(next);
-    return Math.round(average);
-  });
-
-  return { xData, seriesData };
-};
-const vitalHeartRateNumber = computed(() => getPositiveMetricNumber(vitalSignObj.value?.heartRate));
-const vitalBloodOxygenNumber = computed(() => getPositiveMetricNumber(vitalSignObj.value?.spo2));
-const displayHeartRateValue = computed(() => getDisplayMetricValue(vitalSignObj.value?.heartRate));
-const displayBloodOxygenValue = computed(() => getDisplayMetricValue(vitalSignObj.value?.spo2));
-// 主数字保持后端日平均；副行只回答"最近一次读数是多少、什么时候"。
-// 优先用 BLE 内存里的最新读数，其次用服务端图表最后一个有效点。
-const formatSpotClock = (timestamp?: number) => {
-  const value = Number(timestamp || 0);
-  if (!Number.isFinite(value) || value <= 0) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-};
-const extractChartClock = (value?: unknown) => {
-  const matched = String(value ?? '').match(/(\d{1,2}):(\d{2})/);
-  if (!matched) return '';
-  return `${matched[1].padStart(2, '0')}:${matched[2]}`;
-};
-const getSelectedLocalDay = () => {
-  const base = today.value instanceof Date ? today.value : new Date();
-  return formatLocalDate(base);
-};
-const isTimestampOnSelectedDay = (timestamp: number) => {
-  if (!Number.isFinite(timestamp) || timestamp <= 0) return false;
-  const date = new Date(timestamp);
-  if (Number.isNaN(date.getTime())) return false;
-  return formatLocalDate(date) === getSelectedLocalDay();
-};
-const getLastChartSpot = (points: Point[] | undefined, min: number, max: number) => {
-  // 图表属于 vitalSignObj 加载时的日期；与当前选中日期不一致时不能当"最近一次"。
-  if (vitalSignDate.value !== getSelectedDetailDate()) return null;
-  const list = Array.isArray(points) ? points : [];
-  for (let index = list.length - 1; index >= 0; index -= 1) {
-    const numeric = Number(String(list[index]?.value ?? '').replace(/[^\d.-]/g, ''));
-    if (!Number.isFinite(numeric) || numeric < min || numeric > max) continue;
-    const time = extractChartClock(list[index]?.time);
-    if (!time) continue;
-    return { value: Math.round(numeric), time };
-  }
-  return null;
-};
-const getBleSpot = (reading: any, valueKey: string) => {
-  // 只接受带真实记录时间的读数：缓存的 healthData 值使用全局 lastMetricUpdateAt，
-  // 任何指标（电量/步数/体温…）更新都会刷新它，会把旧心率误标成"刚刚"。
-  if (reading?.timestampSource !== 'record') return null;
-  const numeric = Number(reading?.[valueKey]);
-  const timestamp = Number(reading?.timestamp || 0);
-  if (!Number.isFinite(numeric) || numeric <= 0) return null;
-  if (!isTimestampOnSelectedDay(timestamp)) return null;
-  return { value: Math.round(numeric), time: formatSpotClock(timestamp) };
-};
-// 历史日期不显示"最近一次"，避免把今天的读数标注到过去的日期上。
-const isTodaySelected = computed(() => !hasSelectedDate.value && selectedDayIndex.value === 2);
-const latestHeartRateSpot = computed(() => {
-  if (!isTodaySelected.value) return null;
-  return (
-    getBleSpot(getLatestHeartRateReading(userStore, 0), 'heartRate') ||
-    getLastChartSpot(vitalSignObj.value?.heartRateChart, 20, 250)
-  );
-});
-const latestBloodOxygenSpot = computed(() => {
-  if (!isTodaySelected.value) return null;
-  return (
-    getBleSpot(getLatestSpo2Reading(userStore, 0), 'bloodOxygen') ||
-    getLastChartSpot(vitalSignObj.value?.spo2Chart, 50, 100)
-  );
-});
-const vitalHrvNumber = computed(() => {
-  const data = vitalSignObj.value;
-  return hasMeasuredHrv(data?.hrvDisplay) ? getPositiveMetricNumber(data?.hrv, data?.hrvAvg) : 0;
-});
-const vitalTemperatureNumber = computed(() => getPositiveMetricNumber(vitalSignObj.value?.temperatureAvg));
-const formatVitalMetricNumber = (value: number, digits = 0) => {
-  if (!Number.isFinite(value) || value <= 0) return '--';
-  return digits > 0 ? value.toFixed(digits) : `${Math.round(value)}`;
-};
-const getVitalMetricState = (key: string, value: number) => ({
-  label: Number.isFinite(value) && value > 0 ? t('已记录') : t('暂无记录'),
-  hint: Number.isFinite(value) && value > 0 ? t('查看戒指记录') : t('请检查佩戴和同步'),
-  tone: key
-});
-const vitalMetricCards = computed(() => {
-  const heartRate = vitalHeartRateNumber.value;
-  const bloodOxygen = vitalBloodOxygenNumber.value;
-  const hrv = vitalHrvNumber.value;
-  const temperature = vitalTemperatureNumber.value;
-  const cards = [
-    {
-      key: 'heart-rate',
-      title: t('心率'),
-      icon: '♥',
-      value: formatVitalMetricNumber(heartRate),
-      unit: t('次/分钟'),
-      state: getVitalMetricState('heart-rate', heartRate)
-    },
-    {
-      key: 'blood-oxygen',
-      title: t('血氧'),
-      icon: '●',
-      value: formatVitalMetricNumber(bloodOxygen),
-      unit: '%',
-      state: getVitalMetricState('blood-oxygen', bloodOxygen)
-    },
-    {
-      key: 'hrv',
-      title: 'HRV',
-      icon: '⌁',
-      value: formatVitalMetricNumber(hrv),
-      unit: 'ms',
-      state: getVitalMetricState('hrv', hrv)
-    },
-    {
-      key: 'temperature',
-      title: t('体温'),
-      icon: '℃',
-      value: formatVitalMetricNumber(temperature, 1),
-      unit: '℃',
-      state: getVitalMetricState('temperature', temperature)
-    }
-  ];
-  // RW and L19SE hardware have no temperature sensor. The backend may still
-  // derive its own health summary, but these devices must never present a
-  // temperature value.
-  return isAwarenessRwRing() || isL19SeDevice.value
-    ? cards.filter((card) => card.key !== 'temperature')
-    : cards;
-});
 const AWARENESS_CONNECTED_STATUS_DWELL_MS = 350;
 const awarenessConnectedStatusSettled = ref(false);
 let awarenessConnectedStatusTimer: ReturnType<typeof setTimeout> | null = null;
@@ -5052,11 +4334,6 @@ const bluetoothStatus = computed(() => {
         ? '/static/images/mine/bluetooth01.png'
         : '/static/images/mine/bluetooth03.png'
   };
-});
-
-
-const shouldShowBluetoothStatus = computed(() => {
-  return userStore.isReconnecting !== undefined && userStore.isReconnecting !== null;
 });
 
 let awarenessRuntimeRestorePromise: Promise<boolean> | null = null;
@@ -7163,8 +6440,6 @@ const getAwarenessSilentRequestConfig = (timeout?: number) => ({
   ...(timeout ? { timeout } : {}),
   custom: { toast: false, catch: true }
 });
-const getAwarenessAuxiliaryRequestConfig = () =>
-  getAwarenessSilentRequestConfig(AWARENESS_AUXILIARY_REQUEST_SOFT_TIMEOUT_MS);
 const getAwarenessRawError = (error: unknown) => {
   const typed = error as { rawMsg?: unknown; rawError?: unknown; errMsg?: unknown; message?: unknown };
   return typed?.rawMsg || typed?.rawError || typed?.errMsg || typed?.message;
@@ -7370,98 +6645,6 @@ const shouldSkipLegacyHomeHistoryByCloudCoverage = async (protocol: string, trig
   }
 };
 
-const getAwarenessAuxiliaryCacheKey = (key: string, date: Date) =>
-  `${getAwarenessHomeUploadDeviceKey()}:${key}:${formatLocalDate(date)}`;
-
-const getAwarenessAuxiliaryStorageKey = (key: string, date: Date) =>
-  `qkeer:awareness:aux:${getAwarenessHomeSyncUserId()}:${key}:${formatLocalDate(date)}`;
-
-const readAwarenessAuxiliaryStorageCache = <T>(key: string, date: Date, ttlMs: number): T | null => {
-  try {
-    const cacheKey = getAwarenessAuxiliaryStorageKey(key, date);
-    const cached = uni.getStorageSync(cacheKey);
-    if (!cached || typeof cached !== 'object') return null;
-    const cachedAt = Number((cached as Record<string, any>).cachedAt || 0);
-    if (!cachedAt || Date.now() - cachedAt > ttlMs) return null;
-    return (cached as Record<string, any>).value as T;
-  } catch {
-    return null;
-  }
-};
-
-const writeAwarenessAuxiliaryStorageCache = <T>(key: string, date: Date, value: T) => {
-  try {
-    uni.setStorageSync(getAwarenessAuxiliaryStorageKey(key, date), {
-      cachedAt: Date.now(),
-      value
-    });
-  } catch {
-    // 缓存失败不阻塞首页渲染。
-  }
-};
-
-const claimAwarenessAuxiliaryRefresh = (key: string, date: Date, ttlMs = AWARENESS_AUXILIARY_REFRESH_TTL_MS) => {
-  const cacheKey = getAwarenessAuxiliaryCacheKey(key, date);
-  const now = Date.now();
-  const lastAt = awarenessAuxiliaryRefreshAt.get(cacheKey) || 0;
-  if (lastAt && now - lastAt < ttlMs) {
-    appendAwarenessDiagnosticLog('business-aux-request-cache-skip', {
-      key,
-      date: formatLocalDate(date),
-      elapsedMs: now - lastAt,
-      ttlMs,
-      snapshot: getAwarenessConnectionSnapshot()
-    });
-    return false;
-  }
-  awarenessAuxiliaryRefreshAt.set(cacheKey, now);
-  return true;
-};
-
-const releaseAwarenessAuxiliaryRefresh = (key: string, date: Date, reason: string) => {
-  const cacheKey = getAwarenessAuxiliaryCacheKey(key, date);
-  const released = awarenessAuxiliaryRefreshAt.delete(cacheKey);
-  if (released) {
-    appendAwarenessDiagnosticLog('business-aux-request-cache-released', {
-      key,
-      date: formatLocalDate(date),
-      reason,
-      cacheKey,
-      snapshot: getAwarenessConnectionSnapshot()
-    });
-  }
-  return released;
-};
-
-const runAwarenessAuxiliaryCached = <T>(
-  key: string,
-  date: Date,
-  task: () => Promise<T>,
-  onResult: (value: T) => void,
-  ttlMs = AWARENESS_AUXILIARY_REFRESH_TTL_MS
-) => {
-  const cached = readAwarenessAuxiliaryStorageCache<T>(key, date, ttlMs);
-  if (cached != null && cached !== '') {
-    onResult(cached);
-    appendAwarenessDiagnosticLog('business-aux-request-storage-hit', {
-      key,
-      date: formatLocalDate(date),
-      ttlMs,
-      snapshot: getAwarenessConnectionSnapshot()
-    });
-    return;
-  }
-  if (!claimAwarenessAuxiliaryRefresh(key, date, ttlMs)) return;
-  void requestAwarenessAuxiliary(key, date, task).then((result) => {
-    if (result != null && result !== '') {
-      writeAwarenessAuxiliaryStorageCache(key, date, result);
-      onResult(result);
-    } else {
-      releaseAwarenessAuxiliaryRefresh(key, date, 'empty-or-failed-response');
-    }
-  });
-};
-
 const requestAwarenessOverview = async <T>(key: string, date: Date, task: () => Promise<T>): Promise<T | null> => {
   const startedAt = Date.now();
   const timeoutMs = getAwarenessBusinessRequestSoftTimeoutMs(key);
@@ -7559,43 +6742,6 @@ const requestAwarenessAuxiliary = async <T>(key: string, date: Date, task: () =>
   }
 };
 
-const getBalanceScoreData = async (currentDate = new Date()) => {
-  const date = formatLocalDate(currentDate);
-  const res = await requestAwarenessOverview('balanceScore', currentDate, () =>
-    getBalanceScore({ date }, getAwarenessOverviewRequestConfig('balanceScore'))
-  );
-  if (res) {
-    balanceScoreObj.value = res;
-  }
-};
-
-const getSleepOverviewData = async (currentDate = new Date()) => {
-  const date = formatLocalDate(currentDate);
-  const requestSeq = ++sleepOverviewRequestSeq;
-  const cachedOverview = sleepOverviewDateCache.get(date);
-  if (sleepOverviewConfirmedDate.value !== date && cachedOverview) {
-    sleepOverviewObj.value = cachedOverview;
-    sleepOverviewConfirmedDate.value = date;
-  }
-  const res = await requestAwarenessOverview('sleepOverview', currentDate, () =>
-    getSleepOverview({ date }, getAwarenessOverviewRequestConfig('sleepOverview'))
-  );
-  if (requestSeq !== sleepOverviewRequestSeq) return;
-  if (res) {
-    sleepOverviewObj.value = res;
-    sleepOverviewConfirmedDate.value = date;
-    rememberSleepOverviewForDate(date, res);
-    return;
-  }
-  appendAwarenessDiagnosticLog('business-overview-sleep-preserved-after-failure', {
-    date,
-    preservedDate: sleepOverviewConfirmedDate.value,
-    hasPreservedData: Boolean(sleepOverviewObj.value),
-    hasDateCache: Boolean(cachedOverview),
-    snapshot: getAwarenessConnectionSnapshot()
-  });
-};
-
 const handleSleepOverviewUpdated = (payload?: SleepOverviewUpdatedPayload) => {
   const date = String(payload?.date || '');
   const overview = payload?.overview;
@@ -7633,91 +6779,6 @@ const getHomeGoalInfoData = async (currentDate = new Date()) => {
   if (res) {
     homeGoalInfo.value = unwrapAwarenessApiData(res);
   }
-};
-
-
-const getStressInfo = async (currentDate = new Date(), forceRefresh = false) => {
-
-  const localDate = formatLocalDate(new Date());
-  const dateKey = formatLocalDate(currentDate);
-  let offset = 0;
-  if (selectedDayIndex.value === 3) {
-    const today = new Date();
-
-    const diffTime = today.getTime() - currentDate.getTime();
-    const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-    offset = -diffDays;
-  } else {
-    offset = selectedDayIndex.value - 2;
-  }
-  const refreshKey = `${getAwarenessHomeUploadDeviceKey()}:${dateKey}:${selectedDayIndex.value}:${offset}`;
-  const now = Date.now();
-  const lastAt = awarenessStressInfoRefreshAt.get(refreshKey) || 0;
-  if (!forceRefresh && lastAt && now - lastAt < AWARENESS_STRESS_INFO_REFRESH_TTL_MS) {
-    appendAwarenessDiagnosticLog('business-overview-stress-cache-skip', {
-      key: refreshKey,
-      date: dateKey,
-      elapsedMs: now - lastAt,
-      ttlMs: AWARENESS_STRESS_INFO_REFRESH_TTL_MS,
-      snapshot: getAwarenessConnectionSnapshot()
-    });
-    return;
-  }
-  awarenessStressInfoRefreshAt.set(refreshKey, now);
-  const [res, resT] = await Promise.all([
-    requestAwarenessOverview('stressDetail', currentDate, () =>
-      getStressData({
-        date: localDate,
-        type: 'day',
-        offset
-      }, getAwarenessOverviewRequestConfig('stressDetail'))
-    ).catch((error) => {
-      appendAwarenessDiagnosticLog('business-overview-stress-partial-failed', {
-        request: 'stressDetail',
-        date: dateKey,
-        error: formatBleErrorMessage(error, 'stress detail request failed'),
-        rawError: getAwarenessRawError(error),
-        snapshot: getAwarenessConnectionSnapshot()
-      });
-      return null;
-    }),
-    requestAwarenessOverview('stressSummary', currentDate, () =>
-      getStressSummary({ date: formatLocalDate(currentDate) }, getAwarenessOverviewRequestConfig('stressSummary'))
-    ).catch((error) => {
-      appendAwarenessDiagnosticLog('business-overview-stress-partial-failed', {
-        request: 'stressSummary',
-        date: dateKey,
-        error: formatBleErrorMessage(error, 'stress summary request failed'),
-        rawError: getAwarenessRawError(error),
-        snapshot: getAwarenessConnectionSnapshot()
-      });
-      return null;
-    })
-  ]);
-  if (res) {
-    stressDetailObj.value = res;
-  }
-  if (resT) {
-    stressSummaryObj.value = resT;
-  }
-  if (!res && !resT) {
-    awarenessStressInfoRefreshAt.delete(refreshKey);
-  }
-};
-
-const getVitalSigns = async (currentDate = new Date()) => {
-  const date = formatLocalDate(currentDate);
-  const res = await requestAwarenessOverview('vitalSign', currentDate, () =>
-    getVitalSign({ date }, getAwarenessOverviewRequestConfig('vitalSign'))
-  );
-  // requestAwarenessOverview 会把超时/网络失败吞成 null，这里必须把“有没有拿到数据”
-  // 显式返回，测量后的刷新才能判断是否需要保留重试标记。
-  const hasUsableResponse = res != null;
-  if (hasUsableResponse) {
-    vitalSignObj.value = res;
-    vitalSignDate.value = date;
-  }
-  return hasUsableResponse;
 };
 
 type AwarenessBusinessRefreshOptions = {
@@ -7805,26 +6866,6 @@ const isAwarenessDataSyncInProgress = () => getAwarenessSyncGateSnapshot().dataS
 
 const isAwarenessBusinessRefreshDeferredBySync = () =>
   getAwarenessSyncGateSnapshot().deferBusinessRefresh;
-
-const waitForAwarenessAuxiliaryIdleSlot = async (key: string) => {
-  const startedAt = Date.now();
-  await waitForAwarenessMs(AWARENESS_AUXILIARY_SYNC_IDLE_INITIAL_DELAY_MS);
-  while (isAwarenessDataSyncInProgress() && Date.now() - startedAt < AWARENESS_AUXILIARY_SYNC_IDLE_MAX_WAIT_MS) {
-    await waitForAwarenessMs(AWARENESS_AUXILIARY_SYNC_IDLE_POLL_MS);
-  }
-  const stillSyncing = isAwarenessDataSyncInProgress();
-  appendAwarenessDiagnosticLog('business-aux-request-idle-slot', {
-    key,
-    waitedMs: Date.now() - startedAt,
-    stillSyncing,
-    homeDataSyncing: homeDataSyncing.value,
-    legacyHomeHistoryReadInFlight: legacyHomeHistoryReadInFlight.value,
-    hasLegacyHomeHistoryReadPromise: Boolean(legacyHomeHistoryReadPromise),
-    hasLegacyLocalDataUploadPromise: Boolean(legacyLocalDataUploadPromise),
-    snapshot: getAwarenessConnectionSnapshot()
-  });
-  return !stillSyncing;
-};
 
 const isAwarenessFinalBusinessRefreshTrigger = (trigger = '') =>
   /upload-complete|upload-summary-ready|sync-result/.test(trigger);
@@ -8029,10 +7070,8 @@ const scheduleAwarenessBusinessChartRefresh = (date: string, options: AwarenessB
       snapshot: getAwarenessConnectionSnapshot()
     });
     const stages = [
-      { name: 'chart.balance', task: () => initBalanceChart() },
-      { name: 'chart.sport', task: () => initSportChart() },
-      { name: 'chart.vital', task: () => initVitalChart() },
-      { name: 'chart.sleep', task: () => initSleepChart() }
+      // Activity-only release: only render the activity chart.
+      { name: 'chart.sport', task: () => initSportChart() }
     ];
     let failedCount = 0;
     for (const stage of stages) {
@@ -8120,23 +7159,12 @@ const runAwarenessBusinessOverviewRefresh = async (date: string, options: Awaren
     queueKey: runningAwarenessBusinessRefreshKey,
     snapshot: getAwarenessConnectionSnapshot()
   });
-  const stressRefreshTask = (async () => {
-    await runAwarenessBusinessRefreshStage('stressInfo', date, options, () =>
-      getStressInfo(currentDate, options.forceStressRefresh === true)
-    );
-    await runAwarenessBusinessRefreshStage('chart.relax', date, options, () => initRelaxChart());
-  })();
-  if (options.forceStressRefresh) {
-    await stressRefreshTask;
-  } else {
-    void stressRefreshTask;
-  }
-  const [goalOk, balanceOk, sleepOk, motionOk, vitalOk] = await Promise.all([
+  // Activity-only release: only load activity records and the active goal.
+  // Stress, sleep, balance score and vital sign requests are intentionally not
+  // issued from the simplified home page.
+  const [goalOk, motionOk] = await Promise.all([
     runAwarenessBusinessRefreshStage('goalInfo', date, options, () => getHomeGoalInfoData(currentDate)),
-    runAwarenessBusinessRefreshStage('balanceScore', date, options, () => getBalanceScoreData(currentDate)),
-    runAwarenessBusinessRefreshStage('sleepOverview', date, options, () => getSleepOverviewData(currentDate)),
-    runAwarenessBusinessRefreshStage('motionOverview', date, options, () => getMotionOverviewData(currentDate)),
-    runAwarenessBusinessRefreshStage('vitalSign', date, options, () => getVitalSigns(currentDate))
+    runAwarenessBusinessRefreshStage('motionOverview', date, options, () => getMotionOverviewData(currentDate))
   ]);
   scheduleAwarenessBusinessChartRefresh(date, options);
   appendAwarenessDiagnosticLog('business-overview-refresh-result', {
@@ -8145,17 +7173,11 @@ const runAwarenessBusinessOverviewRefresh = async (date: string, options: Awaren
     date,
     queueKey: runningAwarenessBusinessRefreshKey,
     elapsedMs: Date.now() - startedAt,
-    stageOk: { goalOk, balanceOk, sleepOk, motionOk, vitalOk },
-    balanceScore: summarizeAwarenessResponse(balanceScoreObj.value),
-    sleepOverview: summarizeAwarenessResponse(sleepOverviewObj.value),
+    stageOk: { goalOk, motionOk },
     motionOverview: summarizeAwarenessResponse(motionOverviewObj.value),
-    stressDetail: summarizeAwarenessResponse(stressDetailObj.value),
-    vitalSign: summarizeAwarenessResponse(vitalSignObj.value),
     snapshot: getAwarenessConnectionSnapshot()
   });
-  // 测量完后的刷新是否成功，以体征接口为准：失败时调用方需要保留「有新的测量数据」
-  // 标记，等下一次 onShow 再重试。
-  return vitalOk === true;
+  return motionOk === true && goalOk === true;
 };
 
 /**
@@ -8818,14 +7840,7 @@ const syncRwHomeHistoryAndRefreshOverview = async (
   })();
 
   return awarenessHistorySyncPromise;
-};
-function getHealthAvgScore() {
-  const sleepScore = balanceScoreObj.value?.sleepScore || 0;
-  const vitalSignsScore = balanceScoreObj.value?.vitalSignScore || 0;
-  const motionScore = balanceScoreObj.value?.activityScore || 0;
-  const relaxationScore = balanceScoreObj.value?.relaxScore || 0;
-  return (sleepScore + vitalSignsScore + motionScore + relaxationScore) / 4;
-};
+};;
 
 const handleDateClick = async (index: number, options: AwarenessBusinessRefreshOptions = {}) => {
   hasSelectedDate.value = false;
@@ -8964,62 +7979,6 @@ const reportAwarenessChartRenderFailure = (key: AwarenessChartKey, error: unknow
   });
 };
 
-const initBalanceChart = async () => {
-  if (!chartRef1.value) return;
-
-  try {
-    const chart = await ensureAwarenessChartInstance('balance', chartRef1);
-    if (!chart) return;
-    const sleepScore = balanceScoreObj.value?.sleepScore || 0;
-    const vitalSignsScore = balanceScoreObj.value?.vitalSignScore || 0;
-    const motionScore = balanceScoreObj.value?.activityScore || 0;
-    const relaxationScore = balanceScoreObj.value?.relaxScore || 0;
-    const indicatorNames = ['\u7761\u7720', '\u751f\u547d\u4f53\u5f81', '\u6d3b\u52a8', '\u653e\u677e\u72b6\u6001'];
-
-    const radarValues = [sleepScore, vitalSignsScore, motionScore, relaxationScore];
-
-
-    const dynamicOption = {
-      ...chartOptionSecound,
-      radar: {
-        ...chartOptionSecound.radar,
-        indicator: indicatorNames.map((name, index) => ({
-          name: `{a|${name}} {b|${radarValues[index]}}`,
-          max: 100
-        })),
-
-        axisName: {
-          rich: {
-            a: {
-              color: '#333',
-              fontSize: 14
-            },
-            b: {
-              color: '#2E70FC',
-              fontSize: 14
-            }
-          }
-        }
-      },
-      series: [
-        {
-          ...chartOptionSecound.series[0],
-          data: [
-            {
-              ...chartOptionSecound.series[0].data[0],
-              value: radarValues
-            }
-          ]
-        }
-      ]
-    };
-
-    chart.setOption(dynamicOption);
-  } catch (error) {
-    reportAwarenessChartRenderFailure('balance', error);
-  }
-};
-
 
 const initSleepChart = async () => {
   if (!chartRef3.value) return;
@@ -9089,61 +8048,6 @@ const initSportChart = async () => {
     chart.setOption(dynamicOption);
   } catch (error) {
     reportAwarenessChartRenderFailure('sport', error);
-  }
-};
-const getProcessedOption = () => {
-  const newOption = JSON.parse(JSON.stringify(vitalOption));
-  const heartRateChart = Array.isArray(vitalSignObj.value?.heartRateChart) ? vitalSignObj.value.heartRateChart : [];
-  const { xData, seriesData } = buildStableAwarenessChartData(heartRateChart, vitalHeartRateNumber.value);
-
-  newOption.xAxis.data = xData;
-  newOption.series[0].data = seriesData;
-
-  newOption.yAxis.min = 0;
-  newOption.yAxis.max = HOME_VITAL_CHART_Y_AXIS_MAX;
-  newOption.yAxis.splitNumber = 6;
-  // 首页小图不展示 tooltip / 十字轴，避免点按时弹出遮挡内容。
-  newOption.qkeerDisableTooltip = true;
-  newOption.tooltip = { show: false, triggerOn: 'none', alwaysShowContent: false };
-  return newOption;
-};
-const getRelaxOption = () => {
-  const newOption = JSON.parse(JSON.stringify(relaxOption));
-  const stressChart =
-    !relaxStressIsEmpty.value && Array.isArray(stressDetailObj.value?.stressChart)
-      ? stressDetailObj.value.stressChart
-      : [];
-  const fallbackValue = relaxStressIsEmpty.value ? 0 : relaxStressNumber.value;
-  const { xData, seriesData } = buildStableAwarenessChartData(stressChart, fallbackValue);
-
-  newOption.xAxis.data = xData;
-  newOption.series[0].data = seriesData;
-  newOption.yAxis.min = 0;
-  newOption.yAxis.max = HOME_RELAX_CHART_Y_AXIS_MAX;
-  newOption.yAxis.splitNumber = 5;
-  // 首页小图不展示 tooltip / 十字轴，避免点按时弹出遮挡内容。
-  newOption.qkeerDisableTooltip = true;
-  newOption.tooltip = { show: false, triggerOn: 'none', alwaysShowContent: false };
-  return newOption;
-};
-const initVitalChart = async () => {
-  if (!chartVitalRef.value) return;
-  try {
-    const pie = await ensureAwarenessChartInstance('vital', chartVitalRef);
-    if (!pie) return;
-    pie.setOption(getProcessedOption());
-  } catch (error) {
-    reportAwarenessChartRenderFailure('vital', error);
-  }
-};
-const initRelaxChart = async () => {
-  if (!chartRelaxlRef.value) return;
-  try {
-    const pie = await ensureAwarenessChartInstance('relax', chartRelaxlRef);
-    if (!pie) return;
-    pie.setOption(getRelaxOption());
-  } catch (error) {
-    reportAwarenessChartRenderFailure('relax', error);
   }
 };
 const getRingRefreshTimeoutMs = () => (isAwarenessRwRing() ? 35000 : LEGACY_HOME_DEVICE_INFO_TIMEOUT_MS);
@@ -11687,7 +10591,6 @@ const clearTimer = () => {
   clearLegacyLocalDataIncompleteFlushTimer();
   clearLegacyHomeDeviceInfoRetryDeferredTimer();
 };
-const showStartGirlCard = ref(false);
 // 后台异步加载页面数据，不阻塞页面首次渲染
 const refreshPageDataAndCharts = async (
   options: { trigger?: string; force?: boolean; allowDuringSync?: boolean; bypassQueueDedup?: boolean } = {}
@@ -12008,12 +10911,6 @@ onShow(async () => {
     // }
     // popupSteps.value.open();
 
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = (now.getMonth() + 1).toString().padStart(2, '0');
-    const d = now.getDate().toString().padStart(2, '0');
-    periodTodayDate.value = `${y}-${m}-${d}`;
-
     today.value = new Date();
     yesterday.value = getYesterday(today.value);
     beforeYesterday.value = getBeforeYesterday(today.value);
@@ -12025,91 +10922,7 @@ onShow(async () => {
         uni.removeStorageSync(legacyPeriodKey);
       } catch {}
     }
-    runAwarenessAuxiliaryCached(
-      'ruleTypeDict',
-      today.value,
-      () => getSystemRuleTypeDict({}, getAwarenessSilentRequestConfig()),
-      (ruleTypeSync) => uni.setStorageSync('ruleTypeDict', ruleTypeSync),
-      AWARENESS_STRONG_AUXILIARY_CACHE_TTL_MS
-    );
     const userInfo = uni.getStorageSync('userInfo');
-    if (userInfo.sex == 1 && isFemaleCycleSupported.value) {
-      const forceGirlHealthRefresh = consumeGirlHealthProfileUpdatedFlag();
-      const localHasPeriodProfile = hasLocalGirlHealthProfileFlag(userInfo);
-      const girlHealthDate = periodTodayDate.value || formatLocalDate(today.value || new Date());
-      const localGirlHealthProfile = readLocalGirlHealthProfile(userInfo);
-      const localProfilePhaseSynced = syncHomePeriodCycle(localGirlHealthProfile, girlHealthDate);
-      if (localProfilePhaseSynced) {
-        showStartGirlCard.value = false;
-        showPeriodDetail.value = true;
-      }
-      // Female-health data is backend-only business data. It must not be
-      // suppressed by a BLE history read/upload; otherwise every onShow during
-      // a long sync skips the request and leaves the card stale indefinitely.
-      if (
-        claimAwarenessAuxiliaryRefresh(
-          'girlHealthBundle',
-          today.value,
-          forceGirlHealthRefresh ? 0 : AWARENESS_AUXILIARY_REFRESH_TTL_MS
-        )
-      ) {
-        appendAwarenessDiagnosticLog('girl-health-background-load-scheduled', {
-          date: girlHealthDate,
-          forced: forceGirlHealthRefresh,
-          delayMs: AWARENESS_GIRL_HEALTH_BACKGROUND_DELAY_MS,
-          snapshot: getAwarenessConnectionSnapshot()
-        });
-        setTimeout(() => {
-          void (async () => {
-          const healthData = await requestAwarenessAuxiliary('girlHealth', today.value, () =>
-            getGirlHealth({}, getAwarenessAuxiliaryRequestConfig())
-          );
-          writeLocalGirlHealthProfile(userInfo, healthData);
-          let hasPeriodProfile =
-            localHasPeriodProfile || Boolean(localGirlHealthProfile) || hasGirlHealthProfilePayload(healthData);
-          const backendProfilePhaseSynced = syncHomePeriodCycle(healthData, girlHealthDate);
-          let profilePhaseSynced = backendProfilePhaseSynced || localProfilePhaseSynced;
-          let detailPhaseSynced = false;
-
-          const detailData = await requestAwarenessAuxiliary('userGirlHealthAll', today.value, () =>
-            getUserGirlHealthAll({ date: girlHealthDate }, getAwarenessAuxiliaryRequestConfig())
-          );
-          if (healthData == null || detailData == null) {
-            releaseAwarenessAuxiliaryRefresh('girlHealthBundle', today.value, 'bundle-request-incomplete');
-          }
-          hasPeriodProfile = hasPeriodProfile || hasGirlHealthProfilePayload(detailData);
-          if (detailData != null && detailData != '') {
-            detailPhaseSynced = syncHomePeriodCycle(detailData, girlHealthDate);
-            profilePhaseSynced = profilePhaseSynced || detailPhaseSynced;
-          }
-          if (profilePhaseSynced) {
-            showStartGirlCard.value = false;
-            showPeriodDetail.value = true;
-          } else {
-            showStartGirlCard.value = true;
-            showPeriodDetail.value = false;
-          }
-          appendAwarenessDiagnosticLog('girl-health-home-module-state', {
-            date: girlHealthDate,
-            forced: forceGirlHealthRefresh,
-            localHasPeriodProfile,
-            localProfilePhaseSynced,
-            backendProfilePhaseSynced,
-            hasPeriodProfile,
-            profilePhaseSynced,
-            detailPhaseSynced,
-            showStartGirlCard: showStartGirlCard.value,
-            showPeriodDetail: showPeriodDetail.value
-          });
-        })().catch((error) => {
-          releaseAwarenessAuxiliaryRefresh('girlHealthBundle', today.value, 'bundle-request-failed');
-          appendAwarenessDiagnosticLog('girl-health-background-load-failed', {
-            error: formatBleErrorMessage(error, 'girl health background load failed')
-          });
-          });
-        }, AWARENESS_GIRL_HEALTH_BACKGROUND_DELAY_MS);
-      }
-    }
 
 
     yesterdayInfo.value = getDateInfo(yesterday.value);
@@ -12135,7 +10948,6 @@ onShow(async () => {
     if (keepPreviousCompleteSnapshot) {
       // The backend sleep publication barrier already protects partial uploads.
       // Refresh its published result even while a new BLE read is in progress.
-      void getSleepOverviewData().catch(() => {});
       appendAwarenessDiagnosticLog('business-overview-page-show-stable-snapshot-kept', {
         trigger: pageShowTrigger,
         reason: 'device-sync-active',
@@ -12279,7 +11091,6 @@ onPullDownRefresh(async () => {
     selectedDayIndex.value = 2;
     pullDownProgress.value = 30;
     if (activeAwarenessHomeSyncClaim || isAwarenessDataSyncInProgress()) {
-      await getSleepOverviewData();
       appendAwarenessDiagnosticLog('pull-down-stable-snapshot-kept', {
         reason: 'device-sync-active',
         snapshot: getAwarenessConnectionSnapshot()
@@ -12344,8 +11155,7 @@ onPullDownRefresh(async () => {
 
 <template>
   <page-meta :page-style="fixedPageStyle"></page-meta>
-  <V13Today :page-scroll-top="scrollTop" id="v13-today" v-if="isV13" :connected="bluetoothStatus.isConnected" :battery="displayBatteryValue" :sleep-minutes="sleepDurationMinutes" :sleep-score="sleepScoreNumber" :goal-minutes="getSleepGoalMinutes(homeGoalInfo)" :date="getAwarenessSelectedDateString()" :status="bluetoothStatus.syncingText || bluetoothStatus.statusText || (bluetoothStatus.isConnected ? t('已连接') : t('未连接'))" :suspicious="hasSuspiciousRwSleepData" :show-cycle="isFemaleCycleSupported" @cycle="openPeriodPage(showStartGirlCard ? '/homeDetail/periodQuestionnaire/periodQuestionnaire' : '/homeDetail/periodDetail/periodDetail')" @sleep="openHomeDetail('sleep')" @body="openV13Body" @connect="openV13Mine" />
-  <view v-else style="position: relative">
+  <view style="position: relative">
     <uv-navbar placeholder leftIcon="" :title="t('首页')" :bgColor="scrollTop > 0 ? '#f1f3f6' : 'rgba(255, 255, 255, 0)'"></uv-navbar>
     <view style="position: absolute; top: 0; left: 0; width: 100%">
       <uv-image src="/static/images/bg01.png" width="100%" mode="widthFix"></uv-image>
@@ -12485,58 +11295,6 @@ onPullDownRefresh(async () => {
       </view>
       -->
 
-      <!-- 睡眠模块 -->
-      <view
-        v-if="SHOW_NON_ACTIVITY_MODULES"
-        class="module-card sleep-module bg-white p-40 mt-30 r-50"
-        @tap="openHomeDetail('sleep')"
-      >
-        <view class="module-header flex jc-between ai-center mb-30">
-          <view class="module-icon-title flex ai-center jc-between">
-            <uv-image src="/static/images/icon01.png" width="56rpx" height="56rpx"></uv-image>
-            <view class="module-title ml-10 fs-36">
-              {{ t('睡眠') }}
-              <DetailInfo id="sleep_score" v-model:isPopupActive="isPopupActive"></DetailInfo>
-            </view>
-          </view>
-          <view class="module-action flex ai-center t-979797">
-            <!-- <view class="module-action flex ai-center t-979797"> -->
-            <!-- <view class="module-date">今天</view> -->
-            <uv-icon name="arrow-right" color="#C6C6C6" size="14"></uv-icon>
-          </view>
-        </view>
-        <view v-if="sleepPublicationPending" style="font-size:24rpx;color:#8a96a3;margin-bottom:16rpx">{{ t('睡眠数据同步中，完成后更新') }}</view>
-        <view class="module-content flex ai-end jc-between">
-          <view v-if="hasSuspiciousRwSleepData" class="home-sleep-data-warning">
-            <text class="home-sleep-data-warning__title">{{ t('本次睡眠数据待确认') }}</text>
-            <text class="home-sleep-data-warning__body">{{ t('戒指在醒来后仍持续记录睡眠，时长和评分暂不展示。') }}</text>
-          </view>
-          <template v-else>
-          <view class="sleep-summary">
-            <view class="sleep-detail mb-30">
-              <text class="fs-72">{{ getSleepDurationHours(sleepDurationMinutes) }}</text>
-              <text class="fs-24">{{ t('小时') }}</text>
-              <text class="fs-72">{{ getSleepDurationMinutes(sleepDurationMinutes) }}</text>
-              <text class="fs-24">{{ t('分钟') }}</text>
-            </view>
-            <view class="mb-10">
-              <text class="fs-24">{{ t('睡眠质量') }}</text>
-              <text class="quality-level fs-36 ml-10">{{ t(sleepQualityText) }}</text>
-            </view>
-            <view class="lineProgressStyle mb-10 ml-10">
-              <ProgressBar
-                gradient="linear-gradient(270deg, #07a6f1 0%, #6cd6ad 25%, #e6c478 50%, #f99446 75%, #fe4451 100%)"
-                :percentage="sleepScoreNumber ?? 0"
-                :custom-container-style="{ width: '100%', height: '16rpx' }"
-              />
-            </view>
-          </view>
-          <view class="sleep-chart" style="width: 192rpx; height: 192rpx">
-            <l-echart ref="chartRef3" @finished="initSleepChart" style="width: 192rpx; height: 192rpx"></l-echart>
-          </view>
-          </template>
-        </view>
-      </view>
       <!-- 活动模块 -->
       <view
         class="module-card activity-module bg-white p-40 mt-30 r-50"
@@ -12586,107 +11344,9 @@ onPullDownRefresh(async () => {
         </view>
       </view>
 
-      <!-- 放松状态模块 -->
-      <view
-        v-if="SHOW_NON_ACTIVITY_MODULES"
-        class="module-card relax-module bg-white p-40 mt-30 r-50"
-        @tap="openHomeDetail('relax')"
-      >
-        <view class="module-header flex jc-between ai-center mb-30">
-          <view class="module-icon-title flex ai-center">
-            <uv-image src="/static/images/icon04.png" width="56rpx" height="56rpx"></uv-image>
-            <view class="module-title ml-10 fs-36">
-              {{ t('压力') }}
-              <DetailInfo id="stress" v-model:isPopupActive="isPopupActive"></DetailInfo>
-            </view>
-          </view>
-          <view class="module-action flex ai-center">
-            <!-- <view class="module-action flex ai-center"> -->
-            <uv-icon name="arrow-right" color="#C6C6C6" size="14"></uv-icon>
-          </view>
-        </view>
-        <view class="module-content flex ai-end jc-between">
-          <view class="relax-score flex fd-c jc-center">
-            <text class="score-label">{{ t(relaxStressStatus) }}</text>
-          </view>
-          <view v-if="!relaxStressIsEmpty" class="flex ai-center jc-center flex-1 ml-30">
-            <l-echart ref="chartRelaxlRef" @finished="initRelaxChart" style="width: 100%; height: 192rpx; margin: 0"></l-echart>
-          </view>
-          <!-- <uv-image src="/static/images/bg03.png" width="336rpx" mode="widthFix"></uv-image> -->
-        </view>
-      </view>
 
-      <!-- 生命体征：四项指标均进入生命体征详情页 -->
-      <view v-if="SHOW_NON_ACTIVITY_MODULES" class="vital-overview mt-30">
-        <view class="vital-overview__header flex jc-between ai-center">
-          <view class="vital-overview__title flex ai-center">
-            <text>{{ t('生命体征') }}</text>
-            <DetailInfo id="vital_signs_status" v-model:isPopupActive="isPopupActive"></DetailInfo>
-          </view>
-          <view class="vital-overview__action flex ai-center" @tap="openHomeDetail('vitalSigns')">
-            <text>{{ t('查看详情') }}</text>
-            <uv-icon name="arrow-right" color="#9BA3B6" size="14"></uv-icon>
-          </view>
-        </view>
-        <view class="vital-mini-list">
-          <view
-            v-for="card in vitalMetricCards"
-            :key="card.key"
-            class="vital-mini-card"
-            :class="`vital-mini-card--${card.key}`"
-            @tap="openHomeDetail('vitalSigns')"
-          >
-            <view class="vital-mini-card__copy">
-              <view class="vital-mini-card__name flex ai-center">
-                <view class="vital-mini-card__icon"><text>{{ card.icon }}</text></view>
-                <text>{{ card.title }}</text>
-              </view>
-              <view class="vital-mini-card__reading flex ai-end">
-                <text class="vital-mini-card__value">{{ card.value }}</text>
-                <text class="vital-mini-card__unit">{{ card.unit }}</text>
-              </view>
-              <text class="vital-mini-card__hint">{{ card.state.hint }}</text>
-            </view>
-            <view class="vital-mini-card__visual">
-              <text class="vital-mini-card__state" :class="`vital-mini-card__state--${card.state.tone}`">{{ card.state.label }}</text>
-            </view>
-          </view>
-        </view>
-      </view>
 
-      <!-- 生理期预测卡片 -->
-      <view v-if="SHOW_NON_ACTIVITY_MODULES && isFemaleCycleSupported && showStartGirlCard" class="module-card period-card bg-white p-40 mt-30 r-50">
-        <!-- 右箭头：绝对定位到卡片右上角 -->
-        <view class="period-arrow-right">
-          <uv-icon name="arrow-right" color="#C6C6C6" size="14"></uv-icon>
-        </view>
-        <view class="flex ai-center">
-          <!-- 左侧内容 -->
-          <view class="flex-1">
-            <view class="module-title fs-36 mb-20">{{ t('生理期管理') }}</view>
-            <view class="fs-28 t-979797 mb-30">{{ t('开始掌握你的生理周期') }}</view>
-            <view class="period-btn flex ai-center" @tap.stop="openPeriodPage('/homeDetail/periodQuestionnaire/periodQuestionnaire')">
-              <text class="fs-28 t-white">{{ t('去开启') }}</text>
-            </view>
-          </view>
-          <!-- 右侧圆形图片 -->
-          <view class="period-icon-wrap">
-            <uv-image src="/static/images/homeDetail/girl.png" width="150rpx" height="150rpx" mode="aspectFit"></uv-image>
-          </view>
-        </view>
-      </view>
 
-      <!-- 生理期周期详情卡片（点击去开启后展开） -->
-      <view v-if="SHOW_NON_ACTIVITY_MODULES && isFemaleCycleSupported && showPeriodDetail" class="module-card period-detail-card bg-white p-40 mt-30 r-50" @tap="openPeriodPage('/homeDetail/periodDetail/periodDetail')">
-        <!-- 标题行 -->
-        <view class="flex jc-between ai-center mb-30">
-          <view class="fs-34 fw-bold" style="color: #333">{{ t('我的经期记录') }}</view>
-          <view class="fs-24" style="color: #999">{{ periodTodayDate }}</view>
-        </view>
-        <view class="period-tip">
-          <text class="period-tip-text">{{ t('回顾与编辑经期日期。记录不用于判断排卵或指导避孕。') }}</text>
-        </view>
-      </view>
     </view>
   </view>
 </template>

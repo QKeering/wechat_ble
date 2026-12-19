@@ -1,4 +1,5 @@
 import type { RingRawHistoryFrame } from '@/api/ringDevice';
+import { sanitizeActivitySubmitRecords } from '@/utils/activityDataPolicy';
 import { getBoundRingIdentity } from '@/utils/ringBinding';
 import { appendRingDiagnosticLog } from '@/utils/ringDiagnosticLog';
 
@@ -416,8 +417,9 @@ const readQueue = <T = Record<string, any>>(): PendingUploadSession<T>[] => {
         dataList:
           item.dataStatus === 'done' || item.dataStatus === 'empty'
             ? []
-            : readPersistedDataList<T>(item.uploadSessionId),
-        rawFrames: Array.isArray(item.rawFrames) ? item.rawFrames : []
+            : sanitizeActivitySubmitRecords(readPersistedDataList<Record<string, any>>(item.uploadSessionId)) as T[],
+        // Activity-only release: never replay previously persisted raw frames.
+        rawFrames: []
       }));
   } catch {
     return [];
@@ -678,12 +680,15 @@ export const stagePendingUploadSession = <T = Record<string, any>>(
   const uploadSessionId = input.uploadSessionId || createUploadSessionId(input.protocol || 'upload');
   const queue = readQueue<T>();
   const existing = queue.find((item) => item.uploadSessionId === uploadSessionId) as PendingUploadSession<T> | undefined;
-  const rawFrames = dedupeRawFrames([...(existing?.rawFrames || []), ...(input.rawFrames || [])]);
-  const dataList = Array.isArray(input.dataList)
+  // Activity-only release: raw frames are never staged and dataList is
+  // re-sanitized so old callers cannot persist or retry sensor fields.
+  const rawFrames: RingRawHistoryFrame[] = [];
+  const rawInputDataList = Array.isArray(input.dataList)
     ? input.dataList
     : Array.isArray(existing?.dataList)
       ? existing.dataList
       : [];
+  const dataList = sanitizeActivitySubmitRecords(rawInputDataList as Array<Record<string, any>>) as T[];
   const rawLocalStatus: UploadRawLocalStatus = rawFrames.length > 0 ? 'done' : 'none';
   const deviceReadDone = input.deviceReadDone ?? existing?.deviceReadDone ?? true;
   const historyCompleted = input.historyCompleted ?? existing?.historyCompleted ?? deviceReadDone;
@@ -850,8 +855,10 @@ export const stagePendingUploadSessionDeferred = <T = Record<string, any>>(
 } => {
   const now = Date.now();
   const uploadSessionId = input.uploadSessionId || createUploadSessionId(input.protocol || 'upload');
-  const rawFrames = dedupeRawFrames(input.rawFrames || []);
-  const dataList = Array.isArray(input.dataList) ? input.dataList : [];
+  const rawFrames: RingRawHistoryFrame[] = [];
+  const dataList = sanitizeActivitySubmitRecords(
+    (Array.isArray(input.dataList) ? input.dataList : []) as Array<Record<string, any>>
+  ) as T[];
   const rawLocalStatus: UploadRawLocalStatus = rawFrames.length > 0 ? 'done' : 'none';
   const deviceReadDone = input.deviceReadDone ?? true;
   const historyCompleted = input.historyCompleted ?? deviceReadDone;
@@ -1131,65 +1138,16 @@ export const uploadPendingRawFramesInBackground = (
     frames: RingRawHistoryFrame[];
   }) => Promise<unknown>
 ) => {
-  if (!session.rawFrames.length || session.rawStatus === 'done' || session.rawStatus === 'queued') {
-    return Promise.resolve(null);
-  }
-  const now = Date.now();
-  pruneRawUploadRecentSuccessAt(now);
-  const deviceKey = session.deviceMacNorm || normalizeUploadDeviceMac(session.deviceMac) || session.deviceMac;
-  const signature = buildRawUploadSignature(session);
-  const sameSignatureUploading = rawUploadInflightBySignature.get(signature);
-  if (sameSignatureUploading) {
-    return sameSignatureUploading
-      .then((response) => {
-        markPendingUploadRawDone(session.uploadSessionId, response);
-        return response;
-      })
-      .catch((error) => {
-        markPendingUploadRawFailed(session.uploadSessionId, error);
-        throw error;
-      });
-  }
-  const recentSuccessAt = rawUploadRecentSuccessAt.get(signature);
-  if (recentSuccessAt && now - recentSuccessAt <= RAW_BACKGROUND_UPLOAD_DEDUP_MS) {
-    const response = {
-      rawQueued: true,
-      rawStatus: 'queued',
+  // Activity-only release: mixed raw frames are never uploaded. Mark the
+  // session's raw status complete so pending data uploads are not blocked by
+  // raw compensation, without clearing unconfirmed device history.
+  void uploader;
+  if (session.rawStatus !== 'done' && session.rawStatus !== 'none') {
+    markPendingUploadRawDone(session.uploadSessionId, {
       rawSkipped: true,
-      reasonCode: 'DUPLICATE_RAW_BACKGROUND_UPLOAD',
-      uploadSessionId: session.uploadSessionId,
-      rawFrameCount: session.rawFrames.length
-    };
-    markPendingUploadRawDone(session.uploadSessionId, response);
-    return Promise.resolve(response);
+      rawStatus: 'done',
+      reason: 'activity-only-raw-disabled'
+    });
   }
-  const runUpload = () =>
-    uploader({
-      uploadSessionId: session.uploadSessionId,
-      deviceMac: session.deviceMac,
-      bindingId: session.bindingId,
-      bindingVersion: session.bindingVersion,
-      protocol: session.protocol,
-      frames: session.rawFrames
-    })
-      .then((response) => {
-        const finishedAt = Date.now();
-        rawUploadRecentSuccessAt.set(signature, finishedAt);
-        pruneRawUploadRecentSuccessAt(finishedAt);
-        markPendingUploadRawDone(session.uploadSessionId, response);
-        return response;
-      })
-      .catch((error) => {
-        rawUploadRecentSuccessAt.delete(signature);
-        markPendingUploadRawFailed(session.uploadSessionId, error);
-        throw error;
-      });
-  const previousDeviceUpload = rawUploadInflightByDevice.get(deviceKey);
-  const scheduledUpload = (previousDeviceUpload ? previousDeviceUpload.catch(() => null).then(runUpload) : runUpload()).finally(() => {
-    if (rawUploadInflightByDevice.get(deviceKey) === scheduledUpload) rawUploadInflightByDevice.delete(deviceKey);
-    if (rawUploadInflightBySignature.get(signature) === scheduledUpload) rawUploadInflightBySignature.delete(signature);
-  });
-  rawUploadInflightByDevice.set(deviceKey, scheduledUpload);
-  rawUploadInflightBySignature.set(signature, scheduledUpload);
-  return scheduledUpload;
+  return Promise.resolve(null);
 };

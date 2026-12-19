@@ -1,9 +1,8 @@
 import { effectScope, watch } from 'vue';
-import { buildRingRawHistoryFrames, uploadRingHistoryRecords } from '@/api';
+import { sanitizeActivityLocalRecord } from '@/utils/activityDataPolicy';
+import { uploadRingHistoryRecords } from '@/api';
 import { bind as bindBackendRingDevice, getBindInfo as getBackendBoundDevice, unbind as unbindBackendRingDevice } from '@/common/api/device';
-import { submitRingHistoryRawFrames } from '@/common/api/homeDetail';
 import { useRingStore } from '@/stores';
-import { createUploadSessionId, stagePendingUploadSession, uploadPendingRawFramesInBackground } from '@/utils/dataUploadCompensation';
 import { appendRingDiagnosticLog } from '@/utils/ringDiagnosticLog';
 import { beginRingBackgroundCriticalTask } from '@/utils/ringBackgroundTasks';
 import { isSameRingDevice, useRingBleSdk, type UseRingBleSdkOptions } from './useRingBleSdk';
@@ -483,62 +482,12 @@ const createRingBleStoreSdk = (options: UseRingBleSdkOptions = {}) => {
         });
         throw error;
       }
-      ringStore.appendHistoryRecords(records);
-      const rawFrames = buildRingRawHistoryFrames(records as Array<Record<string, any>>, parsed as any, deviceMac);
-      if (rawFrames.length === 0) return result;
-      const resultPayload = result && typeof result === 'object' ? { ...(result as Record<string, any>) } : { result };
-      if (!deviceMac) {
-        return {
-          ...resultPayload,
-          rawStored: false,
-          backendRawStored: false,
-          backendRawFrameCount: rawFrames.length,
-          backendRawMessage: 'missing-device-mac'
-        };
-      }
-      const rawUploadSession = stagePendingUploadSession({
-        uploadSessionId: createUploadSessionId(parsed.protocol || 'sdk_raw'),
-        deviceMac,
-        protocol: parsed.protocol,
-        dataList: [],
-        rawFrames
-      });
-      appendRingDiagnosticLog('RW SDK', 'upload-start', {
-        stage: 'sdk-raw-history-upload',
-        protocol,
-        deviceMac,
-        uploadSessionId: rawUploadSession.uploadSessionId,
-        rawFrameCount: rawFrames.length
-      });
-      void uploadPendingRawFramesInBackground(rawUploadSession, (params) => submitRingHistoryRawFrames(params))
-        .then((rawResponse) => {
-          appendRingDiagnosticLog('RW SDK', 'upload-result', {
-            stage: 'sdk-raw-history-upload',
-            protocol,
-            deviceMac,
-            uploadSessionId: rawUploadSession.uploadSessionId,
-            rawFrameCount: rawFrames.length,
-            rawResponse
-          });
-        })
-        .catch((error) => {
-          appendRingDiagnosticLog('RW SDK', 'upload-failed', {
-            stage: 'sdk-raw-history-upload',
-            protocol,
-            deviceMac,
-            uploadSessionId: rawUploadSession.uploadSessionId,
-            rawFrameCount: rawFrames.length,
-            error: error instanceof Error ? error.message : String((error as any)?.errMsg || error || 'raw upload failed')
-          });
-          // Raw frames are compensation evidence. Do not break SDK record flow.
-        });
-      return {
-        ...resultPayload,
-        rawStored: true,
-        backendRawStored: 'scheduled',
-        backendRawFrameCount: rawFrames.length,
-        uploadSessionId: rawUploadSession.uploadSessionId
-      };
+      const safeRecords = (Array.isArray(records) ? records : [])
+        .map((record) => sanitizeActivityLocalRecord(record as Record<string, any>))
+        .filter((record): record is Record<string, any> => Boolean(record)) as typeof records;
+      ringStore.appendHistoryRecords(safeRecords);
+      // Activity-only release: mixed raw frames are never uploaded.
+      return result;
     }
   });
 
@@ -638,8 +587,11 @@ const createRingBleStoreSdk = (options: UseRingBleSdkOptions = {}) => {
         return [];
       });
       const resetTypes = getLocalDataResetTypes(localDataSource, currentDevice);
-      const dedupedLocalDataRecords = dedupeLocalDataRecords(localDataRecords).filter((record) => !resetTypes.has(getLocalDataRecordNormalizedType(record)));
-      ringStore.setLocalData(dedupedLocalDataRecords);
+      const dedupedLocalDataRecords = dedupeLocalDataRecords(localDataRecords)
+        .map((record) => sanitizeActivityLocalRecord(record as Record<string, any>))
+        .filter((record): record is Record<string, any> => Boolean(record))
+        .filter((record) => !resetTypes.has(getLocalDataRecordNormalizedType(record)));
+      ringStore.setLocalData(dedupedLocalDataRecords as typeof localDataRecords);
 
       const latestUnixTime = dedupedLocalDataRecords.reduce((latest, record) => {
         const unixTime = getLocalDataRecordTime(record);

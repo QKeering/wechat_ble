@@ -46,24 +46,24 @@ if (mainPackageBytes > MAIN_PACKAGE_SIZE_LIMIT_BYTES) {
 }
 
 const requiredRoutes = [
-  'pagesA/mines/activity-lottery',
-  'pagesA/mines/tiansui-activities',
   'pages/awareness/awareness',
-  'pages/health/health',
   'pages/mine/mine',
+  'pages/login/login',
+  'pages/login/login-mobile',
+  'pages/login/agreement',
+  'pages/webview-custom/webview-custom',
   'pagesA/mines/connectDevice',
-  'pagesA/mines/device',
   'pagesA/mines/profile',
   'pagesA/mines/editNickname',
-  'homeDetail/sleepPage/sleepPage',
+  'pagesA/mines/device',
+  'pagesA/mines/setting',
+  'pagesA/mines/otaUpgrade',
+  'pagesA/mines/guide',
+  'pagesA/mines/question',
+  'pagesA/mines/detail',
+  'pagesA/mines/onlineFeedback',
   'homeDetail/exercise/exercise',
-  'homeDetail/relaxStatus/relaxStatus',
-  'homeDetail/vitalSigns/vitalSigns',
-  'homeDetail/vitalSignsEdit/vitalSignsEdit',
-  'homeDetail/vitalSignsHeartDetail/vitalSignsDetail',
-  'homeDetail/vitalSignsHeartDetail/oxyGenDetail',
-  'homeDetail/vitalSignsHeartDetail/temperatureDetail',
-  'homeDetail/vitalSignsHeartDetail/heartRateVariabilityDetail'
+  'homeDetail/exerciseEdit/exerciseEdit'
 ];
 
 for (const route of requiredRoutes) {
@@ -81,7 +81,10 @@ const mineBundle = join(distRoot, 'pages/mine/mine.js');
 if (!existsSync(mineBundle)) throw new Error('mp-weixin mine bundle is missing');
 
 const metricFallbackBundle = join(distRoot, 'homeDetail/vitalSignsHeartDetail/metricFallback.js');
-if (!existsSync(metricFallbackBundle)) throw new Error('mp-weixin vitalSignsHeartDetail metricFallback bundle is missing');
+const vitalDetailDir = join(distRoot, 'homeDetail/vitalSignsHeartDetail');
+if (existsSync(vitalDetailDir) && !existsSync(metricFallbackBundle)) {
+  throw new Error('mp-weixin vitalSignsHeartDetail metricFallback bundle is missing');
+}
 
 const staleTags = [];
 let expectedBuildTagFound = false;
@@ -106,6 +109,8 @@ console.log('This is source-file size only. A successful WeChat preview with pac
 
 
 for(const [file,marker,path] of [['appearance/V13Today.wxml','v13-today__lake','/static/appearance-v13/morning-lake.jpg'],['appearance/V13Mine.wxml','v13-mine__ring-image','/static/images/mine/logo3.png'],['pages/awareness/aiLab.wxml','mode="aspectFit"','/static/images/ai-health-agent-blue.png']]){
- const tags=readFileSync(join(distRoot,file),'utf8').match(/<image\b[^>]*>/g)||[];
+ const fullPath=join(distRoot,file);
+ if(!existsSync(fullPath))continue;
+ const tags=readFileSync(fullPath,'utf8').match(/<image\b[^>]*>/g)||[];
  if(!tags.some(tag=>tag.includes(marker)&&tag.includes('src="'+path+'"')))throw Error('Critical image path not literal: '+file);
 }

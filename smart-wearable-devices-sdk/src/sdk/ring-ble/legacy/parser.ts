@@ -244,25 +244,24 @@ const parseLocalData = (bytes: Uint8Array, frameId: number): RingParsedData => {
     for (let i = 0; i < rrCount && rrStart + i * 2 + 1 < bytes.length; i += 1) {
       rrIntervals.push(bytes[rrStart + i * 2] | (bytes[rrStart + i * 2 + 1] << 8));
     }
-    const effectiveHrv = hrv > 0 && hrv <= 300 ? hrv : deriveHrvFromRrIntervals(rrIntervals);
-
+    // Activity-only release: keep steps / activity intensity only. Heart rate,
+    // SpO2, HRV (including RR-derived HRV), stress, temperature, sleep state and
+    // RR intervals are discarded at the earliest decode step.
+    void heartRate;
+    void spo2;
+    void hrv;
+    void stress;
+    void temperature;
+    void sleepType;
+    void perfusion;
+    void rrIntervals;
     records.push({
       seq,
       unixTime,
       timestamp: new Date(unixTime * 1000).toLocaleString(),
       recordTime: formatRecordTime(unixTime * 1000),
       stepCount,
-      heartRate: heartRate > 0 ? heartRate : null,
-      spo2: spo2 > 0 ? spo2 : null,
-      hrv: effectiveHrv,
-      // L19 uses zero when pressure is not supplied. Keep it missing so HRV fallback can run.
-      stress: stress > 0 && stress <= 100 ? stress : null,
-      temperature,
-      activityLevel,
-      sleepType,
-      perfusion: perfusion > 0 ? perfusion : null,
-      rrCount,
-      rrIntervals
+      activityLevel
     });
 
     offset += 21 + rrCount * 2;

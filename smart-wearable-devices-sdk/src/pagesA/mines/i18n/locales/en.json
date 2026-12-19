@@ -1,4 +1,7 @@
 {
+  "用户协议": "User Agreement",
+  "注: 性别、身高、体重和出生日期用于显示个人资料和估算活动消耗。估算值仅供日常运动参考。": "Note: sex, height, weight and date of birth are used to display your profile and estimate active calories. Estimates are for everyday fitness.",
+  "目标未修改": "No goal changes",
   "BLE 命令测试": "BLE command test",
   "MAC地址": "MAC address",
   "{hint}。如未出现授权窗口，请重新进入小程序后再试。": "{hint} If no authorization dialog appears, reopen the mini program and try again.",
@@ -1446,5 +1449,6 @@
   "尚未提供": "Not provided",
   "连接未完成，正在重新搜索目标戒指…": "Connection not completed. Searching for the target ring again…",
   "相机关闭仍可查看已有记录；头像、反馈图片和戒号识别照片仅在主动操作时选择。": "With the camera off you can still view existing records; avatar, feedback and ring-size photos are selected only when you choose to.",
-  "查看权限不会自动申请相机，也不代表同意模型训练。": "Viewing permissions does not request camera access or take photos, nor does it mean consent to model training."
+  "查看权限不会自动申请相机，也不代表同意模型训练。": "Viewing permissions does not request camera access or take photos, nor does it mean consent to model training.",
+  "请使用蓝牙扫描靠近查找戒指。": "Use Bluetooth scanning to locate the ring by proximity."
 }

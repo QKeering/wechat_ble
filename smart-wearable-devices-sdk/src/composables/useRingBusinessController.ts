@@ -19,6 +19,7 @@ import type { UseRingBleSdkOptions } from './useRingBleSdk';
 import { getRwDiagnosticCommandLock, type RwDiagnosticCommandLock } from '@/utils/rwDiagnosticCommandLock';
 import { reportDeviceVersions } from '@/common/api/device';
 import { DEFAULT_RING_DISPLAY_NAME, stripDeviceWrappingQuotes } from '@/api/ringDevice';
+import { sanitizeDiagnosticDetails } from '@/utils/activityDataPolicy';
 
 export interface UseRingBusinessControllerOptions extends UseRingBleSdkOptions {
   connectTimeoutMs?: number;
@@ -133,7 +134,7 @@ const appendRingDiagnosticLog = (source: string, event: string, details?: unknow
       time: formatDiagnosticTime(),
       source,
       event,
-      details: normalizeDiagnosticDetails(details)
+      details: normalizeDiagnosticDetails(sanitizeDiagnosticDetails(details))
     };
     logs.push(entry);
     uni.setStorageSync?.(RING_DIAGNOSTIC_LOG_STORAGE_KEY, logs.slice(-RING_DIAGNOSTIC_LOG_MAX_COUNT));
@@ -1091,7 +1092,8 @@ const createRingBusinessController = (options: UseRingBusinessControllerOptions 
     const timeoutMs = getRefreshTimeoutMs();
     const normalizedDataLengthAtStart = getNormalizedDataLength();
     const includeDeviceInfo = refreshOptions.includeDeviceInfo ?? (refreshOptions.forceDeviceInfo || !silent || !lastRefreshResult.value || !hasRwDeviceInfoCoreSnapshot());
-    const includeRealtimeMetrics = refreshOptions.includeRealtimeMetrics ?? (isCurrentOrBoundRw() ? Boolean(realtimeMetricNames?.length) : true);
+    // Activity-only release: never proactively request heart rate / SpO2 / temperature.
+    const includeRealtimeMetrics = false;
     // 历史数据读取/上传只能由首页全局同步 session 负责。
     // 业务页调用 refreshHealthData 时默认只刷新设备信息/实时指标，避免 page-show、详情页、我的页重复抢 BLE 通道。
     const includeHistorySnapshot = refreshOptions.includeHistorySnapshot ?? false;

@@ -81,7 +81,7 @@ const buildSelfCheckSuggestions = (message: string) => {
   if (/通信|服务|特征|notify|ready|超时|timeout/i.test(message)) {
     return ['保持戒指靠近手机，等待 5 秒后再试。', '如仍失败，请关闭小程序重新进入，或重启手机蓝牙。'];
   }
-  return ['保持戒指靠近手机后重试。', '如果连续失败，请复制 RW 诊断日志排查。'];
+  return ['保持戒指靠近手机后重试。', '如果连续失败，请稍后重试或通过在线反馈联系我们。'];
 };
 
 const runRingConnectionSelfCheck = async () => {

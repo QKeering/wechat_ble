@@ -18,10 +18,7 @@ export const getSleepGoalMinutes = (response: any): number | null => {
 };
 
 export interface UserGoalUpdatedPayload {
-  sleep: number;
-  sleepHour: number;
-  step: number;
-  calorie: number;
-  motionTime: number;
-  acquisitionCycle: number;
+  step?: number;
+  calorie?: number;
+  motionTime?: number;
 }

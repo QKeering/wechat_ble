@@ -1,4 +1,5 @@
 import { useRingBLE } from '@/composables/useRingBLE';
+import { sanitizeActivitySubmitRecords } from '@/utils/activityDataPolicy';
 import { submitData, submitRingHistoryRawFrames } from '@/common/api/homeDetail';
 import { buildRingRawHistoryFrames, type RingRawHistoryFrame } from '@/api/ringDevice';
 import { useRingStore } from '@/stores';
@@ -18,7 +19,7 @@ import {
   uploadPendingRawFramesInBackground
 } from '@/utils/dataUploadCompensation';
 import { getDeviceHistoryCheckpoint, setDeviceHistoryCheckpoint } from '@/utils/deviceHistoryCheckpoint';
-import { appendRingDiagnosticLog } from './useRwForegroundMeasurement';
+import { appendRingDiagnosticLog } from '@/utils/ringDiagnosticLog';
 import {
   buildRingHistorySubmitRecords,
   getRingHistoryRecordSyncUnixTime,
@@ -424,7 +425,9 @@ const readHistoryPagePendingUpload = (): HistoryPagePendingUpload | null => {
     if (!stored || typeof stored !== 'object') return null;
     const record = stored as Partial<HistoryPagePendingUpload>;
     const dataList = Array.isArray(record.dataList)
-      ? record.dataList.filter((item): item is RingHistorySubmitRecord => Boolean(item && typeof item === 'object' && item.recordTime))
+      ? sanitizeActivitySubmitRecords(
+          record.dataList.filter((item): item is RingHistorySubmitRecord => Boolean(item && typeof item === 'object' && item.recordTime)) as Array<Record<string, any>>
+        ) as RingHistorySubmitRecord[]
       : [];
     if (!record.deviceMac || dataList.length === 0) return null;
     return {
@@ -560,7 +563,9 @@ const writeHistoryPagePendingUpload = (
   attemptCount: number,
   identity: { uploadSessionId?: string; batchId?: string; recordSetHash?: string } = {}
 ): HistoryPagePendingUpload | null => {
-  const mergedDataList = mergeHistoryPageSubmitRecords(dataList);
+  const mergedDataList = mergeHistoryPageSubmitRecords(
+    sanitizeActivitySubmitRecords(dataList as Array<Record<string, any>>) as RingHistorySubmitRecord[]
+  );
   const pending: HistoryPagePendingUpload = {
     deviceMac,
     dataList: mergedDataList,
@@ -900,18 +905,9 @@ export const useRingBusinessHistoryPageSync = () => {
   const getHistoryPageResultRecords = (result: Awaited<ReturnType<typeof ringBle.readLocalData>>) =>
     Array.isArray((result as any)?.records) ? ((result as any).records as Array<Record<string, any>>) : [];
 
-  const getHistoryPageRawUploadFrames = (results: Array<unknown>, deviceMac: string): RingRawHistoryFrame[] => {
-    const keyedFrames = new Map<string, RingRawHistoryFrame>();
-    for (const result of results) {
-      if (!result || typeof result !== 'object') continue;
-      const parsed = ((result as any).parsed && typeof (result as any).parsed === 'object' ? (result as any).parsed : result) as Record<string, any>;
-      const records = getHistoryPageResultRecords(result as Awaited<ReturnType<typeof ringBle.readLocalData>>);
-      const frames = buildRingRawHistoryFrames(records, parsed, deviceMac);
-      frames.forEach((frame) => {
-        if (frame.rawHash) keyedFrames.set(frame.rawHash, frame);
-      });
-    }
-    return Array.from(keyedFrames.values());
+  const getHistoryPageRawUploadFrames = (_results: Array<unknown>, _deviceMac: string): RingRawHistoryFrame[] => {
+    // Activity-only release: mixed raw frames are disabled.
+    return [];
   };
 
   // Every result that contributes records must itself be a complete read.

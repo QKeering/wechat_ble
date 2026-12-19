@@ -38,7 +38,6 @@ const menus = computed<V13MineMenuItem[]>(() => [
   { title: t('消息与微信连接'), icon: 'bell', path: '/pagesA/mines/v2Center?section=messages' },
 ]);
 const tools = computed<V13MineMenuItem[]>(() => [
-  { title: t('戒号识别'), icon: 'scan', path: '/pagesA/mines/ringSizeRecognition' },
   { title: t('在线反馈'), icon: 'edit-pen', path: '/pagesA/mines/onlineFeedback?source=mine_menu' }
 ]);
 </script>
