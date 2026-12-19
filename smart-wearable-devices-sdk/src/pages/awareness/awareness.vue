@@ -4930,17 +4930,25 @@ watch(
 const AWARENESS_SYNC_COMPLETE_DWELL_MS = 800;
 const awarenessSyncProgress = ref(0);
 const awarenessSyncCompletionVisible = ref(false);
+const awarenessHistoryReadProgress = ref(0);
 let awarenessSyncProgressActive = false;
 let awarenessSyncHistoryReadObserved = false;
 let awarenessSyncCompletionTimer: ReturnType<typeof setTimeout> | null = null;
+const reportAwarenessHistoryReadProgress = (progress: number) => {
+  const normalized = Number(progress);
+  if (!Number.isFinite(normalized) || !awarenessSyncProgressActive) return;
+  const clamped = Math.min(1, Math.max(0, normalized));
+  if (clamped > awarenessHistoryReadProgress.value) awarenessHistoryReadProgress.value = clamped;
+};
 watch(
   () => [
     homeDataSyncing.value,
     legacyHomeHistoryReadInFlight.value,
     homeDataRefreshingAfterSync.value,
-    homeFreshBatteryReadingAfterSync.value
+    homeFreshBatteryReadingAfterSync.value,
+    awarenessHistoryReadProgress.value
   ] as const,
-  ([homeSyncing, historyReading, refreshing, batteryRefreshing]) => {
+  ([homeSyncing, historyReading, refreshing, batteryRefreshing, historyReadProgress]) => {
     const active = Boolean(homeSyncing || historyReading || refreshing);
     if (active) {
       if (awarenessSyncCompletionTimer) {
@@ -4952,6 +4960,7 @@ watch(
         awarenessSyncProgressActive = true;
         awarenessSyncProgress.value = 0;
         awarenessSyncHistoryReadObserved = false;
+        awarenessHistoryReadProgress.value = 0;
       }
 
       if (historyReading) awarenessSyncHistoryReadObserved = true;
@@ -4959,7 +4968,8 @@ watch(
         historyReading,
         historyReadObserved: awarenessSyncHistoryReadObserved,
         refreshing,
-        batteryRefreshing
+        batteryRefreshing,
+        historyReadProgress
       });
       return;
     }
@@ -4973,6 +4983,7 @@ watch(
       awarenessSyncCompletionTimer = null;
       awarenessSyncCompletionVisible.value = false;
       awarenessSyncProgress.value = 0;
+      awarenessHistoryReadProgress.value = 0;
     }, AWARENESS_SYNC_COMPLETE_DWELL_MS);
   },
   { immediate: true }
@@ -10539,7 +10550,8 @@ const startLegacyHomeHistoryReadInBackground = (
         const historyResult = await readLocalData(false, historySinceTimestamp, undefined, {
           timeoutMs: historyReadTimeoutMs,
           silentUploadStatus: true,
-          skipUpload: true
+          skipUpload: true,
+          onProgress: reportAwarenessHistoryReadProgress
         });
         records = Array.isArray((historyResult as any)?.records) ? (historyResult as any).records : [];
         historyReadRecordsForUpload = records;
@@ -10714,7 +10726,8 @@ const startLegacyHomeHistoryReadInBackground = (
         const fallbackResult = await readLocalData(fallbackReadAll, fallbackReadArgument, undefined, {
           timeoutMs: LEGACY_HOME_EMPTY_HISTORY_FALLBACK_TIMEOUT_MS,
           silentUploadStatus: true,
-          skipUpload: true
+          skipUpload: true,
+          onProgress: reportAwarenessHistoryReadProgress
         });
         let fallbackRecords = Array.isArray((fallbackResult as any)?.records) ? (fallbackResult as any).records : [];
         const fallbackStatus = `${(fallbackResult as any)?.status || ''}`;
@@ -10819,7 +10832,8 @@ const startLegacyHomeHistoryReadInBackground = (
             const fullFallbackResult = await readLocalData(true, historyDate, undefined, {
               timeoutMs: LEGACY_HOME_EMPTY_HISTORY_FULL_FALLBACK_TIMEOUT_MS,
               silentUploadStatus: true,
-              skipUpload: true
+              skipUpload: true,
+              onProgress: reportAwarenessHistoryReadProgress
             });
             const fullFallbackRecords = Array.isArray((fullFallbackResult as any)?.records)
               ? (fullFallbackResult as any).records
@@ -12230,6 +12244,7 @@ onUnload(() => {
   awarenessSyncProgressActive = false;
   awarenessSyncCompletionVisible.value = false;
   awarenessSyncProgress.value = 0;
+  awarenessHistoryReadProgress.value = 0;
   if (homeFreshBatteryBarrierTimer) {
     clearTimeout(homeFreshBatteryBarrierTimer);
     homeFreshBatteryBarrierTimer = null;

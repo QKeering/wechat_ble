@@ -61,6 +61,7 @@ interface CompatReadLocalDataOptions {
   timeoutMs?: number;
   silentUploadStatus?: boolean;
   skipUpload?: boolean;
+  onProgress?: (progress: number) => void;
 }
 interface CompatDeviceInfoCommandOptions {
   timeoutMs?: number;
@@ -205,22 +206,40 @@ const createRwCompatHistorySkippedResult = (message: string, details: Record<str
   deleted: false
 });
 
+const RW_COMPAT_HISTORY_QUEUE_WAIT_TIMEOUT_MS = 30_000;
 const runRwCompatHistoryExclusive = async <T>(task: () => Promise<T>, details: Record<string, unknown>) => {
   const queuedBehind = rwCompatHistoryQueueDepth;
   const queueDepth = queuedBehind + 1;
+  const configuredTimeoutMs = Number(details.timeoutMs);
+  const queueWaitTimeoutMs = Number.isFinite(configuredTimeoutMs) && configuredTimeoutMs > 0 ? configuredTimeoutMs : RW_COMPAT_HISTORY_QUEUE_WAIT_TIMEOUT_MS;
   rwCompatHistoryQueueDepth = queueDepth;
   appendRwCompatHistoryDiagnosticLog('compat-history-queue-enqueue', {
     ...details,
     queuedBehind,
-    queueDepth
+    queueDepth,
+    queueWaitTimeoutMs
   });
 
+  let queueWaitExpired = false;
+  let queuedTaskStarted = false;
+  const enqueuedAt = Date.now();
   const previous = rwCompatHistoryQueue.catch(() => undefined);
   const queuedTask = previous.then(async () => {
+    if (queueWaitExpired) {
+      appendRwCompatHistoryDiagnosticLog('compat-history-queue-expired-skip', {
+        ...details,
+        queuedBehind,
+        queueDepth,
+        waitedMs: Date.now() - enqueuedAt
+      });
+      throw new Error(`RW history queue wait timeout after ${queueWaitTimeoutMs}ms.`);
+    }
+    queuedTaskStarted = true;
     appendRwCompatHistoryDiagnosticLog('compat-history-queue-start', {
       ...details,
       queuedBehind,
-      queueDepth
+      queueDepth,
+      queueWaitMs: Date.now() - enqueuedAt
     });
     try {
       const result = await task();
@@ -247,7 +266,26 @@ const runRwCompatHistoryExclusive = async <T>(task: () => Promise<T>, details: R
       rwCompatHistoryQueueDepth = Math.max(0, rwCompatHistoryQueueDepth - 1);
     });
 
-  return queuedTask;
+  let queueWaitTimer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      queueWaitTimer = setTimeout(() => {
+        if (queuedTaskStarted || queueWaitExpired) return;
+        queueWaitExpired = true;
+        appendRwCompatHistoryDiagnosticLog('compat-history-queue-wait-timeout', {
+          ...details,
+          queuedBehind,
+          queueDepth,
+          timeoutMs: queueWaitTimeoutMs,
+          waitedMs: Date.now() - enqueuedAt
+        });
+        reject(new Error(`RW history queue wait timeout after ${queueWaitTimeoutMs}ms.`));
+      }, queueWaitTimeoutMs);
+      queuedTask.then(resolve, reject);
+    });
+  } finally {
+    if (queueWaitTimer) clearTimeout(queueWaitTimer);
+  }
 };
 
 const stripUndefinedCompatRefreshOptions = (params?: CompatRefreshOptions): DefinedCompatRefreshOptions => {
@@ -637,7 +675,8 @@ export const useRingBLE = (options: UseRingBLEOptions = {}) => {
       ...(normalizedDataTypes?.length ? { dataTypes: normalizedDataTypes } : {}),
       ...(Number.isFinite(timeoutMs) && timeoutMs > 0 ? { timeoutMs } : {}),
       ...(readOptions.silentUploadStatus === true ? { silentUploadStatus: true } : {}),
-      ...(readOptions.skipUpload === true ? { skipUpload: true } : {})
+      ...(readOptions.skipUpload === true ? { skipUpload: true } : {}),
+      ...(typeof readOptions.onProgress === 'function' ? { onProgress: readOptions.onProgress } : {})
     };
     return runWithReady(() => {
       const task = () => sdk.syncHistory(historyOptions);

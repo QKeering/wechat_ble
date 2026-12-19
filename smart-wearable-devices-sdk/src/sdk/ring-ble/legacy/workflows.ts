@@ -46,6 +46,8 @@ export interface SyncLegacyHistoryOptions {
   deleteAfterUpload?: boolean;
   silentUploadStatus?: boolean;
   skipUpload?: boolean;
+  /** Fraction (0..1) of the device history stream already received. */
+  onProgress?: (progress: number) => void;
 }
 
 export interface SyncLegacyHistoryResult {
@@ -564,6 +566,9 @@ export const cleanupLegacyRing = async (adapter: LegacyRingAdapter, runtime?: Ri
 };
 
 const LEGACY_LOCAL_DATA_TERMINAL_STATUSES = new Set(['empty', 'no_data', 'filtered', 'failed']);
+// History chunks legitimately extend the quiet window (activityTimeoutMs), but
+// a stream that keeps signalling activity must not hold the read stage forever.
+const LEGACY_HISTORY_ABSOLUTE_ACTIVITY_GRACE_MS = 15000;
 
 const getLegacyLocalDataChunkRecords = (parsed: RingParsedData) => {
   return Array.isArray(parsed.records) ? parsed.records : [];
@@ -626,14 +631,40 @@ const combineLegacyLocalDataChunks = async (chunks: RingParsedData[], status?: s
   };
 };
 
-const readLegacyLocalDataUntilComplete = async (adapter: LegacyRingAdapter, options: Pick<SyncLegacyHistoryOptions, 'sinceTimestamp' | 'readAll'>, timeoutMs: number) => {
+const readLegacyLocalDataUntilComplete = async (
+  adapter: LegacyRingAdapter,
+  options: Pick<SyncLegacyHistoryOptions, 'sinceTimestamp' | 'readAll' | 'onProgress'>,
+  timeoutMs: number
+) => {
   const chunks: RingParsedData[] = [];
   const useL19Compatibility = Boolean(adapter.isL19HistoryDevice?.());
+  let lastReportedProgress = 0;
+  let receivedRecordCount = 0;
+  const reportChunkProgress = (parsed: RingParsedData, isComplete: boolean) => {
+    if (!options.onProgress) return;
+    const records = getLegacyLocalDataChunkRecords(parsed);
+    receivedRecordCount += records.length;
+    const totalNum = Number(parsed.totalNum);
+    let fraction = isComplete ? 1 : 0;
+    if (!isComplete && Number.isFinite(totalNum) && totalNum > 0) {
+      const maxSeq = getLegacyLocalDataChunkMaxSeq(parsed);
+      fraction = Math.min(0.99, Math.max(0, Math.max(receivedRecordCount, maxSeq) / totalNum));
+    }
+    if (fraction <= lastReportedProgress) return;
+    lastReportedProgress = fraction;
+    try {
+      options.onProgress(fraction);
+    } catch {
+      // Progress reporting must never affect history delivery.
+    }
+  };
   const pendingLocalData = adapter.waitForParsedData(
     (parsed) => {
       if (parsed.type !== 'local_data') return false;
       chunks.push(parsed);
-      return isLegacyLocalDataChunkComplete(parsed);
+      const isComplete = isLegacyLocalDataChunkComplete(parsed);
+      reportChunkProgress(parsed, isComplete);
+      return isComplete;
     },
     timeoutMs,
     {
@@ -642,7 +673,10 @@ const readLegacyLocalDataUntilComplete = async (adapter: LegacyRingAdapter, opti
       // sealed only after the stream has been quiet for a bounded period.
       resetTimeoutOnData: true,
       activityPredicate: (parsed) => parsed.type === 'local_data',
-      activityTimeoutMs: 6000
+      activityTimeoutMs: 6000,
+      // Even while active chunks keep resetting the quiet window, settle with
+      // the chunks received so far instead of staying at "同步中" indefinitely.
+      absoluteTimeoutMs: timeoutMs + Math.max(timeoutMs, LEGACY_HISTORY_ABSOLUTE_ACTIVITY_GRACE_MS)
     }
   );
   // The command write itself can fail before we reach the await below. Attach a
@@ -759,7 +793,8 @@ export const syncLegacyHistory = async (adapter: LegacyRingAdapter, runtime?: Ri
           readAll: options.readAll,
           dataType: options.dataType,
           dataTypes: options.dataTypes,
-          timeoutMs
+          timeoutMs,
+          onProgress: options.onProgress
         });
         // The BLE receive lease ends as soon as the device stream is complete.
         // Identity attachment, local persistence and network upload must not

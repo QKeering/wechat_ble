@@ -231,11 +231,6 @@ type MineMenuItem = {
 
 const menuList: MineMenuItem[] = [
   {
-    icon: '/static/images/mine/menu02.png',
-    title: '外观设置',
-    path: '/pagesA/mines/appearance'
-  },
-  {
     icon: '/static/images/mine/menu01.png',
     title: '\u8bbe\u5907\u4fe1\u606f',
     path: '/pagesA/mines/device'

@@ -82,6 +82,8 @@ export interface LegacyRingAdapter extends RingBleAdapter {
       resetTimeoutOnData?: boolean;
       activityPredicate?: (parsed: RingParsedData) => boolean;
       activityTimeoutMs?: number;
+      /** Hard wall-clock cap even while resetTimeoutOnData keeps extending the wait. */
+      absoluteTimeoutMs?: number;
     }
   ) => Promise<RingParsedData>;
   setupDataListener: (device?: RingDeviceInfo) => void;
@@ -741,6 +743,7 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
     resetTimeoutOnData: boolean;
     activityPredicate?: (parsed: RingParsedData) => boolean;
     activityTimeoutMs: number;
+    absoluteDeadlineAt: number;
     resetTimer: (nextTimeoutMs?: number) => void;
   }> = [];
   const rawFrameWaiters: Array<{
@@ -2845,9 +2848,12 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
       resetTimeoutOnData?: boolean;
       activityPredicate?: (parsed: RingParsedData) => boolean;
       activityTimeoutMs?: number;
+      /** Hard wall-clock cap even while resetTimeoutOnData keeps extending the wait. */
+      absoluteTimeoutMs?: number;
     } = {}
   ) => {
     const promise = new Promise<RingParsedData>((resolve, reject) => {
+      const configuredAbsoluteTimeoutMs = Number(options.absoluteTimeoutMs);
       const waiter = {
         predicate,
         resolve,
@@ -2856,13 +2862,21 @@ export const createLegacyRingAdapter = (state: RingBleState, runtime?: RingBleRu
         resetTimeoutOnData: options.resetTimeoutOnData === true,
         activityPredicate: options.activityPredicate,
         activityTimeoutMs: Math.max(1000, Number(options.activityTimeoutMs) || timeoutMs),
+        absoluteDeadlineAt: Number.isFinite(configuredAbsoluteTimeoutMs) && configuredAbsoluteTimeoutMs > 0 ? Date.now() + configuredAbsoluteTimeoutMs : 0,
         resetTimer: (nextTimeoutMs = timeoutMs) => {
           if (waiter.timer) clearTimeout(waiter.timer);
+          let delayMs = nextTimeoutMs;
+          if (waiter.absoluteDeadlineAt > 0) {
+            // Streaming chunks may keep extending the quiet window, but the
+            // waiter still has to settle at the hard cap so pages never sit
+            // forever in the device-read stage.
+            delayMs = Math.max(0, Math.min(delayMs, waiter.absoluteDeadlineAt - Date.now()));
+          }
           waiter.timer = setTimeout(() => {
             const index = parsedWaiters.indexOf(waiter);
             if (index >= 0) parsedWaiters.splice(index, 1);
             reject(new Error('Timed out waiting for ring data.'));
-          }, nextTimeoutMs);
+          }, delayMs);
         }
       };
       waiter.resetTimer();

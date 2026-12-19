@@ -8,6 +8,9 @@ const idle = { historyReading: false, historyReadObserved: false, refreshing: fa
 assert.equal(weightedSyncProgress(0, idle), 0);
 assert.equal(weightedSyncProgress(0, { ...idle, uploadingStatus: 'success' }), 0, 'old upload state cannot skip preparation');
 assert.equal(weightedSyncProgress(0, { ...idle, historyReading: true }), 20);
+assert.equal(weightedSyncProgress(20, { ...idle, historyReading: true, historyReadProgress: 0.5 }), 30);
+assert.equal(weightedSyncProgress(30, { ...idle, historyReading: true, historyReadProgress: 0.1 }), 30, 'read progress stays monotonic');
+assert.equal(weightedSyncProgress(20, { ...idle, historyReading: true, historyReadProgress: 1 }), 39, 'read stage never skips upload boundary');
 assert.equal(weightedSyncProgress(20, { ...idle, historyReadObserved: true }), 40);
 assert.equal(weightedSyncProgress(40, { ...idle, refreshing: true }), 90);
 assert.equal(weightedSyncProgress(90, { ...idle, refreshing: true, batteryRefreshing: true }), 96);

@@ -25,6 +25,8 @@ export interface SyncRwHistoryOptions extends LegacyReadLocalDataOptions {
   preflightDelayMs?: number;
   preflightResponseTimeoutMs?: number;
   deleteAfterRead?: boolean;
+  /** Fraction (0..1) of the device history files already received. */
+  onProgress?: (progress: number) => void;
 }
 
 export interface SyncRwHistoryResult {
@@ -53,6 +55,11 @@ const RW_HISTORY_PREFLIGHT_DELAY_MS = 500;
 const RW_HISTORY_PREFLIGHT_RESPONSE_TIMEOUT_MS = 2000;
 const RW_L19_HISTORY_NOTIFY_SETTLE_MS = 400;
 const RW_L19_HISTORY_FIRST_FRAME_TIMEOUT_MS = 1000;
+// timeoutMs bounds a single history wait, but the fallback chain and per-file
+// upload loop used to restart that budget at every stage. Keep an overall
+// ceiling so one slow/stuck stage cannot hold the home sync at the read stage
+// for minutes.
+const RW_HISTORY_OVERALL_TIMEOUT_MULTIPLIER = 2;
 const RW_HISTORY_DEFAULT_MONITORING_INTERVAL_MINUTES = 60;
 const RING_DIAGNOSTIC_LOG_STORAGE_KEY = 'qkeer:ring-diagnostic-logs';
 const RING_DIAGNOSTIC_LOG_MAX_COUNT = 500;
@@ -96,6 +103,28 @@ export const syncRwHistoryFiles = async (adapter: LegacyRingAdapter, options: Sy
   const unexpectedResponses: RingParsedData[] = [];
   const useL19Compatibility = Boolean(adapter.isL19HistoryDevice?.());
   const l19SessionGeneration = useL19Compatibility ? adapter.beginL19HistorySession?.() : null;
+  const startedAt = Date.now();
+  const overallDeadlineAt = startedAt + Math.max(1, timeoutMs) * RW_HISTORY_OVERALL_TIMEOUT_MULTIPLIER;
+  const getRemainingMs = () => Math.max(0, overallDeadlineAt - Date.now());
+  const throwIfOverallTimeout = (stage: string) => {
+    if (getRemainingMs() > 0) return;
+    appendRwHistoryDiagnosticLog('history-overall-timeout', {
+      ...readDetails,
+      stage,
+      elapsedMs: Date.now() - startedAt,
+      overallTimeoutMs: Math.max(1, timeoutMs) * RW_HISTORY_OVERALL_TIMEOUT_MULTIPLIER
+    });
+    throw new Error(`RW history overall timeout after ${timeoutMs}ms (stage=${stage}).`);
+  };
+  const reportProgress = (fraction: number) => {
+    if (!options.onProgress) return;
+    const normalized = Math.min(1, Math.max(0, Number.isFinite(fraction) ? fraction : 0));
+    try {
+      options.onProgress(normalized);
+    } catch {
+      // Progress reporting must never affect history delivery.
+    }
+  };
 
   try {
     watchForUnexpectedRwHistoryResponse(adapter, timeoutMs, readDetails, unexpectedResponses);
@@ -106,6 +135,7 @@ export const syncRwHistoryFiles = async (adapter: LegacyRingAdapter, options: Sy
       });
     } else {
       await runRwHistoryPreflight(adapter, options, readDetails);
+      throwIfOverallTimeout('preflight');
     }
 
     if (!useL19Compatibility && isRwLastDataOnlyHistoryRequest(options)) {
@@ -126,7 +156,7 @@ export const syncRwHistoryFiles = async (adapter: LegacyRingAdapter, options: Sy
       ? await waitForL19HistoryInitial(adapter, pendingInitialHistory, readDetails)
       : await (async () => {
           await sendRwLegacyLocalDataRead(adapter, readDetails);
-          return waitForRwHistoryInitialWithFallback(adapter, pendingInitialHistory, options, readDetails, unexpectedResponses);
+          return waitForRwHistoryInitialWithFallback(adapter, pendingInitialHistory, options, readDetails, unexpectedResponses, getRemainingMs);
         })();
     if (!initialParsed) {
       const parsed: RingParsedData = {
@@ -206,10 +236,26 @@ export const syncRwHistoryFiles = async (adapter: LegacyRingAdapter, options: Sy
 
     const records: Array<Record<string, any>> = [];
     const uploadEvents: RingParsedData[] = [];
+    let fileLoopTimedOut = false;
 
-    for (const file of files) {
+    for (let fileIndex = 0; fileIndex < files.length; fileIndex += 1) {
+      const file = files[fileIndex];
+      const remainingMs = getRemainingMs();
+      if (remainingMs <= 0) {
+        fileLoopTimedOut = true;
+        appendRwHistoryDiagnosticLog('upload-loop-overall-timeout', {
+          ...readDetails,
+          fileIndex,
+          totalFileCount: files.length,
+          elapsedMs: Date.now() - startedAt
+        });
+        break;
+      }
       appendRwHistoryDiagnosticLog('upload-request-start', summarizeRwHistoryFile(file));
-      const fileEvents = await requestRwFileUpload(adapter, file, timeoutMs);
+      const fileBudgetMs = Math.min(timeoutMs, remainingMs);
+      const fileEvents = await requestRwFileUpload(adapter, file, fileBudgetMs, (fileFraction) => {
+        reportProgress((fileIndex + Math.max(0, Math.min(1, fileFraction))) / files.length);
+      });
       appendRwHistoryDiagnosticLog('upload-request-result', {
         ...summarizeRwHistoryFile(file),
         eventTypes: fileEvents.map((event) => event.type),
@@ -222,12 +268,13 @@ export const syncRwHistoryFiles = async (adapter: LegacyRingAdapter, options: Sy
       if (!fileEvents.some((event) => event.type === 'rw_upload_file')) {
         records.push(mapRwFileListItemToRecord(file, 'pending_upload_payload', identity));
       }
+      reportProgress((fileIndex + 1) / files.length);
     }
 
     const parsed: RingParsedData = {
       type: 'local_data',
       protocol: 'rw',
-      status: records.length > 0 ? 'success' : 'empty',
+      status: fileLoopTimedOut ? 'partial' : records.length > 0 ? 'success' : 'empty',
       records,
       files,
       ...identity,
@@ -308,14 +355,11 @@ const waitForL19HistoryInitial = async (
   return null;
 };
 
-export const runRwHistoryPreflight = async (
-  adapter: LegacyRingAdapter,
-  options: SyncRwHistoryOptions,
-  readDetails: Record<string, unknown>
-) => {
+export const runRwHistoryPreflight = async (adapter: LegacyRingAdapter, options: SyncRwHistoryOptions, readDetails: Record<string, unknown>) => {
   const delayMs = getRwHistoryPreflightDelayMs(options, Number(readDetails.timeoutMs || 0));
   appendRwHistoryDiagnosticLog('history-preflight-start', {
-    ...readDetails, syncFrameType: 'rw-vendor-clock-sequence',
+    ...readDetails,
+    syncFrameType: 'rw-vendor-clock-sequence',
     syncCommands: ['updateDeviceTime/vendor-clock-sequence', 'history/preflight-default-monitoring'],
     clockReadbackDisabled: true
   });
@@ -325,8 +369,11 @@ export const runRwHistoryPreflight = async (
     const result = await adapter.updateDeviceTime(Date.now(), -new Date().getTimezoneOffset() / 60);
     await sendRwDefaultMonitoringConfigs(adapter, readDetails, delayMs);
     appendRwHistoryDiagnosticLog('history-preflight-sent', {
-      ...readDetails, syncFrameType: 'rw-vendor-clock-sequence',
-      clockReadbackDisabled: true, clockVerified: false, result
+      ...readDetails,
+      syncFrameType: 'rw-vendor-clock-sequence',
+      clockReadbackDisabled: true,
+      clockVerified: false,
+      result
     });
   } catch (error) {
     appendRwHistoryDiagnosticLog('history-preflight-failed', { ...readDetails, error: formatRwHistoryError(error) });
@@ -401,11 +448,16 @@ const readRwAbHealthHistoryKeys = async (
   adapter: LegacyRingAdapter,
   options: SyncRwHistoryOptions,
   readDetails: Record<string, unknown>,
-  readOptions: RwAbHealthHistoryReadOptions = {}
+  readOptions: RwAbHealthHistoryReadOptions = {},
+  getRemainingMs: () => number = () => Number.POSITIVE_INFINITY
 ) => {
   const commands = readOptions.commands ?? getRwAbHealthHistoryCommands(options);
   if (commands.length === 0) return null;
 
+  const remainingMs = () => {
+    const remaining = Number(getRemainingMs());
+    return Number.isFinite(remaining) ? Math.max(0, remaining) : Number.POSITIVE_INFINITY;
+  };
   const responses: RingParsedData[] = [];
   const phase = readOptions.phase || 'final';
   const responseWaitMs = readOptions.responseWaitMs ?? RW_HISTORY_AB_KEY_RESPONSE_WAIT_MS;
@@ -422,6 +474,17 @@ const readRwAbHealthHistoryKeys = async (
   });
 
   for (const command of commands) {
+    const commandRemainingMs = remainingMs();
+    if (commandRemainingMs <= 0) {
+      appendRwHistoryDiagnosticLog('history-ab-key-overall-timeout', {
+        ...readDetails,
+        phase,
+        key: command.key,
+        label: command.label
+      });
+      break;
+    }
+    const effectiveResponseWaitMs = Math.min(responseWaitMs, Math.max(1, commandRemainingMs));
     if (
       shouldSkipRwHistoryCommandForDiagnosticLock(readDetails, `history/ab-key/${command.label}`, {
         phase,
@@ -431,17 +494,17 @@ const readRwAbHealthHistoryKeys = async (
     )
       break;
 
-    const sdkLoopResponses = await readRwAbHealthHistoryWithSdkDeleteLoop(adapter, command, readDetails, phase, responseWaitMs);
+    const sdkLoopResponses = await readRwAbHealthHistoryWithSdkDeleteLoop(adapter, command, readDetails, phase, effectiveResponseWaitMs, getRemainingMs);
     if (sdkLoopResponses.length > 0) {
       responses.push(...sdkLoopResponses);
       if (RW_HISTORY_AB_KEY_COMMAND_INTERVAL_MS > 0) {
-        await sleep(RW_HISTORY_AB_KEY_COMMAND_INTERVAL_MS);
+        await sleep(Math.min(RW_HISTORY_AB_KEY_COMMAND_INTERVAL_MS, Math.max(0, remainingMs())));
       }
       continue;
     }
     if (isRwAbSdkAckLoopKey(command.key)) {
       if (RW_HISTORY_AB_KEY_COMMAND_INTERVAL_MS > 0) {
-        await sleep(RW_HISTORY_AB_KEY_COMMAND_INTERVAL_MS);
+        await sleep(Math.min(RW_HISTORY_AB_KEY_COMMAND_INTERVAL_MS, Math.max(0, remainingMs())));
       }
       continue;
     }
@@ -449,6 +512,9 @@ const readRwAbHealthHistoryKeys = async (
     const attempts = getRwAbHealthHistoryAttempts();
 
     for (const attempt of attempts) {
+      const attemptRemainingMs = remainingMs();
+      if (attemptRemainingMs <= 0) break;
+      const attemptWaitMs = Math.min(effectiveResponseWaitMs, Math.max(1, attemptRemainingMs));
       const commandLabel = `history/ab-key/${command.label}/${attempt.attempt}`;
       if (
         shouldSkipRwHistoryCommandForDiagnosticLock(readDetails, commandLabel, {
@@ -461,7 +527,7 @@ const readRwAbHealthHistoryKeys = async (
       )
         break;
 
-      const pendingResponse = adapter.waitForParsedData((parsed) => isRwAbHealthHistoryResponseForKeyAndAttempt(parsed, command.key, attempt.flag), responseWaitMs);
+      const pendingResponse = adapter.waitForParsedData((parsed) => isRwAbHealthHistoryResponseForKeyAndAttempt(parsed, command.key, attempt.flag), attemptWaitMs);
       pendingResponse.catch(() => undefined);
 
       await adapter.sendBytes(attempt.build(command.key), commandLabel);
@@ -524,7 +590,7 @@ const readRwAbHealthHistoryKeys = async (
     }
 
     if (RW_HISTORY_AB_KEY_COMMAND_INTERVAL_MS > 0) {
-      await sleep(RW_HISTORY_AB_KEY_COMMAND_INTERVAL_MS);
+      await sleep(Math.min(RW_HISTORY_AB_KEY_COMMAND_INTERVAL_MS, Math.max(0, remainingMs())));
     }
   }
 
@@ -546,10 +612,15 @@ const readRwAbHealthHistoryWithSdkDeleteLoop = async (
   command: RwAbHealthHistoryCommand,
   readDetails: Record<string, unknown>,
   phase: 'pre-native' | 'final',
-  responseWaitMs: number
+  responseWaitMs: number,
+  getRemainingMs: () => number = () => Number.POSITIVE_INFINITY
 ) => {
   if (!isRwAbSdkAckLoopKey(command.key)) return [];
 
+  const remainingMs = () => {
+    const remaining = Number(getRemainingMs());
+    return Number.isFinite(remaining) ? Math.max(0, remaining) : Number.POSITIVE_INFINITY;
+  };
   const responses: RingParsedData[] = [];
   const maxReads = getRwAbSdkAckLoopMaxReads(command.key);
   appendRwHistoryDiagnosticLog('history-ab-key-sdk-loop-start', {
@@ -572,6 +643,8 @@ const readRwAbHealthHistoryWithSdkDeleteLoop = async (
 
   for (let readIndex = 0; readIndex < maxReads; readIndex += 1) {
     try {
+      const readRemainingMs = remainingMs();
+      if (readRemainingMs <= 0) break;
       let parsed: RingParsedData;
       if (queuedReadPayload) {
         parsed = queuedReadPayload;
@@ -596,7 +669,8 @@ const readRwAbHealthHistoryWithSdkDeleteLoop = async (
         )
           break;
 
-        const pendingRead = adapter.waitForParsedData((pendingParsed) => isRwAbHealthHistoryResponseForKeyAndAttempt(pendingParsed, command.key, RwKeyFlag.Read), responseWaitMs);
+        const readWaitMs = Math.min(responseWaitMs, Math.max(1, readRemainingMs));
+        const pendingRead = adapter.waitForParsedData((pendingParsed) => isRwAbHealthHistoryResponseForKeyAndAttempt(pendingParsed, command.key, RwKeyFlag.Read), readWaitMs);
         pendingRead.catch(() => undefined);
 
         await adapter.sendBytes(buildRwReadHealthDataCommand(command.key), commandLabel);
@@ -631,7 +705,7 @@ const readRwAbHealthHistoryWithSdkDeleteLoop = async (
           fingerprint: payloadFingerprint,
           response: summarizeRwHistoryInitialResponse(parsed)
         });
-        const retryAckResult = await sendRwAbHealthHistorySdkAck(adapter, command, readDetails, phase, responses.length, 'payload');
+        const retryAckResult = await sendRwAbHealthHistorySdkAck(adapter, command, readDetails, phase, responses.length, 'payload', getRemainingMs);
         if (retryAckResult.nextPayload) {
           queuedReadPayload = retryAckResult.nextPayload;
           continue;
@@ -642,7 +716,7 @@ const readRwAbHealthHistoryWithSdkDeleteLoop = async (
       if (payloadFingerprint) seenPayloadFingerprints.add(payloadFingerprint);
 
       responses.push(parsed);
-      const ackResult = await sendRwAbHealthHistorySdkAck(adapter, command, readDetails, phase, responses.length, 'payload');
+      const ackResult = await sendRwAbHealthHistorySdkAck(adapter, command, readDetails, phase, responses.length, 'payload', getRemainingMs);
 
       if (ackResult.nextPayload) {
         queuedReadPayload = ackResult.nextPayload;
@@ -690,7 +764,8 @@ const sendRwAbHealthHistorySdkAck = async (
   readDetails: Record<string, unknown>,
   phase: 'pre-native' | 'final',
   readCount: number,
-  ackReason: 'payload'
+  ackReason: 'payload',
+  getRemainingMs: () => number = () => Number.POSITIVE_INFINITY
 ): Promise<RwAbHealthHistorySdkAckResult> => {
   const commandLabel = `history/ab-key/${command.label}/ack`;
   if (
@@ -704,11 +779,24 @@ const sendRwAbHealthHistorySdkAck = async (
   )
     return { ack: null, nextPayload: null };
 
+  const remaining = Number(getRemainingMs());
+  if (Number.isFinite(remaining) && remaining <= 0) {
+    appendRwHistoryDiagnosticLog('history-ab-key-sdk-ack-overall-timeout', {
+      ...readDetails,
+      phase,
+      key: command.key,
+      label: command.label,
+      readCount,
+      ackReason
+    });
+    return { ack: null, nextPayload: null };
+  }
+  const ackWaitMs = Math.min(RW_HISTORY_AB_KEY_DELETE_WAIT_MS, Number.isFinite(remaining) ? Math.max(1, remaining) : RW_HISTORY_AB_KEY_DELETE_WAIT_MS);
   const pendingAck = adapter.waitForParsedData(
     (parsed) =>
       isRwAbHealthHistoryResponseForKeyAndAttempt(parsed, command.key, RwKeyFlag.Delete) ||
       (isRwAbHealthHistoryResponseForKeyAndAttempt(parsed, command.key, RwKeyFlag.Read) && hasRwAbHealthHistoryDataBlockPayload(parsed)),
-    RW_HISTORY_AB_KEY_DELETE_WAIT_MS
+    ackWaitMs
   );
   pendingAck.catch(() => undefined);
 
@@ -1085,7 +1173,7 @@ const createRwAbHealthMetricRecord = (dataType: string, value: unknown) => {
   return { value };
 };
 
-const requestRwFileUpload = async (adapter: LegacyRingAdapter, file: RwFileListItem, timeoutMs: number) => {
+const requestRwFileUpload = async (adapter: LegacyRingAdapter, file: RwFileListItem, timeoutMs: number, onProgress?: (fraction: number) => void) => {
   const events: RingParsedData[] = [];
   const startedAt = Date.now();
 
@@ -1097,7 +1185,14 @@ const requestRwFileUpload = async (adapter: LegacyRingAdapter, file: RwFileListI
     try {
       const event = await pendingEvent;
       events.push(event);
-      if (isRwUploadFinished(event)) break;
+      if (event.type === 'rw_upload_progress') {
+        const progressValue = Number((event as any).progress);
+        if (Number.isFinite(progressValue)) onProgress?.(Math.min(0.99, Math.max(0, progressValue / 100)));
+      }
+      if (isRwUploadFinished(event)) {
+        onProgress?.(1);
+        break;
+      }
       if (Date.now() - startedAt < timeoutMs) {
         pendingEvent = adapter.waitForParsedData((parsed) => isRwUploadEventForFile(parsed, file), remaining);
       }
@@ -1114,9 +1209,27 @@ const waitForRwHistoryInitialWithFallback = async (
   pendingInitialHistory: Promise<RingParsedData>,
   options: SyncRwHistoryOptions,
   readDetails: Record<string, unknown>,
-  unexpectedResponses: RingParsedData[]
+  unexpectedResponses: RingParsedData[],
+  getRemainingMs: () => number = () => Number.POSITIVE_INFINITY
 ) => {
-  const retryDelayMs = getRwHistoryFileListRetryDelay(options);
+  const overallTimeoutMs = Math.max(1, Number(options.timeoutMs) || 30000) * RW_HISTORY_OVERALL_TIMEOUT_MULTIPLIER;
+  const remainingMs = () => {
+    const remaining = Number(getRemainingMs());
+    return Number.isFinite(remaining) ? Math.max(0, remaining) : Number.POSITIVE_INFINITY;
+  };
+  const assertRemainingMs = (stage: string) => {
+    const remaining = remainingMs();
+    if (remaining <= 0) {
+      appendRwHistoryDiagnosticLog('history-overall-timeout', {
+        ...readDetails,
+        stage,
+        overallTimeoutMs
+      });
+      throw new Error(`RW history overall timeout after ${overallTimeoutMs}ms (stage=${stage}).`);
+    }
+    return remaining;
+  };
+  const retryDelayMs = Math.min(getRwHistoryFileListRetryDelay(options), remainingMs());
 
   try {
     if (retryDelayMs <= 0) return await pendingInitialHistory;
@@ -1151,11 +1264,17 @@ const waitForRwHistoryInitialWithFallback = async (
     let preNativeAbFallbackParsed: RingParsedData | null = null;
     let fallbackParsed: RingParsedData | null = null;
     let shouldSkipLegacyFallback = false;
-    const preNativeAbHealthParsed = await readRwAbHealthHistoryKeys(adapter, options, readDetails, {
-      phase: 'pre-native',
-      commands: preNativeAbCommands,
-      responseWaitMs: RW_HISTORY_AB_KEY_PRE_NATIVE_RESPONSE_WAIT_MS
-    });
+    const preNativeAbHealthParsed = await readRwAbHealthHistoryKeys(
+      adapter,
+      options,
+      readDetails,
+      {
+        phase: 'pre-native',
+        commands: preNativeAbCommands,
+        responseWaitMs: RW_HISTORY_AB_KEY_PRE_NATIVE_RESPONSE_WAIT_MS
+      },
+      getRemainingMs
+    );
     if (preNativeAbHealthParsed) {
       appendRwHistoryDiagnosticLog('history-ab-key-result', {
         ...readDetails,
@@ -1195,9 +1314,10 @@ const waitForRwHistoryInitialWithFallback = async (
         remainingCommands: finalAbCommands.map((item) => item.label)
       });
     } else {
+      assertRemainingMs('native-list-fallback');
       await sendRwNativeHistoryListReads(adapter, options, readDetails);
 
-      const nativeListWaitMs = getRwHistoryFallbackResponseWaitMs(readDetails, RW_HISTORY_NATIVE_LIST_FALLBACK_DELAY_MS);
+      const nativeListWaitMs = Math.min(getRwHistoryFallbackResponseWaitMs(readDetails, RW_HISTORY_NATIVE_LIST_FALLBACK_DELAY_MS), assertRemainingMs('native-list-wait'));
       const nativeResult = await Promise.race([
         pendingFallback.then(
           (parsed) => ({ parsed }),
@@ -1239,9 +1359,10 @@ const waitForRwHistoryInitialWithFallback = async (
           unexpectedResponseCount: unexpectedResponses.length
         });
 
+        assertRemainingMs('native-last-data');
         await sendRwNativeLastDataRead(adapter, readDetails);
 
-        const lastDataWaitMs = getRwHistoryFallbackResponseWaitMs(readDetails, RW_HISTORY_LAST_DATA_FALLBACK_DELAY_MS);
+        const lastDataWaitMs = Math.min(getRwHistoryFallbackResponseWaitMs(readDetails, RW_HISTORY_LAST_DATA_FALLBACK_DELAY_MS), assertRemainingMs('native-last-data-wait'));
         const lastDataResult = await Promise.race([
           pendingFallback.then(
             (parsed) => ({ parsed }),
@@ -1281,6 +1402,7 @@ const waitForRwHistoryInitialWithFallback = async (
 
       if (!fallbackParsed) {
         try {
+          assertRemainingMs('final-read-local-data');
           appendRwHistoryDiagnosticLog('history-final-read-local-data-fallback', {
             ...readDetails,
             command: 'adapter.readLocalData',
@@ -1293,7 +1415,10 @@ const waitForRwHistoryInitialWithFallback = async (
             dataTypes: Array.isArray(readDetails.dataTypes) ? (readDetails.dataTypes as string[]) : options.dataTypes
           });
 
-          const finalReadWaitMs = getRwHistoryFallbackResponseWaitMs(readDetails, RW_HISTORY_FINAL_FILE_LIST_FALLBACK_DELAY_MS);
+          const finalReadWaitMs = Math.min(
+            getRwHistoryFallbackResponseWaitMs(readDetails, RW_HISTORY_FINAL_FILE_LIST_FALLBACK_DELAY_MS),
+            assertRemainingMs('final-read-local-data-wait')
+          );
           const finalReadResult = await Promise.race([
             pendingFallback.then(
               (parsed) => ({ parsed }),
@@ -1339,10 +1464,16 @@ const waitForRwHistoryInitialWithFallback = async (
       }
     }
 
-    const abHealthParsed = await readRwAbHealthHistoryKeys(adapter, options, readDetails, {
-      phase: 'final',
-      commands: finalAbCommands
-    });
+    const abHealthParsed = await readRwAbHealthHistoryKeys(
+      adapter,
+      options,
+      readDetails,
+      {
+        phase: 'final',
+        commands: finalAbCommands
+      },
+      getRemainingMs
+    );
     if (abHealthParsed) {
       appendRwHistoryDiagnosticLog('history-ab-key-result', {
         ...readDetails,
@@ -1382,6 +1513,7 @@ const waitForRwHistoryInitialWithFallback = async (
     if (shouldSkipLegacyFallback && preNativeAbHealthParsed) {
       return preNativeAbHealthParsed;
     }
+    assertRemainingMs('pending-initial-history');
     return await pendingFallback;
   } catch (error) {
     const message = formatRwHistoryError(error);
